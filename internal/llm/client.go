@@ -2,32 +2,30 @@ package llm
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/eino-ext/components/model/deepseek"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/prompts"
+	"github.com/rs/zerolog/log"
 )
 
-const DefaultSystemPrompt = `\
-You are Monke, a helpful code assistant designed to help developers with programming tasks.
-You should:
-- Provide clear, concise answers
-- Focus on practical solutions
-- Explain code when helpful
-- Ask clarifying questions when needed
-- Be encouraging and supportive
+const systemPrompt = "agent"
+const chatModelName = "deepseek-chat"
 
-Keep responses focused and actionable.`
+var ErrorNoPromptLoader = fmt.Errorf("no prompt loader configured")
 
 type Client struct {
-	chatModel model.ToolCallingChatModel
+	chatModel    model.ToolCallingChatModel
+	promptLoader *prompts.Loader
+	tools        []*schema.ToolInfo
 }
 
-type Config struct {
-	SystemPrompt string
-	Timeout      time.Duration
+type GenerateConfig struct {
+	Timeout time.Duration
 }
 
 type Message struct {
@@ -46,38 +44,50 @@ type Response struct {
 	Usage TokenUsage
 }
 
-// NewDeepSeekClient creates a new client with DeepSeek model
-func NewDeepSeekClient(apiKey string) (*Client, error) {
+// NewClient creates a new client with DeepSeek model
+func NewClient(apiKey string, promptLoader *prompts.Loader) (*Client, error) {
 	chatModel, err := deepseek.NewChatModel(context.Background(), &deepseek.ChatModelConfig{
 		APIKey: apiKey,
-		Model:  "deepseek-chat",
+		Model:  chatModelName,
 	})
 	if err != nil {
 		return nil, err
 	}
 
+	tools, err := NewCodingAgentTools()
+	if err != nil {
+		return nil, err
+	}
+
 	return &Client{
-		chatModel: chatModel,
+		chatModel:    chatModel,
+		promptLoader: promptLoader,
+		tools:        tools,
 	}, nil
 }
 
-func (c *Client) Generate(ctx context.Context, messages []Message, config *Config) (*Response, error) {
+// Generate sends a sequence of messages to the underlying chat model and returns the model's
+// response. It automatically prepends a resolved system prompt (if available), applies role-based
+// formatting for user/assistant/system messages, and enforces a configurable timeout. The method
+// also reports token usage (input, cached, and output) in the returned Response.
+func (c *Client) Generate(ctx context.Context, messages []Message, config *GenerateConfig) (*Response, error) {
 	if config == nil {
-		config = &Config{
-			SystemPrompt: DefaultSystemPrompt,
-			Timeout:      30 * time.Second,
+		config = &GenerateConfig{
+			Timeout: 180 * time.Second,
 		}
 	}
 
-	// Convert our message format to eino schema
 	schemaMessages := make([]*schema.Message, 0, len(messages)+1)
 
-	// Add system prompt if provided
-	if config.SystemPrompt != "" {
-		schemaMessages = append(schemaMessages, schema.SystemMessage(config.SystemPrompt))
+	systemPrompt, err := c.resolveSystemPrompt()
+	if err != nil {
+		return nil, err
 	}
 
-	// Convert messages
+	if systemPrompt != "" {
+		schemaMessages = append(schemaMessages, schema.SystemMessage(systemPrompt))
+	}
+
 	for _, msg := range messages {
 		switch msg.Role {
 		case "user":
@@ -89,12 +99,10 @@ func (c *Client) Generate(ctx context.Context, messages []Message, config *Confi
 		}
 	}
 
-	// Set up timeout context
 	genCtx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
 
-	// Generate response
-	response, err := c.chatModel.Generate(genCtx, schemaMessages, model.WithToolChoice(schema.ToolChoiceForbidden))
+	response, err := c.chatModel.Generate(genCtx, schemaMessages, model.WithTools(c.tools))
 	if err != nil {
 		return nil, err
 	}
@@ -119,19 +127,41 @@ func TextFromMessage(msg *schema.Message) string {
 		return ""
 	}
 
-	// If MultiContent is empty, use the main Content field
 	if len(msg.MultiContent) < 1 {
 		return msg.Content
 	}
 
-	// Extract text from MultiContent parts
 	var textParts []string
 	for _, part := range msg.MultiContent {
-		if part.Type == schema.ChatMessagePartTypeText && part.Text != "" {
+		switch part.Type {
+		case schema.ChatMessagePartTypeText:
+			if part.Text == "" {
+				log.Warn().Interface("part", part).Msg("Text part with empty text")
+				continue
+			}
+
 			textParts = append(textParts, part.Text)
+
+		default:
+			log.Warn().Interface("part", part).Msg("Unsupported message part type")
 		}
 	}
 
-	// Join all text parts with spaces
 	return strings.Join(textParts, " ")
+}
+
+// resolveSystemPrompt resolves the system prompt from config
+func (c *Client) resolveSystemPrompt() (string, error) {
+	// Try to load from prompt loader
+	if c.promptLoader == nil {
+		return "", ErrorNoPromptLoader
+	}
+
+	if prompt, err := c.promptLoader.Get(systemPrompt); err == nil {
+		return prompt, nil
+	} else {
+		log.Error().Err(err).Str("prompt_id", systemPrompt).Msg("failed to load system prompt")
+		return "", fmt.Errorf("failed to load system prompt: %w", err)
+
+	}
 }
