@@ -316,16 +316,21 @@ func (c *Client) HasToolCalls(msg *schema.Message) bool {
 
 // resolveSystemPrompt resolves the system prompt from config
 func (c *Client) resolveSystemPrompt() (string, error) {
+	return c.resolvePrompt(systemPrompt)
+}
+
+// resolvePrompt resolves a prompt from config
+func (c *Client) resolvePrompt(name string) (string, error) {
 	// Try to load from prompt loader
 	if c.promptLoader == nil {
 		return "", ErrorNoPromptLoader
 	}
 
-	if prompt, err := c.promptLoader.Get(systemPrompt); err == nil {
+	if prompt, err := c.promptLoader.Get(name); err == nil {
 		return prompt, nil
 	} else {
-		log.Error().Err(err).Str("prompt_id", systemPrompt).Msg("failed to load system prompt")
-		return "", fmt.Errorf("failed to load system prompt: %w", err)
+		log.Error().Err(err).Str("name", name).Msg("failed to load prompt")
+		return "", fmt.Errorf("failed to load prompt: %w", err)
 
 	}
 }
