@@ -25,16 +25,15 @@ func (t *WriteFileTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
-func (t *WriteFileTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	path := GetString(args, "path", "")
-	if path == "" {
-		return &ToolResult{Error: fmt.Errorf("path parameter is required")}
+func (t *WriteFileTool) Run(ctx context.Context, args *Args) *ToolResult {
+	path, err := args.RequiredString("path")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
-	content := GetString(args, "content", "")
 	// Note: content can be empty string, so we don't check for it
-
-	createDirs := GetBool(args, "create_dirs", false)
+	content := args.String("content", "")
+	createDirs := args.Bool("create_dirs", false)
 
 	// Validate and resolve path
 	absPath, err := filepath.Abs(path)
@@ -80,7 +79,7 @@ func (t *WriteFileTool) Run(ctx context.Context, args map[string]any) *ToolResul
 
 	// Prepare result message
 	result := fmt.Sprintf("Successfully wrote %d bytes to %s", len(content), path)
-	
+
 	// Check if this was a new file creation
 	if _, err := os.Stat(absPath); err == nil {
 		if info, err := os.Stat(absPath); err == nil {

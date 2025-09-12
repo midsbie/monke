@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
@@ -30,17 +29,15 @@ func (t *ListDirTool) ToolInfo() *schema.ToolInfo {
 }
 
 // Run executes the directory listing operation
-func (t *ListDirTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	path := GetString(args, "path", "")
-	if path == "" {
-		return &ToolResult{
-			Error: fmt.Errorf("path parameter is required"),
-		}
+func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
+	path, err := args.RequiredString("path")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	// Extract optional parameters
-	recursive := GetBool(args, "recursive", false)
-	maxEntries := GetInt(args, "max_entries", 0)
+	recursive := args.Bool("recursive", false)
+	maxEntries := args.Int("max_entries", 0)
 
 	// Validate path exists and is a directory
 	absPath, err := filepath.Abs(path)

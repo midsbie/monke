@@ -28,34 +28,30 @@ func (t *EmitAssumptionsTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
-func (t *EmitAssumptionsTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	itemsRaw, ok := args["items"]
-	if !ok {
+func (t *EmitAssumptionsTool) Run(ctx context.Context, args *Args) *ToolResult {
+	items := args.ObjectSlice("items")
+	if len(items) == 0 {
 		return &ToolResult{Error: fmt.Errorf("items parameter is required")}
 	}
 
 	var result strings.Builder
 	result.WriteString("Assumptions declared:\n")
 
-	if itemsSlice, ok := itemsRaw.([]any); ok {
-		for i, item := range itemsSlice {
-			if itemMap, ok := item.(map[string]any); ok {
-				assumption := ""
-				risk := ""
-				if a, exists := itemMap["assumption"]; exists {
-					if aStr, ok := a.(string); ok {
-						assumption = aStr
-					}
-				}
-				if r, exists := itemMap["risk"]; exists {
-					if rStr, ok := r.(string); ok {
-						risk = rStr
-					}
-				}
-
-				result.WriteString(fmt.Sprintf("%d. Assumption: %s\n   Risk: %s\n", i+1, assumption, risk))
+	for i, item := range items {
+		assumption := ""
+		risk := ""
+		if a, exists := item["assumption"]; exists {
+			if aStr, ok := a.(string); ok {
+				assumption = aStr
 			}
 		}
+		if r, exists := item["risk"]; exists {
+			if rStr, ok := r.(string); ok {
+				risk = rStr
+			}
+		}
+
+		result.WriteString(fmt.Sprintf("%d. Assumption: %s\n   Risk: %s\n", i+1, assumption, risk))
 	}
 
 	return &ToolResult{Content: result.String(), IsTerminating: false}

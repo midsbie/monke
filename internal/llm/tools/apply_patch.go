@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,14 +28,14 @@ func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
-func (t *ApplyPatchTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	patch := GetString(args, "patch", "")
-	if patch == "" {
-		return &ToolResult{Error: fmt.Errorf("patch parameter is required")}
+func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
+	patch, err := args.RequiredString("patch")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
-	dryRun := GetBool(args, "dry_run", false)
-	intent := GetString(args, "intent", "")
+	dryRun := args.Bool("dry_run", false)
+	intent := args.String("intent", "")
 
 	// Check patch size limit
 	maxPatchBytes := 200000
@@ -86,7 +87,7 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args map[string]any) *ToolResu
 			}
 
 			return &ToolResult{
-				Error: fmt.Errorf(resultMsg),
+				Error: errors.New(resultMsg),
 			}
 		}
 

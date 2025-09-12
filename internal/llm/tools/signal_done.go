@@ -16,19 +16,17 @@ type SignalDoneTool struct{}
 func (t *SignalDoneTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("SIGNAL_DONE", "Declare success and list artifacts.",
 		map[string]*schema.ParameterInfo{
-			"summary": str("What changed / why it works", true),
+			"summary": str("Summary of steps taken and changes made", true),
 		},
 		map[string]any{},
 	)
 }
 
 // Run executes the done signaling operation
-func (t *SignalDoneTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	summary, ok := args["summary"].(string)
-	if !ok {
-		return &ToolResult{
-			Error: fmt.Errorf("summary parameter must be a string"),
-		}
+func (t *SignalDoneTool) Run(ctx context.Context, args *Args) *ToolResult {
+	summary, err := args.RequiredString("summary")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	result := fmt.Sprintf("Task completed: %s", summary)

@@ -15,6 +15,8 @@ import (
 
 var _ ToolProvider = (*RunCommandTool)(nil)
 
+const defaultTimeoutSec = 180
+
 // RunCommandTool implements sandboxed command execution
 type RunCommandTool struct{}
 
@@ -24,28 +26,26 @@ func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
 			"argv": obj("Command argv", true, map[string]*schema.ParameterInfo{
 				"items": strArray("argv list", true),
 			}),
-			"workdir":     str("Working directory", false),
-			"timeout_sec": integer("Kill after N seconds", false),
-			"env":         obj("Whitelisted env", false, map[string]*schema.ParameterInfo{}),
+			"workdir": str("Working directory", false),
+			"env":     obj("Whitelisted env", false, map[string]*schema.ParameterInfo{}),
 		},
-		map[string]any{"sideEffects": "process", "whitelist": []string{"go", "npm", "pnpm", "yarn", "pytest", "node", "deno", "make"}},
+		map[string]any{},
 	)
 }
 
-func (t *RunCommandTool) Run(ctx context.Context, args map[string]any) *ToolResult {
+func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	// Extract command arguments using the special argv structure
-	argv, ok := GetArgvFromObject(args, "argv")
+	argv, ok := args.Argv("argv")
 	if !ok || len(argv) == 0 {
 		return &ToolResult{Error: fmt.Errorf("argv parameter is required and must contain at least one command")}
 	}
 
-	workdir := GetString(args, "workdir", "")
-	timeoutSec := GetInt(args, "timeout_sec", 30)
+	workdir := args.String("workdir", "")
 
 	// Whitelist check
 	whitelist := []string{"go", "npm", "pnpm", "yarn", "pytest", "node", "deno", "make", "git", "ls", "cat", "head", "tail", "grep", "find", "wc", "sort", "uniq"}
 	command := argv[0]
-	
+
 	if !slices.Contains(whitelist, command) {
 		return &ToolResult{
 			Error: fmt.Errorf("command '%s' is not whitelisted. Allowed commands: %v", command, whitelist),
@@ -80,7 +80,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args map[string]any) *ToolResu
 	}
 
 	// Create command with timeout
-	cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+	cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(defaultTimeoutSec)*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, argv[0], argv[1:]...)
@@ -96,7 +96,8 @@ func (t *RunCommandTool) Run(ctx context.Context, args map[string]any) *ToolResu
 	}
 
 	// Add any additional whitelisted environment variables from args
-	envMap := GetStringMap(args, "env")
+	envMap := args.StringMap("env")
+	// TODO: make this user-configurable
 	safeEnvKeys := []string{"NODE_ENV", "GOOS", "GOARCH", "CGO_ENABLED", "TEST_TIMEOUT"}
 	for key, value := range envMap {
 		if slices.Contains(safeEnvKeys, key) {
@@ -112,7 +113,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args map[string]any) *ToolResu
 		// Check for timeout
 		if cmdCtx.Err() == context.DeadlineExceeded {
 			return &ToolResult{
-				Content: fmt.Sprintf("Command timed out after %d seconds.\nPartial output:\n%s", timeoutSec, outputStr),
+				Content: fmt.Sprintf("Command timed out after %d seconds.\nPartial output:\n%s", defaultTimeoutSec, outputStr),
 				Error:   fmt.Errorf("command timed out"),
 			}
 		}

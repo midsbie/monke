@@ -1,10 +1,20 @@
 package tools
 
-// Parameter extraction utilities for tool arguments
+import "fmt"
 
-// GetString extracts a string parameter with a default value
-func GetString(args map[string]any, key string, defaultValue string) string {
-	if val, exists := args[key]; exists {
+// Args wraps tool arguments and provides type-safe getter methods
+type Args struct {
+	data map[string]any
+}
+
+// NewArgs creates a new Args instance from a map
+func NewArgs(data map[string]any) *Args {
+	return &Args{data: data}
+}
+
+// String extracts a string parameter with a default value
+func (a *Args) String(key string, defaultValue string) string {
+	if val, exists := a.data[key]; exists {
 		if str, ok := val.(string); ok {
 			return str
 		}
@@ -12,9 +22,18 @@ func GetString(args map[string]any, key string, defaultValue string) string {
 	return defaultValue
 }
 
-// GetBool extracts a boolean parameter with a default value
-func GetBool(args map[string]any, key string, defaultValue bool) bool {
-	if val, exists := args[key]; exists {
+// RequiredString extracts a required string parameter, returns error if missing or wrong type
+func (a *Args) RequiredString(key string) (string, error) {
+	val := a.String(key, "")
+	if val == "" {
+		return "", fmt.Errorf("%s parameter is required", key)
+	}
+	return val, nil
+}
+
+// Bool extracts a boolean parameter with a default value
+func (a *Args) Bool(key string, defaultValue bool) bool {
+	if val, exists := a.data[key]; exists {
 		if b, ok := val.(bool); ok {
 			return b
 		}
@@ -22,9 +41,9 @@ func GetBool(args map[string]any, key string, defaultValue bool) bool {
 	return defaultValue
 }
 
-// GetInt extracts an integer parameter with a default value
-func GetInt(args map[string]any, key string, defaultValue int) int {
-	if val, exists := args[key]; exists {
+// Int extracts an integer parameter with a default value
+func (a *Args) Int(key string, defaultValue int) int {
+	if val, exists := a.data[key]; exists {
 		if f, ok := val.(float64); ok {
 			return int(f)
 		}
@@ -35,9 +54,9 @@ func GetInt(args map[string]any, key string, defaultValue int) int {
 	return defaultValue
 }
 
-// GetIntPtr extracts an integer parameter and returns a pointer, or nil if not present
-func GetIntPtr(args map[string]any, key string) *int {
-	if val, exists := args[key]; exists {
+// IntPtr extracts an integer parameter and returns a pointer, or nil if not present
+func (a *Args) IntPtr(key string) *int {
+	if val, exists := a.data[key]; exists {
 		if f, ok := val.(float64); ok {
 			i := int(f)
 			return &i
@@ -49,9 +68,9 @@ func GetIntPtr(args map[string]any, key string) *int {
 	return nil
 }
 
-// GetStringSlice extracts a string slice parameter with a default value
-func GetStringSlice(args map[string]any, key string, defaultValue []string) []string {
-	if val, exists := args[key]; exists {
+// StringSlice extracts a string slice parameter with a default value
+func (a *Args) StringSlice(key string, defaultValue []string) []string {
+	if val, exists := a.data[key]; exists {
 		if slice, ok := val.([]any); ok {
 			var result []string
 			for _, item := range slice {
@@ -65,9 +84,9 @@ func GetStringSlice(args map[string]any, key string, defaultValue []string) []st
 	return defaultValue
 }
 
-// GetArgvFromObject extracts argv from the nested object structure used by RUN_COMMAND
-func GetArgvFromObject(args map[string]any, key string) ([]string, bool) {
-	if argvRaw, exists := args[key]; exists {
+// Argv extracts argv from the nested object structure used by RUN_COMMAND
+func (a *Args) Argv(key string) ([]string, bool) {
+	if argvRaw, exists := a.data[key]; exists {
 		if argvMap, ok := argvRaw.(map[string]any); ok {
 			if itemsRaw, itemsExists := argvMap["items"]; itemsExists {
 				if itemsSlice, ok := itemsRaw.([]any); ok {
@@ -85,10 +104,10 @@ func GetArgvFromObject(args map[string]any, key string) ([]string, bool) {
 	return nil, false
 }
 
-// GetStringMap extracts a map[string]string from a map[string]any parameter
-func GetStringMap(args map[string]any, key string) map[string]string {
+// StringMap extracts a map[string]string from a map[string]any parameter
+func (a *Args) StringMap(key string) map[string]string {
 	result := make(map[string]string)
-	if val, exists := args[key]; exists {
+	if val, exists := a.data[key]; exists {
 		if objMap, ok := val.(map[string]any); ok {
 			for k, v := range objMap {
 				if str, ok := v.(string); ok {
@@ -98,4 +117,20 @@ func GetStringMap(args map[string]any, key string) map[string]string {
 		}
 	}
 	return result
+}
+
+// ObjectSlice extracts a slice of objects for complex structured data
+func (a *Args) ObjectSlice(key string) []map[string]any {
+	if val, exists := a.data[key]; exists {
+		if slice, ok := val.([]any); ok {
+			var result []map[string]any
+			for _, item := range slice {
+				if obj, ok := item.(map[string]any); ok {
+					result = append(result, obj)
+				}
+			}
+			return result
+		}
+	}
+	return nil
 }

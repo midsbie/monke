@@ -32,26 +32,22 @@ func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo {
 }
 
 // Run executes the repository grep operation
-func (t *GrepRepoTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	root := GetString(args, "root", "")
-	if root == "" {
-		return &ToolResult{
-			Error: fmt.Errorf("root parameter is required"),
-		}
+func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
+	root, err := args.RequiredString("root")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
-	pattern := GetString(args, "pattern", "")
-	if pattern == "" {
-		return &ToolResult{
-			Error: fmt.Errorf("pattern parameter is required"),
-		}
+	pattern, err := args.RequiredString("pattern")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	// Extract optional parameters
-	isRegex := GetBool(args, "regex", false)
-	caseSensitive := GetBool(args, "case_sensitive", false)
-	globs := GetStringSlice(args, "globs", nil)
-	maxMatches := GetInt(args, "max_matches", 0)
+	isRegex := args.Bool("regex", false)
+	caseSensitive := args.Bool("case_sensitive", false)
+	globs := args.StringSlice("globs", nil)
+	maxMatches := args.Int("max_matches", 0)
 
 	// Validate root path
 	absRoot, err := filepath.Abs(root)

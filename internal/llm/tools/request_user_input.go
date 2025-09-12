@@ -25,15 +25,15 @@ func (t *RequestUserInputTool) ToolInfo() *schema.ToolInfo {
 }
 
 // Run executes the user input request operation
-func (t *RequestUserInputTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	questions := GetStringSlice(args, "questions", nil)
+func (t *RequestUserInputTool) Run(ctx context.Context, args *Args) *ToolResult {
+	questions := args.StringSlice("questions", nil)
 	if len(questions) == 0 {
 		return &ToolResult{
 			Error: fmt.Errorf("questions parameter is required and must contain at least one question"),
 		}
 	}
 
-	why := GetString(args, "why", "")
+	why := args.String("why", "")
 
 	// Build the result content
 	var result strings.Builder

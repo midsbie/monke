@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
@@ -33,19 +32,17 @@ func (t *FindFilesTool) ToolInfo() *schema.ToolInfo {
 }
 
 // Run executes the file finding operation
-func (t *FindFilesTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	root := GetString(args, "root", "")
-	if root == "" {
-		return &ToolResult{
-			Error: fmt.Errorf("root parameter is required"),
-		}
+func (t *FindFilesTool) Run(ctx context.Context, args *Args) *ToolResult {
+	root, err := args.RequiredString("root")
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	// Extract optional parameters
-	nameGlob := GetString(args, "name_glob", "")
-	pathRegex := GetString(args, "path_regex", "")
-	fileType := GetString(args, "type", "")
-	maxResults := GetInt(args, "max_results", 0)
+	nameGlob := args.String("name_glob", "")
+	pathRegex := args.String("path_regex", "")
+	fileType := args.String("type", "")
+	maxResults := args.Int("max_results", 0)
 
 	// Validate root path
 	absRoot, err := filepath.Abs(root)

@@ -39,27 +39,23 @@ func (t *EmitTodoListTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
-func (t *EmitTodoListTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	itemsRaw, ok := args["items"]
-	if !ok {
+func (t *EmitTodoListTool) Run(ctx context.Context, args *Args) *ToolResult {
+	items := args.ObjectSlice("items")
+	if len(items) == 0 {
 		return &ToolResult{Error: fmt.Errorf("items parameter is required")}
 	}
 
 	var result strings.Builder
 	result.WriteString("Todo list created:\n")
 
-	if itemsSlice, ok := itemsRaw.([]any); ok {
-		for _, item := range itemsSlice {
-			if itemMap, ok := item.(map[string]any); ok {
-				id := maputil.StringOrEmpty(itemMap, "id")
-				title := maputil.StringOrEmpty(itemMap, "title")
-				rationale := maputil.StringOrEmpty(itemMap, "rationale")
-				acceptance := maputil.StringOrEmpty(itemMap, "acceptance")
+	for _, item := range items {
+		id := maputil.StringOrEmpty(item, "id")
+		title := maputil.StringOrEmpty(item, "title")
+		rationale := maputil.StringOrEmpty(item, "rationale")
+		acceptance := maputil.StringOrEmpty(item, "acceptance")
 
-				result.WriteString(fmt.Sprintf("- [%s] %s\n  Rationale: %s\n  Done when: %s\n",
-					id, title, rationale, acceptance))
-			}
-		}
+		result.WriteString(fmt.Sprintf("- [%s] %s\n  Rationale: %s\n  Done when: %s\n",
+			id, title, rationale, acceptance))
 	}
 
 	return &ToolResult{Content: result.String(), IsTerminating: true}

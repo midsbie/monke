@@ -24,8 +24,8 @@ type ToolProvider interface {
 	ToolInfo() *schema.ToolInfo
 
 	// Run executes the tool with the provided arguments
-	// args is a map parsed from the JSON Arguments field in FunctionCall
-	Run(ctx context.Context, args map[string]any) *ToolResult
+	// args wraps the parsed JSON Arguments from the FunctionCall
+	Run(ctx context.Context, args *Args) *ToolResult
 }
 
 // Registry manages a collection of tool providers
@@ -71,13 +71,15 @@ func (r *Registry) ExecuteToolCall(ctx context.Context, toolCall schema.ToolCall
 	}
 
 	// Parse JSON arguments into map
-	args, err := parseArguments(toolCall.Function.Arguments)
+	argsMap, err := parseArguments(toolCall.Function.Arguments)
 	if err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("failed to parse tool arguments: %w", err),
 		}
 	}
 
+	// Create Args wrapper
+	args := NewArgs(argsMap)
 	return provider.Run(ctx, args)
 }
 
