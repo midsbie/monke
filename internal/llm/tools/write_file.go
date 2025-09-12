@@ -46,13 +46,3 @@ func (t *WriteFileTool) Run(ctx context.Context, args map[string]any) *ToolResul
 
 	return &ToolResult{Content: result, IsTerminating: false}
 }
-
-// Helper function to safely extract string from map
-func getString(m map[string]any, key string) string {
-	if val, exists := m[key]; exists {
-		if str, ok := val.(string); ok {
-			return str
-		}
-	}
-	return ""
-}

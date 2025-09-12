@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/maputil"
 )
 
 // EmitTodoListTool implements todo list management
@@ -48,10 +49,10 @@ func (t *EmitTodoListTool) Run(ctx context.Context, args map[string]any) *ToolRe
 	if itemsSlice, ok := itemsRaw.([]any); ok {
 		for _, item := range itemsSlice {
 			if itemMap, ok := item.(map[string]any); ok {
-				id := getString(itemMap, "id")
-				title := getString(itemMap, "title")
-				rationale := getString(itemMap, "rationale")
-				acceptance := getString(itemMap, "acceptance")
+				id := maputil.StringOrEmpty(itemMap, "id")
+				title := maputil.StringOrEmpty(itemMap, "title")
+				rationale := maputil.StringOrEmpty(itemMap, "rationale")
+				acceptance := maputil.StringOrEmpty(itemMap, "acceptance")
 
 				result.WriteString(fmt.Sprintf("- [%s] %s\n  Rationale: %s\n  Done when: %s\n",
 					id, title, rationale, acceptance))
