@@ -33,7 +33,7 @@ func (t *RequestUserInputTool) Run(ctx context.Context, args map[string]any) *To
 
 	// Convert questions to string slice
 	var questions []string
-	if questionsSlice, ok := questionsRaw.([]interface{}); ok {
+	if questionsSlice, ok := questionsRaw.([]any); ok {
 		for _, q := range questionsSlice {
 			if qStr, ok := q.(string); ok {
 				questions = append(questions, qStr)
@@ -54,7 +54,7 @@ func (t *RequestUserInputTool) Run(ctx context.Context, args map[string]any) *To
 	// Build the result content
 	var result strings.Builder
 	result.WriteString("User input requested:\n")
-	
+
 	for i, question := range questions {
 		result.WriteString(fmt.Sprintf("%d. %s\n", i+1, question))
 	}

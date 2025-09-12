@@ -33,9 +33,9 @@ func (t *RunCommandTool) Run(ctx context.Context, args map[string]any) *ToolResu
 
 	// Extract command arguments
 	var argv []string
-	if argvMap, ok := argvRaw.(map[string]interface{}); ok {
+	if argvMap, ok := argvRaw.(map[string]any); ok {
 		if itemsRaw, exists := argvMap["items"]; exists {
-			if itemsSlice, ok := itemsRaw.([]interface{}); ok {
+			if itemsSlice, ok := itemsRaw.([]any); ok {
 				for _, item := range itemsSlice {
 					if itemStr, ok := item.(string); ok {
 						argv = append(argv, itemStr)

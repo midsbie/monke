@@ -35,9 +35,9 @@ func (t *EmitAssumptionsTool) Run(ctx context.Context, args map[string]any) *Too
 	var result strings.Builder
 	result.WriteString("Assumptions declared:\n")
 
-	if itemsSlice, ok := itemsRaw.([]interface{}); ok {
+	if itemsSlice, ok := itemsRaw.([]any); ok {
 		for i, item := range itemsSlice {
-			if itemMap, ok := item.(map[string]interface{}); ok {
+			if itemMap, ok := item.(map[string]any); ok {
 				assumption := ""
 				risk := ""
 				if a, exists := itemMap["assumption"]; exists {

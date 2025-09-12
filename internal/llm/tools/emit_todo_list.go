@@ -45,9 +45,9 @@ func (t *EmitTodoListTool) Run(ctx context.Context, args map[string]any) *ToolRe
 	var result strings.Builder
 	result.WriteString("Todo list created:\n")
 
-	if itemsSlice, ok := itemsRaw.([]interface{}); ok {
+	if itemsSlice, ok := itemsRaw.([]any); ok {
 		for _, item := range itemsSlice {
-			if itemMap, ok := item.(map[string]interface{}); ok {
+			if itemMap, ok := item.(map[string]any); ok {
 				id := getString(itemMap, "id")
 				title := getString(itemMap, "title")
 				rationale := getString(itemMap, "rationale")

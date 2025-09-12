@@ -58,7 +58,7 @@ func (t *GrepRepoTool) Run(ctx context.Context, args map[string]any) *ToolResult
 
 	var globs []string
 	if globsRaw, exists := args["globs"]; exists {
-		if globsSlice, ok := globsRaw.([]interface{}); ok {
+		if globsSlice, ok := globsRaw.([]any); ok {
 			for _, g := range globsSlice {
 				if gStr, ok := g.(string); ok {
 					globs = append(globs, gStr)
@@ -75,7 +75,7 @@ func (t *GrepRepoTool) Run(ctx context.Context, args map[string]any) *ToolResult
 	}
 
 	// TODO: Implement actual grep logic
-	result := fmt.Sprintf("Searching for '%s' in %s (regex: %t, case_sensitive: %t)", 
+	result := fmt.Sprintf("Searching for '%s' in %s (regex: %t, case_sensitive: %t)",
 		pattern, root, isRegex, caseSensitive)
 	if len(globs) > 0 {
 		result += fmt.Sprintf(" with globs: %v", globs)
