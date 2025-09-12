@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -24,30 +25,97 @@ func (t *ExplainCodeTool) ToolInfo() *schema.ToolInfo {
 }
 
 func (t *ExplainCodeTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	code, ok := args["code"].(string)
-	if !ok {
-		return &ToolResult{Error: fmt.Errorf("code parameter must be a string")}
+	code := GetString(args, "code", "")
+	if code == "" {
+		return &ToolResult{Error: fmt.Errorf("code parameter is required")}
 	}
 
-	language := ""
-	if l, exists := args["language"]; exists {
-		if lStr, ok := l.(string); ok {
-			language = lStr
+	// Check max characters limit
+	maxChars := 8000
+	if len(code) > maxChars {
+		return &ToolResult{
+			Error: fmt.Errorf("code snippet too long: %d characters (max: %d)", len(code), maxChars),
 		}
 	}
 
-	question := ""
-	if q, exists := args["question"]; exists {
-		if qStr, ok := q.(string); ok {
-			question = qStr
-		}
-	}
+	language := GetString(args, "language", "")
+	question := GetString(args, "question", "")
 
-	result := fmt.Sprintf("Code explanation for %s code snippet", language)
+	// Build explanation
+	var result strings.Builder
+	
 	if question != "" {
-		result += fmt.Sprintf(" (question: %s)", question)
+		result.WriteString(fmt.Sprintf("Code explanation - %s:\n\n", question))
+	} else {
+		if language != "" {
+			result.WriteString(fmt.Sprintf("Code explanation for %s:\n\n", language))
+		} else {
+			result.WriteString("Code explanation:\n\n")
+		}
 	}
-	result += fmt.Sprintf("\nCode:\n%s", code)
 
-	return &ToolResult{Content: result, IsTerminating: false}
+	result.WriteString("```")
+	if language != "" {
+		result.WriteString(language)
+	}
+	result.WriteString(fmt.Sprintf("\n%s\n```\n\n", code))
+
+	// Provide basic structural analysis
+	result.WriteString("Analysis:\n")
+	
+	lines := strings.Split(code, "\n")
+	nonEmptyLines := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			nonEmptyLines++
+		}
+	}
+	result.WriteString(fmt.Sprintf("- %d lines of code (%d non-empty)\n", len(lines), nonEmptyLines))
+
+	// Language-specific analysis
+	switch strings.ToLower(language) {
+	case "go", "golang":
+		if strings.Contains(code, "func ") {
+			result.WriteString("- Contains function definitions\n")
+		}
+		if strings.Contains(code, "package ") {
+			result.WriteString("- Includes package declaration\n")
+		}
+		if strings.Contains(code, "import ") {
+			result.WriteString("- Has import statements\n")
+		}
+	case "javascript", "js", "typescript", "ts":
+		if strings.Contains(code, "function ") || strings.Contains(code, "=>") {
+			result.WriteString("- Contains function definitions\n")
+		}
+		if strings.Contains(code, "const ") || strings.Contains(code, "let ") || strings.Contains(code, "var ") {
+			result.WriteString("- Declares variables\n")
+		}
+	case "python", "py":
+		if strings.Contains(code, "def ") {
+			result.WriteString("- Contains function definitions\n")
+		}
+		if strings.Contains(code, "class ") {
+			result.WriteString("- Defines classes\n")
+		}
+		if strings.Contains(code, "import ") {
+			result.WriteString("- Has import statements\n")
+		}
+	}
+
+	// General patterns
+	if strings.Contains(code, "//") || strings.Contains(code, "#") || strings.Contains(code, "/*") {
+		result.WriteString("- Contains comments\n")
+	}
+	if strings.Contains(code, "TODO") || strings.Contains(code, "FIXME") {
+		result.WriteString("- Has TODO/FIXME markers\n")
+	}
+
+	// Note about limitations
+	result.WriteString("\nNote: This is a basic structural analysis. For detailed semantic explanations, consider reviewing the code manually or using specialized tools.\n")
+
+	return &ToolResult{
+		Content:       result.String(),
+		IsTerminating: false,
+	}
 }

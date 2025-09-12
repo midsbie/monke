@@ -26,32 +26,14 @@ func (t *RequestUserInputTool) ToolInfo() *schema.ToolInfo {
 
 // Run executes the user input request operation
 func (t *RequestUserInputTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	questionsRaw, ok := args["questions"]
-	if !ok {
-		return &ToolResult{
-			Error: fmt.Errorf("questions parameter is required"),
-		}
-	}
-
-	// Convert questions to string slice
-	var questions []string
-	if questionsSlice, ok := questionsRaw.([]any); ok {
-		for _, q := range questionsSlice {
-			if qStr, ok := q.(string); ok {
-				questions = append(questions, qStr)
-			}
-		}
-	} else {
-		return &ToolResult{
-			Error: fmt.Errorf("questions parameter must be an array of strings"),
-		}
-	}
-
+	questions := GetStringSlice(args, "questions", nil)
 	if len(questions) == 0 {
 		return &ToolResult{
-			Error: fmt.Errorf("at least one question is required"),
+			Error: fmt.Errorf("questions parameter is required and must contain at least one question"),
 		}
 	}
+
+	why := GetString(args, "why", "")
 
 	// Build the result content
 	var result strings.Builder
@@ -62,10 +44,8 @@ func (t *RequestUserInputTool) Run(ctx context.Context, args map[string]any) *To
 	}
 
 	// Add rationale if provided
-	if why, exists := args["why"]; exists {
-		if whyStr, ok := why.(string); ok && whyStr != "" {
-			result.WriteString(fmt.Sprintf("\nRationale: %s", whyStr))
-		}
+	if why != "" {
+		result.WriteString(fmt.Sprintf("\nRationale: %s", why))
 	}
 
 	return &ToolResult{

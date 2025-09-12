@@ -3,6 +3,11 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -26,32 +31,65 @@ func (t *ListDirTool) ToolInfo() *schema.ToolInfo {
 
 // Run executes the directory listing operation
 func (t *ListDirTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	path, ok := args["path"].(string)
-	if !ok {
+	path := GetString(args, "path", "")
+	if path == "" {
 		return &ToolResult{
-			Error: fmt.Errorf("path parameter must be a string"),
+			Error: fmt.Errorf("path parameter is required"),
 		}
 	}
 
 	// Extract optional parameters
-	recursive := false
-	if r, exists := args["recursive"]; exists {
-		if rb, ok := r.(bool); ok {
-			recursive = rb
+	recursive := GetBool(args, "recursive", false)
+	maxEntries := GetInt(args, "max_entries", 0)
+
+	// Validate path exists and is a directory
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("invalid path: %w", err),
 		}
 	}
 
-	maxEntries := 0
-	if me, exists := args["max_entries"]; exists {
-		if mef, ok := me.(float64); ok {
-			maxEntries = int(mef)
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("cannot access path: %w", err),
 		}
 	}
 
-	// TODO: Implement actual directory listing logic
-	// This would integrate with your existing file system operations
-	result := fmt.Sprintf("Directory listing for %s (recursive: %t, max: %d)",
-		path, recursive, maxEntries)
+	if !info.IsDir() {
+		return &ToolResult{
+			Error: fmt.Errorf("path is not a directory: %s", path),
+		}
+	}
+
+	// Build ls command
+	args_ls := []string{"-la"}
+	if recursive {
+		args_ls = append(args_ls, "-R")
+	}
+	args_ls = append(args_ls, absPath)
+
+	// Execute ls command
+	cmd := exec.CommandContext(ctx, "ls", args_ls...)
+	output, err := cmd.Output()
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("failed to list directory: %w", err),
+		}
+	}
+
+	result := string(output)
+
+	// Apply max_entries limit if specified
+	if maxEntries > 0 {
+		lines := strings.Split(result, "\n")
+		if len(lines) > maxEntries+10 { // +10 for headers and such
+			lines = lines[:maxEntries+10]
+			lines = append(lines, fmt.Sprintf("... (output truncated to %d entries)", maxEntries))
+			result = strings.Join(lines, "\n")
+		}
+	}
 
 	return &ToolResult{
 		Content:       result,

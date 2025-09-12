@@ -3,6 +3,12 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -28,59 +34,108 @@ func (t *FindFilesTool) ToolInfo() *schema.ToolInfo {
 
 // Run executes the file finding operation
 func (t *FindFilesTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	root, ok := args["root"].(string)
-	if !ok {
+	root := GetString(args, "root", "")
+	if root == "" {
 		return &ToolResult{
-			Error: fmt.Errorf("root parameter must be a string"),
+			Error: fmt.Errorf("root parameter is required"),
 		}
 	}
 
 	// Extract optional parameters
-	nameGlob := ""
-	if ng, exists := args["name_glob"]; exists {
-		if ngStr, ok := ng.(string); ok {
-			nameGlob = ngStr
+	nameGlob := GetString(args, "name_glob", "")
+	pathRegex := GetString(args, "path_regex", "")
+	fileType := GetString(args, "type", "")
+	maxResults := GetInt(args, "max_results", 0)
+
+	// Validate root path
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("invalid root path: %w", err),
 		}
 	}
 
-	pathRegex := ""
-	if pr, exists := args["path_regex"]; exists {
-		if prStr, ok := pr.(string); ok {
-			pathRegex = prStr
+	if _, err := os.Stat(absRoot); err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("cannot access root path: %w", err),
 		}
 	}
 
-	fileType := ""
-	if ft, exists := args["type"]; exists {
-		if ftStr, ok := ft.(string); ok {
-			fileType = ftStr
-		}
-	}
+	// Build find command
+	findArgs := []string{absRoot}
 
-	maxResults := 0
-	if mr, exists := args["max_results"]; exists {
-		if mrf, ok := mr.(float64); ok {
-			maxResults = int(mrf)
-		}
-	}
-
-	// TODO: Implement actual file finding logic
-	result := fmt.Sprintf("Finding files in %s", root)
-	if nameGlob != "" {
-		result += fmt.Sprintf(" with glob: %s", nameGlob)
-	}
-	if pathRegex != "" {
-		result += fmt.Sprintf(" matching regex: %s", pathRegex)
-	}
+	// Add type filter
 	if fileType != "" {
-		result += fmt.Sprintf(" of type: %s", fileType)
+		switch fileType {
+		case "file":
+			findArgs = append(findArgs, "-type", "f")
+		case "dir":
+			findArgs = append(findArgs, "-type", "d")
+		case "symlink":
+			findArgs = append(findArgs, "-type", "l")
+		default:
+			return &ToolResult{
+				Error: fmt.Errorf("invalid type: %s (must be file, dir, or symlink)", fileType),
+			}
+		}
 	}
-	if maxResults > 0 {
-		result += fmt.Sprintf(" (limit: %d)", maxResults)
+
+	// Add name glob pattern
+	if nameGlob != "" {
+		findArgs = append(findArgs, "-name", nameGlob)
+	}
+
+	// Execute find command
+	cmd := exec.CommandContext(ctx, "find", findArgs...)
+	output, err := cmd.Output()
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("find command failed: %w", err),
+		}
+	}
+
+	result := string(output)
+	lines := strings.Split(strings.TrimSpace(result), "\n")
+
+	// Filter empty lines
+	var filteredLines []string
+	for _, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			filteredLines = append(filteredLines, line)
+		}
+	}
+
+	// Apply path regex filter if specified
+	if pathRegex != "" {
+		regex, err := regexp.Compile(pathRegex)
+		if err != nil {
+			return &ToolResult{
+				Error: fmt.Errorf("invalid path regex: %w", err),
+			}
+		}
+
+		var regexFiltered []string
+		for _, line := range filteredLines {
+			if regex.MatchString(line) {
+				regexFiltered = append(regexFiltered, line)
+			}
+		}
+		filteredLines = regexFiltered
+	}
+
+	// Apply max_results limit
+	if maxResults > 0 && len(filteredLines) > maxResults {
+		filteredLines = filteredLines[:maxResults]
+		filteredLines = append(filteredLines, fmt.Sprintf("... (results truncated to %d entries)", maxResults))
+	}
+
+	finalResult := strings.Join(filteredLines, "\n")
+	if finalResult == "" {
+		finalResult = "No files found matching the criteria."
 	}
 
 	return &ToolResult{
-		Content:       result,
+		Content:       finalResult,
 		IsTerminating: false,
 	}
 }

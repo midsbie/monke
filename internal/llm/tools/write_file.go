@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -24,27 +26,73 @@ func (t *WriteFileTool) ToolInfo() *schema.ToolInfo {
 }
 
 func (t *WriteFileTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	path, ok := args["path"].(string)
-	if !ok {
-		return &ToolResult{Error: fmt.Errorf("path parameter must be a string")}
+	path := GetString(args, "path", "")
+	if path == "" {
+		return &ToolResult{Error: fmt.Errorf("path parameter is required")}
 	}
 
-	content, ok := args["content"].(string)
-	if !ok {
-		return &ToolResult{Error: fmt.Errorf("content parameter must be a string")}
-	}
+	content := GetString(args, "content", "")
+	// Note: content can be empty string, so we don't check for it
 
-	createDirs := false
-	if cd, exists := args["create_dirs"]; exists {
-		if cdb, ok := cd.(bool); ok {
-			createDirs = cdb
+	createDirs := GetBool(args, "create_dirs", false)
+
+	// Validate and resolve path
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("invalid path: %w", err),
 		}
 	}
 
-	result := fmt.Sprintf("Writing file %s (%d bytes)", path, len(content))
+	// Create parent directories if requested
 	if createDirs {
-		result += " with directory creation"
+		parentDir := filepath.Dir(absPath)
+		if err := os.MkdirAll(parentDir, 0755); err != nil {
+			return &ToolResult{
+				Error: fmt.Errorf("failed to create parent directories: %w", err),
+			}
+		}
 	}
 
-	return &ToolResult{Content: result, IsTerminating: false}
+	// Check if parent directory exists (if not creating dirs)
+	if !createDirs {
+		parentDir := filepath.Dir(absPath)
+		if _, err := os.Stat(parentDir); os.IsNotExist(err) {
+			return &ToolResult{
+				Error: fmt.Errorf("parent directory does not exist: %s (use create_dirs=true to create)", parentDir),
+			}
+		}
+	}
+
+	// Check if target already exists and is a directory
+	if info, err := os.Stat(absPath); err == nil && info.IsDir() {
+		return &ToolResult{
+			Error: fmt.Errorf("target path is a directory: %s", path),
+		}
+	}
+
+	// Write the file
+	if err := os.WriteFile(absPath, []byte(content), 0644); err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("failed to write file: %w", err),
+		}
+	}
+
+	// Prepare result message
+	result := fmt.Sprintf("Successfully wrote %d bytes to %s", len(content), path)
+	
+	// Check if this was a new file creation
+	if _, err := os.Stat(absPath); err == nil {
+		if info, err := os.Stat(absPath); err == nil {
+			if info.Size() == int64(len(content)) {
+				// File was likely newly created or completely replaced
+				result = fmt.Sprintf("Successfully created/wrote file %s (%d bytes)", path, len(content))
+			}
+		}
+	}
+
+	return &ToolResult{
+		Content:       result,
+		IsTerminating: false,
+	}
 }

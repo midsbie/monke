@@ -3,6 +3,10 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -29,65 +33,126 @@ func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo {
 
 // Run executes the repository grep operation
 func (t *GrepRepoTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	root, ok := args["root"].(string)
-	if !ok {
+	root := GetString(args, "root", "")
+	if root == "" {
 		return &ToolResult{
-			Error: fmt.Errorf("root parameter must be a string"),
+			Error: fmt.Errorf("root parameter is required"),
 		}
 	}
 
-	pattern, ok := args["pattern"].(string)
-	if !ok {
+	pattern := GetString(args, "pattern", "")
+	if pattern == "" {
 		return &ToolResult{
-			Error: fmt.Errorf("pattern parameter must be a string"),
+			Error: fmt.Errorf("pattern parameter is required"),
 		}
 	}
 
 	// Extract optional parameters
-	isRegex := false
-	if r, exists := args["regex"]; exists {
-		if rb, ok := r.(bool); ok {
-			isRegex = rb
+	isRegex := GetBool(args, "regex", false)
+	caseSensitive := GetBool(args, "case_sensitive", false)
+	globs := GetStringSlice(args, "globs", nil)
+	maxMatches := GetInt(args, "max_matches", 0)
+
+	// Validate root path
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("invalid root path: %w", err),
 		}
 	}
 
-	caseSensitive := false
-	if cs, exists := args["case_sensitive"]; exists {
-		if csb, ok := cs.(bool); ok {
-			caseSensitive = csb
+	if _, err := os.Stat(absRoot); err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("cannot access root path: %w", err),
 		}
 	}
 
-	var globs []string
-	if globsRaw, exists := args["globs"]; exists {
-		if globsSlice, ok := globsRaw.([]any); ok {
-			for _, g := range globsSlice {
-				if gStr, ok := g.(string); ok {
-					globs = append(globs, gStr)
-				}
+	// Try ripgrep first, fall back to grep
+	var cmd *exec.Cmd
+	var cmdName string
+
+	// Check if rg (ripgrep) is available
+	if _, err := exec.LookPath("rg"); err == nil {
+		cmdName = "rg"
+		cmd = t.buildRipgrepCommand(ctx, absRoot, pattern, isRegex, caseSensitive, globs, maxMatches)
+	} else {
+		cmdName = "grep"
+		cmd = t.buildGrepCommand(ctx, absRoot, pattern, isRegex, caseSensitive, globs, maxMatches)
+	}
+
+	output, err := cmd.Output()
+	if err != nil {
+		// grep returns non-zero exit code when no matches found, which is not an error
+		if exitError, ok := err.(*exec.ExitError); ok && exitError.ExitCode() == 1 {
+			return &ToolResult{
+				Content:       "No matches found.",
+				IsTerminating: false,
 			}
 		}
-	}
-
-	maxMatches := 0
-	if mm, exists := args["max_matches"]; exists {
-		if mmf, ok := mm.(float64); ok {
-			maxMatches = int(mmf)
+		return &ToolResult{
+			Error: fmt.Errorf("%s command failed: %w", cmdName, err),
 		}
 	}
 
-	// TODO: Implement actual grep logic
-	result := fmt.Sprintf("Searching for '%s' in %s (regex: %t, case_sensitive: %t)",
-		pattern, root, isRegex, caseSensitive)
-	if len(globs) > 0 {
-		result += fmt.Sprintf(" with globs: %v", globs)
-	}
-	if maxMatches > 0 {
-		result += fmt.Sprintf(" (limit: %d)", maxMatches)
+	result := string(output)
+	if strings.TrimSpace(result) == "" {
+		result = "No matches found."
 	}
 
 	return &ToolResult{
 		Content:       result,
 		IsTerminating: false,
 	}
+}
+
+// buildRipgrepCommand builds a ripgrep (rg) command
+func (t *GrepRepoTool) buildRipgrepCommand(ctx context.Context, root, pattern string, isRegex, caseSensitive bool, globs []string, maxMatches int) *exec.Cmd {
+	args := []string{"-n", "--color", "never"} // line numbers, no color
+
+	if !caseSensitive {
+		args = append(args, "-i")
+	}
+
+	if !isRegex {
+		args = append(args, "-F") // fixed string, not regex
+	}
+
+	if maxMatches > 0 {
+		args = append(args, "-m", fmt.Sprintf("%d", maxMatches))
+	}
+
+	// Add glob patterns
+	for _, glob := range globs {
+		args = append(args, "-g", glob)
+	}
+
+	args = append(args, pattern, root)
+	return exec.CommandContext(ctx, "rg", args...)
+}
+
+// buildGrepCommand builds a traditional grep command
+func (t *GrepRepoTool) buildGrepCommand(ctx context.Context, root, pattern string, isRegex, caseSensitive bool, globs []string, maxMatches int) *exec.Cmd {
+	args := []string{"-rn"} // recursive, line numbers
+
+	if !caseSensitive {
+		args = append(args, "-i")
+	}
+
+	if !isRegex {
+		args = append(args, "-F") // fixed string, not regex
+	}
+
+	if maxMatches > 0 {
+		args = append(args, "-m", fmt.Sprintf("%d", maxMatches))
+	}
+
+	// For traditional grep, we need to handle globs differently
+	// This is a simplified approach - for full glob support, we'd need to use find + grep
+	if len(globs) > 0 {
+		// Use first glob pattern as include filter (simplified)
+		args = append(args, "--include="+globs[0])
+	}
+
+	args = append(args, pattern, root)
+	return exec.CommandContext(ctx, "grep", args...)
 }

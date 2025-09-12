@@ -3,6 +3,10 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -24,33 +28,93 @@ func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
 }
 
 func (t *ApplyPatchTool) Run(ctx context.Context, args map[string]any) *ToolResult {
-	patch, ok := args["patch"].(string)
-	if !ok {
-		return &ToolResult{Error: fmt.Errorf("patch parameter must be a string")}
+	patch := GetString(args, "patch", "")
+	if patch == "" {
+		return &ToolResult{Error: fmt.Errorf("patch parameter is required")}
 	}
 
-	dryRun := false
-	if dr, exists := args["dry_run"]; exists {
-		if drb, ok := dr.(bool); ok {
-			dryRun = drb
+	dryRun := GetBool(args, "dry_run", false)
+	intent := GetString(args, "intent", "")
+
+	// Check patch size limit
+	maxPatchBytes := 200000
+	if len(patch) > maxPatchBytes {
+		return &ToolResult{
+			Error: fmt.Errorf("patch too large: %d bytes (max: %d)", len(patch), maxPatchBytes),
 		}
 	}
 
-	intent := ""
-	if i, exists := args["intent"]; exists {
-		if iStr, ok := i.(string); ok {
-			intent = iStr
+	if strings.TrimSpace(patch) == "" {
+		return &ToolResult{
+			Error: fmt.Errorf("patch cannot be empty"),
 		}
 	}
 
-	result := "Applying patch"
+	// Get current working directory
+	cwd, err := os.Getwd()
+	if err != nil {
+		return &ToolResult{
+			Error: fmt.Errorf("failed to get working directory: %w", err),
+		}
+	}
+
+	// Build patch command arguments
+	args_patch := []string{"-p1"}
 	if dryRun {
-		result = "Dry run: previewing patch"
+		args_patch = append(args_patch, "--dry-run")
 	}
-	if intent != "" {
-		result += fmt.Sprintf(" (%s)", intent)
-	}
-	result += fmt.Sprintf("\nPatch size: %d bytes", len(patch))
 
-	return &ToolResult{Content: result, IsTerminating: false}
+	// Create patch command
+	cmd := exec.CommandContext(ctx, "patch", args_patch...)
+	cmd.Dir = cwd
+	cmd.Stdin = strings.NewReader(patch)
+
+	// Capture both stdout and stderr
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		// Check if it's just a non-zero exit code
+		if exitError, ok := err.(*exec.ExitError); ok {
+			exitCode := -1
+			if status, ok := exitError.Sys().(syscall.WaitStatus); ok {
+				exitCode = status.ExitStatus()
+			}
+
+			resultMsg := fmt.Sprintf("Patch command failed (exit code %d):\n%s", exitCode, string(output))
+			if dryRun {
+				resultMsg = fmt.Sprintf("Dry run failed (exit code %d):\n%s", exitCode, string(output))
+			}
+
+			return &ToolResult{
+				Error: fmt.Errorf(resultMsg),
+			}
+		}
+
+		return &ToolResult{
+			Error: fmt.Errorf("failed to execute patch command: %w\nOutput: %s", err, string(output)),
+		}
+	}
+
+	// Prepare result message
+	resultMsg := string(output)
+	if strings.TrimSpace(resultMsg) == "" {
+		if dryRun {
+			resultMsg = "Dry run completed successfully - patch would apply cleanly"
+		} else {
+			resultMsg = "Patch applied successfully"
+		}
+	}
+
+	if intent != "" {
+		if dryRun {
+			resultMsg = fmt.Sprintf("Dry run for: %s\n\n%s", intent, resultMsg)
+		} else {
+			resultMsg = fmt.Sprintf("Applied patch for: %s\n\n%s", intent, resultMsg)
+		}
+	}
+
+	return &ToolResult{
+		Content:       resultMsg,
+		IsTerminating: false,
+	}
 }
