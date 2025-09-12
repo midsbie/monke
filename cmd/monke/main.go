@@ -18,6 +18,8 @@ var (
 	logPath     string    // set by --log
 	logColorize bool      // set by --log-colorize
 	logCloser   io.Closer // closed after Execute()
+
+	maxToolRounds int
 )
 
 func main() {
@@ -50,6 +52,7 @@ func run() error {
 
 	rootCmd.PersistentFlags().StringVar(&logPath, "log", "", "Path to log file; omit to disable logging")
 	rootCmd.PersistentFlags().BoolVar(&logColorize, "log-colorize", false, "Colorize log output")
+	rootCmd.PersistentFlags().IntVar(&maxToolRounds, "max-tool-rounds", 10, "Maximum number of tool rounds")
 
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "version",

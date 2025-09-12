@@ -213,7 +213,7 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 		Content: input,
 	})
 
-	response, err := app.llmClient.Generate(ctx, llmMessages, nil)
+	response, err := app.llmClient.GenerateWithToolExecution(ctx, llmMessages, nil, maxToolRounds)
 	if err != nil {
 		return fmt.Errorf("Error encountered generating response: %w", err)
 	}
