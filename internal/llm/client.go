@@ -9,6 +9,7 @@ import (
 	"github.com/cloudwego/eino-ext/components/model/deepseek"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/llm/tools"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/rs/zerolog/log"
 )
@@ -22,6 +23,7 @@ type Client struct {
 	chatModel    model.ToolCallingChatModel
 	promptLoader *prompts.Loader
 	tools        []*schema.ToolInfo
+	toolRegistry *tools.Registry
 }
 
 type GenerateConfig struct {
@@ -54,7 +56,7 @@ func NewClient(apiKey string, promptLoader *prompts.Loader) (*Client, error) {
 		return nil, err
 	}
 
-	tools, err := NewCodingAgentTools()
+	toolRegistry, err := NewToolRegistry()
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +64,8 @@ func NewClient(apiKey string, promptLoader *prompts.Loader) (*Client, error) {
 	return &Client{
 		chatModel:    chatModel,
 		promptLoader: promptLoader,
-		tools:        tools,
+		tools:        toolRegistry.ToolInfos(),
+		toolRegistry: toolRegistry,
 	}, nil
 }
 
@@ -107,6 +110,7 @@ func (c *Client) Generate(ctx context.Context, messages []Message, config *Gener
 		return nil, err
 	}
 
+	log.Debug().Msg(DumpSchemaMessage(response))
 	responseText := strings.TrimSpace(TextFromMessage(response))
 
 	tokenUsage := TokenUsage{
@@ -118,6 +122,105 @@ func (c *Client) Generate(ctx context.Context, messages []Message, config *Gener
 	return &Response{
 		Text:  responseText,
 		Usage: tokenUsage,
+	}, nil
+}
+
+// GenerateWithToolExecution extends Generate to automatically handle tool calls.
+// It will keep executing tool calls and generating responses until either:
+// 1. A tool signals termination (IsTerminating = true)
+// 2. The LLM stops making tool calls
+// 3. MaxToolRounds is reached (if specified)
+// Returns the final response and the complete conversation history including tool executions.
+func (c *Client) GenerateWithToolExecution(
+	ctx context.Context, messages []Message, config *GenerateConfig, maxToolRounds int) (*Response, error) {
+	if maxToolRounds <= 0 {
+		maxToolRounds = 10 // Default maximum rounds to prevent infinite loops
+	}
+
+	// Convert initial messages to schema format and add system prompt
+	schemaMessages := make([]*schema.Message, 0, len(messages)+1)
+
+	systemPrompt, err := c.resolveSystemPrompt()
+	if err != nil {
+		return nil, err
+	}
+
+	if systemPrompt != "" {
+		schemaMessages = append(schemaMessages, schema.SystemMessage(systemPrompt))
+	}
+
+	for _, msg := range messages {
+		switch msg.Role {
+		case "user":
+			schemaMessages = append(schemaMessages, schema.UserMessage(msg.Content))
+		case "assistant":
+			schemaMessages = append(schemaMessages, schema.AssistantMessage(msg.Content, nil))
+		case "system":
+			schemaMessages = append(schemaMessages, schema.SystemMessage(msg.Content))
+		}
+	}
+
+	totalUsage := TokenUsage{}
+	toolRounds := 0
+
+	for toolRounds < maxToolRounds {
+		// Generate response from the LLM
+		if config == nil {
+			config = &GenerateConfig{Timeout: 180 * time.Second}
+		}
+
+		genCtx, cancel := context.WithTimeout(ctx, config.Timeout)
+		response, err := c.chatModel.Generate(genCtx, schemaMessages, model.WithTools(c.tools))
+		cancel()
+
+		if err != nil {
+			return nil, err
+		}
+
+		log.Debug().Msg(DumpSchemaMessage(response))
+
+		// Accumulate token usage
+		totalUsage.Input += response.ResponseMeta.Usage.PromptTokens
+		totalUsage.Cached += response.ResponseMeta.Usage.PromptTokenDetails.CachedTokens
+		totalUsage.Output += response.ResponseMeta.Usage.CompletionTokens
+
+		// Add the assistant's response to the conversation
+		schemaMessages = append(schemaMessages, response)
+
+		// Check if the response contains tool calls
+		if !c.HasToolCalls(response) {
+			// No tool calls, we're done
+			responseText := strings.TrimSpace(TextFromMessage(response))
+			return &Response{
+				Text:  responseText,
+				Usage: totalUsage,
+			}, nil
+		}
+
+		// Execute the tool calls
+		toolResults, shouldTerminate := c.ExecuteToolCalls(ctx, response.ToolCalls)
+
+		// Add tool results to the conversation
+		schemaMessages = append(schemaMessages, toolResults...)
+
+		// Check if any tool requested termination
+		if shouldTerminate {
+			// Build final response from the last assistant message
+			responseText := strings.TrimSpace(TextFromMessage(response))
+			return &Response{
+				Text:  responseText,
+				Usage: totalUsage,
+			}, nil
+		}
+
+		toolRounds++
+	}
+
+	// Maximum rounds reached
+	responseText := strings.TrimSpace(TextFromMessage(schemaMessages[len(schemaMessages)-1]))
+	return &Response{
+		Text:  responseText + "\n\n[Max tool execution rounds reached]",
+		Usage: totalUsage,
 	}, nil
 }
 
@@ -148,6 +251,65 @@ func TextFromMessage(msg *schema.Message) string {
 	}
 
 	return strings.Join(textParts, " ")
+}
+
+// ExecuteToolCalls processes tool calls from a message and returns the results.
+// It returns a slice of tool result messages and a boolean indicating if any tool
+// requested termination of the reasoning chain.
+func (c *Client) ExecuteToolCalls(ctx context.Context, toolCalls []schema.ToolCall) ([]*schema.Message, bool) {
+	if len(toolCalls) == 0 {
+		return nil, false
+	}
+
+	var resultMessages []*schema.Message
+	shouldTerminate := false
+
+	for _, toolCall := range toolCalls {
+		result := c.toolRegistry.ExecuteToolCall(ctx, toolCall)
+
+		var resultMessage *schema.Message
+		if result.Error != nil {
+			// Create an error response message
+			errorText := fmt.Sprintf("Tool execution error: %v", result.Error)
+			resultMessage = &schema.Message{
+				Role:       schema.Tool,
+				Content:    errorText,
+				ToolCallID: toolCall.ID,
+				ToolName:   toolCall.Function.Name,
+			}
+			log.Error().Err(result.Error).
+				Str("tool_name", toolCall.Function.Name).
+				Str("tool_call_id", toolCall.ID).
+				Msg("Tool execution failed")
+		} else {
+			// Create a success response message
+			resultMessage = &schema.Message{
+				Role:       schema.Tool,
+				Content:    result.Content,
+				ToolCallID: toolCall.ID,
+				ToolName:   toolCall.Function.Name,
+			}
+			log.Debug().
+				Str("tool_name", toolCall.Function.Name).
+				Str("tool_call_id", toolCall.ID).
+				Bool("is_terminating", result.IsTerminating).
+				Msg("Tool executed successfully")
+		}
+
+		resultMessages = append(resultMessages, resultMessage)
+
+		// Check if this tool result should terminate the reasoning chain
+		if result.IsTerminating {
+			shouldTerminate = true
+		}
+	}
+
+	return resultMessages, shouldTerminate
+}
+
+// HasToolCalls checks if a message contains tool calls
+func (c *Client) HasToolCalls(msg *schema.Message) bool {
+	return msg != nil && len(msg.ToolCalls) > 0
 }
 
 // resolveSystemPrompt resolves the system prompt from config
