@@ -8,6 +8,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*RunCommandTool)(nil)
+
 // RunCommandTool implements sandboxed command execution
 type RunCommandTool struct{}
 

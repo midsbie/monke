@@ -8,6 +8,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*RequestUserInputTool)(nil)
+
 // RequestUserInputTool implements user interaction functionality
 type RequestUserInputTool struct{}
 

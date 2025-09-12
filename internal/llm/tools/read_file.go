@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*ReadFileTool)(nil)
+
 // ReadFileTool implements file reading functionality
 type ReadFileTool struct{}
 

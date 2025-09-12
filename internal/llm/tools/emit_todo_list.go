@@ -9,6 +9,8 @@ import (
 	"github.com/midsbie/monke/internal/maputil"
 )
 
+var _ ToolProvider = (*EmitTodoListTool)(nil)
+
 // EmitTodoListTool implements todo list management
 type EmitTodoListTool struct{}
 

@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*WriteFileTool)(nil)
+
 // WriteFileTool implements file writing
 type WriteFileTool struct{}
 

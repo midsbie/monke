@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*GrepRepoTool)(nil)
+
 // GrepRepoTool implements repository text searching functionality
 type GrepRepoTool struct{}
 

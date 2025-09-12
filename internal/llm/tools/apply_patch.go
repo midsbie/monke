@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*ApplyPatchTool)(nil)
+
 // ApplyPatchTool implements patch application
 type ApplyPatchTool struct{}
 

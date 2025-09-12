@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*SignalDoneTool)(nil)
+
 // SignalDoneTool implements reasoning termination functionality
 type SignalDoneTool struct{}
 

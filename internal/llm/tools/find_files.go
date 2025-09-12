@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*FindFilesTool)(nil)
+
 // FindFilesTool implements file searching functionality
 type FindFilesTool struct{}
 

@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*ListDirTool)(nil)
+
 // ListDirTool implements directory listing functionality
 type ListDirTool struct{}
 
@@ -48,7 +50,7 @@ func (t *ListDirTool) Run(ctx context.Context, args map[string]any) *ToolResult 
 
 	// TODO: Implement actual directory listing logic
 	// This would integrate with your existing file system operations
-	result := fmt.Sprintf("Directory listing for %s (recursive: %t, max: %d)", 
+	result := fmt.Sprintf("Directory listing for %s (recursive: %t, max: %d)",
 		path, recursive, maxEntries)
 
 	return &ToolResult{

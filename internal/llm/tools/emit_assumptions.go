@@ -8,6 +8,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*EmitAssumptionsTool)(nil)
+
 // EmitAssumptionsTool implements assumption tracking
 type EmitAssumptionsTool struct{}
 

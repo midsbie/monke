@@ -7,6 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+var _ ToolProvider = (*ExplainCodeTool)(nil)
+
 // ExplainCodeTool implements code explanation functionality
 type ExplainCodeTool struct{}
 
