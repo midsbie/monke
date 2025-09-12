@@ -5,22 +5,22 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*GrepRepoTool)(nil)
 
 // GrepRepoTool implements repository text searching functionality
-type GrepRepoTool struct{}
+type GrepRepoTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the GREP_REPO tool
 func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("GREP_REPO", "Search text across repo.",
 		map[string]*schema.ParameterInfo{
-			"root":           str("Search root", true),
+			"root":           str("Workspace-relative or absolute root within workspace", true),
 			"pattern":        str("Needle (literal or regex)", true),
 			"regex":          boolean("Interpret pattern as regex", false),
 			"case_sensitive": boolean("Case sensitive match", false),
@@ -49,8 +49,11 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
 	globs := args.StringSlice("globs", nil)
 	maxMatches := args.Int("max_matches", 0)
 
-	// Validate root path
-	absRoot, err := filepath.Abs(root)
+	// Sanitize root within workspace
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
+	absRoot, err := t.WS.Sanitize(root)
 	if err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("invalid root path: %w", err),

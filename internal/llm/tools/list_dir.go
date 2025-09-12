@@ -5,22 +5,22 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*ListDirTool)(nil)
 
 // ListDirTool implements directory listing functionality
-type ListDirTool struct{}
+type ListDirTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the LIST_DIR tool
 func (t *ListDirTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("LIST_DIR", "List entries in a directory.",
 		map[string]*schema.ParameterInfo{
-			"path":        str("Repo-relative path", true),
+			"path":        str("Workspace-relative or absolute path within workspace", true),
 			"recursive":   boolean("Recurse into subdirs", false),
 			"max_entries": integer("Limit results", false),
 		},
@@ -39,8 +39,11 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 	recursive := args.Bool("recursive", false)
 	maxEntries := args.Int("max_entries", 0)
 
-	// Validate path exists and is a directory
-	absPath, err := filepath.Abs(path)
+	// Sanitize path within workspace
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
+	absPath, err := t.WS.Sanitize(path)
 	if err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("invalid path: %w", err),

@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"syscall"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*ApplyPatchTool)(nil)
 
 // ApplyPatchTool implements patch application
-type ApplyPatchTool struct{}
+type ApplyPatchTool struct{ WS *workspace.Workspace }
 
 func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("APPLY_PATCH", "Apply unified diff; prefer dry_run first.",
@@ -51,12 +52,13 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 		}
 	}
 
-	// Get current working directory
-	cwd, err := os.Getwd()
-	if err != nil {
-		return &ToolResult{
-			Error: fmt.Errorf("failed to get working directory: %w", err),
-		}
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
+
+	// Validate patch paths don't escape workspace
+	if err := t.validatePatchPaths(patch); err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	// Build patch command arguments
@@ -67,7 +69,8 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 
 	// Create patch command
 	cmd := exec.CommandContext(ctx, "patch", args_patch...)
-	cmd.Dir = cwd
+	// Force patch to run within the workspace to avoid touching files outside
+	cmd.Dir = t.WS.Root
 	cmd.Stdin = strings.NewReader(patch)
 
 	// Capture both stdout and stderr
@@ -118,4 +121,54 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 		Content:       resultMsg,
 		IsTerminating: false,
 	}
+}
+
+// validatePatchPaths scans a unified diff patch for file path headers and ensures
+// that all referenced paths are workspace-relative (not absolute) and would
+// resolve within the workspace root after sanitization.
+func (t *ApplyPatchTool) validatePatchPaths(patch string) error {
+	lines := strings.Split(patch, "\n")
+
+	// Patterns to extract paths from typical diff headers
+	rePlusMinus := regexp.MustCompile(`^(\+\+\+|---)\s+(\S+)`)
+	reDiffGit := regexp.MustCompile(`^diff --git\s+a/(\S+)\s+b/(\S+)`)
+	reRename := regexp.MustCompile(`^(rename|copy)\s+(from|to)\s+(\S+)`)
+
+	var paths []string
+
+	for _, line := range lines {
+		if m := rePlusMinus.FindStringSubmatch(line); m != nil {
+			p := m[2]
+			if p != "/dev/null" {
+				paths = append(paths, p)
+			}
+			continue
+		}
+		if m := reDiffGit.FindStringSubmatch(line); m != nil {
+			// m[1] and m[2] are paths with a/ and b/ stripped by regex
+			paths = append(paths, m[1], m[2])
+			continue
+		}
+		if m := reRename.FindStringSubmatch(line); m != nil {
+			paths = append(paths, m[3])
+			continue
+		}
+	}
+
+	for _, p := range paths {
+		// Strip common prefixes
+		if strings.HasPrefix(p, "a/") || strings.HasPrefix(p, "b/") {
+			p = p[2:]
+		}
+		// Absolute paths are forbidden in patches
+		if strings.HasPrefix(p, "/") {
+			return fmt.Errorf("patch references absolute path outside workspace: %s", p)
+		}
+		// Sanitize within workspace
+		if _, err := t.WS.JoinRel(p); err != nil {
+			return fmt.Errorf("patch path escapes workspace: %s (%v)", p, err)
+		}
+	}
+
+	return nil
 }

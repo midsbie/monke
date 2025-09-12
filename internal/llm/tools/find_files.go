@@ -5,23 +5,23 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*FindFilesTool)(nil)
 
 // FindFilesTool implements file searching functionality
-type FindFilesTool struct{}
+type FindFilesTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the FIND_FILES tool
 func (t *FindFilesTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("FIND_FILES", "Find files by glob/regex/type.",
 		map[string]*schema.ParameterInfo{
-			"root":        str("Search root", true),
+			"root":        str("Workspace-relative or absolute root within workspace", true),
 			"name_glob":   str("Glob like **/*.go", false),
 			"path_regex":  str("Path regex", false),
 			"type":        str("file|dir|symlink", false),
@@ -44,8 +44,12 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) *ToolResult {
 	fileType := args.String("type", "")
 	maxResults := args.Int("max_results", 0)
 
-	// Validate root path
-	absRoot, err := filepath.Abs(root)
+	// Sanitize root within workspace
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
+
+	absRoot, err := t.WS.Sanitize(root)
 	if err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("invalid root path: %w", err),

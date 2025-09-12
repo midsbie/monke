@@ -11,6 +11,7 @@ import (
 	"github.com/midsbie/monke/internal/llm"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/sigmon"
+	"github.com/midsbie/monke/internal/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -93,7 +94,13 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 	promptsDir := os.Getenv("MONKE_PROMPTS_DIR")
 	app.promptLoader = prompts.NewLoader(promptsDir)
 
-	client, err := llm.NewClient(apiKey, app.promptLoader)
+	// Workspace sandbox: use the CWD at startup as the workspace root (MVP decision)
+	ws, err := workspace.NewFromCWD()
+	if err != nil {
+		return fmt.Errorf("failed to initialize workspace: %w", err)
+	}
+
+	client, err := llm.NewClient(apiKey, app.promptLoader, ws)
 	if err != nil {
 		return fmt.Errorf("failed to create LLM client: %w", err)
 	}

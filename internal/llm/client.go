@@ -11,6 +11,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/llm/tools"
 	"github.com/midsbie/monke/internal/prompts"
+	"github.com/midsbie/monke/internal/workspace"
 	"github.com/rs/zerolog/log"
 )
 
@@ -24,6 +25,7 @@ type Client struct {
 	promptLoader *prompts.Loader
 	tools        []*schema.ToolInfo
 	toolRegistry *tools.Registry
+	ws           *workspace.Workspace
 }
 
 type GenerateConfig struct {
@@ -46,8 +48,8 @@ type Response struct {
 	Usage TokenUsage
 }
 
-// NewClient creates a new client with DeepSeek model
-func NewClient(apiKey string, promptLoader *prompts.Loader) (*Client, error) {
+// NewClient creates a new client with DeepSeek model and the given workspace sandbox.
+func NewClient(apiKey string, promptLoader *prompts.Loader, ws *workspace.Workspace) (*Client, error) {
 	chatModel, err := deepseek.NewChatModel(context.Background(), &deepseek.ChatModelConfig{
 		APIKey: apiKey,
 		Model:  chatModelName,
@@ -56,7 +58,7 @@ func NewClient(apiKey string, promptLoader *prompts.Loader) (*Client, error) {
 		return nil, err
 	}
 
-	toolRegistry, err := NewToolRegistry()
+	toolRegistry, err := NewToolRegistry(ws)
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +68,7 @@ func NewClient(apiKey string, promptLoader *prompts.Loader) (*Client, error) {
 		promptLoader: promptLoader,
 		tools:        toolRegistry.ToolInfos(),
 		toolRegistry: toolRegistry,
+		ws:           ws,
 	}, nil
 }
 

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*RunCommandTool)(nil)
@@ -18,7 +18,7 @@ var _ ToolProvider = (*RunCommandTool)(nil)
 const defaultTimeoutSec = 180
 
 // RunCommandTool implements sandboxed command execution
-type RunCommandTool struct{}
+type RunCommandTool struct{ WS *workspace.Workspace }
 
 func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("RUN_COMMAND", "Run a whitelisted command in a sandbox.",
@@ -41,6 +41,9 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	workdir := args.String("workdir", "")
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
 
 	// Whitelist check
 	whitelist := []string{"go", "npm", "pnpm", "yarn", "pytest", "node", "deno", "make", "git", "ls", "cat", "head", "tail", "grep", "find", "wc", "sort", "uniq"}
@@ -52,24 +55,16 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		}
 	}
 
-	// Set up working directory
+	// Set up working directory (default to workspace root)
 	cmdWorkdir := workdir
 	if cmdWorkdir == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return &ToolResult{
-				Error: fmt.Errorf("failed to get current working directory: %w", err),
-			}
-		}
-		cmdWorkdir = cwd
+		cmdWorkdir = t.WS.Root
 	} else {
-		absWorkdir, err := filepath.Abs(cmdWorkdir)
+		sanitized, err := t.WS.Sanitize(cmdWorkdir)
 		if err != nil {
-			return &ToolResult{
-				Error: fmt.Errorf("invalid working directory: %w", err),
-			}
+			return &ToolResult{Error: fmt.Errorf("invalid working directory: %w", err)}
 		}
-		cmdWorkdir = absWorkdir
+		cmdWorkdir = sanitized
 	}
 
 	// Check if working directory exists
@@ -102,6 +97,15 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	for key, value := range envMap {
 		if slices.Contains(safeEnvKeys, key) {
 			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", key, value))
+		}
+	}
+
+	// Basic argv absolute-path guard: reject absolute args outside workspace
+	for _, tok := range argv[1:] {
+		if strings.HasPrefix(tok, string(os.PathSeparator)) {
+			if _, err := t.WS.Sanitize(tok); err != nil {
+				return &ToolResult{Error: fmt.Errorf("absolute path argument escapes workspace: %s", tok)}
+			}
 		}
 	}
 

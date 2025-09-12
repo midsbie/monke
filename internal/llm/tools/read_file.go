@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"unicode/utf8"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*ReadFileTool)(nil)
@@ -15,13 +15,13 @@ var _ ToolProvider = (*ReadFileTool)(nil)
 const maxBytes = 200000 // Limit from ToolInfo extra
 
 // ReadFileTool implements file reading functionality
-type ReadFileTool struct{}
+type ReadFileTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the READ_FILE tool
 func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("READ_FILE", "Read a file; prefer byte ranges for large files.",
 		map[string]*schema.ParameterInfo{
-			"path": str("Repo-relative path", true),
+			"path": str("Workspace-relative or absolute path within workspace", true),
 		},
 		map[string]any{"idempotent": true, "readOnly": true, "max_bytes": 200000},
 	)
@@ -34,8 +34,11 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		return &ToolResult{Error: err}
 	}
 
-	// Validate path
-	absPath, err := filepath.Abs(path)
+	// Sanitize path within workspace
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
+	absPath, err := t.WS.Sanitize(path)
 	if err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("invalid path: %w", err),

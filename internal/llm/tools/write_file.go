@@ -7,12 +7,13 @@ import (
 	"path/filepath"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var _ ToolProvider = (*WriteFileTool)(nil)
 
 // WriteFileTool implements file writing
-type WriteFileTool struct{}
+type WriteFileTool struct{ WS *workspace.Workspace }
 
 func (t *WriteFileTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("WRITE_FILE", "Write or create a file.",
@@ -35,8 +36,11 @@ func (t *WriteFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 	content := args.String("content", "")
 	createDirs := args.Bool("create_dirs", false)
 
-	// Validate and resolve path
-	absPath, err := filepath.Abs(path)
+	// Sanitize and resolve path within workspace
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
+	}
+	absPath, err := t.WS.Sanitize(path)
 	if err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("invalid path: %w", err),

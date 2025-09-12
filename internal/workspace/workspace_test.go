@@ -1,0 +1,413 @@
+// workspace_test.go
+package workspace
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// --- Helpers
+
+func mustTempDir(t *testing.T) string {
+	t.Helper()
+	d := t.TempDir()
+	real, err := filepath.EvalSymlinks(d)
+	if err != nil {
+		t.Fatalf("EvalSymlinks temp dir: %v", err)
+	}
+	return real
+}
+
+func mustWriteFile(t *testing.T, dir, name string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	return p
+}
+
+func skipIfNoSymlink(t *testing.T) {
+	t.Helper()
+	// Windows and some restricted environments can fail os.Symlink.
+	testDir := t.TempDir()
+	target := filepath.Join(testDir, "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Skipf("cannot create dir to test symlink: %v", err)
+	}
+
+	link := filepath.Join(testDir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" || errors.Is(err, fs.ErrPermission) {
+			t.Skipf("symlink not supported or not permitted on this system: %v", err)
+		}
+		// Some CI containers block symlinks even on Unix.
+		t.Skipf("symlink creation blocked: %v", err)
+	}
+}
+
+func touchDir(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+}
+
+// --- Tests
+
+func TestNew_OK_CanonicalizesRoot(t *testing.T) {
+	root := mustTempDir(t)
+
+	// Create a symlink pointing to root; construct workspace using the symlink;
+	// expect Workspace.Root to equal the canonical (EvalSymlinks) path of root.
+	skipIfNoSymlink(t)
+	parent := mustTempDir(t)
+	link := filepath.Join(parent, "ws_link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skipf("symlink not permitted: %v", err)
+	}
+
+	ws, err := New(link)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	// Root must be absolute, cleaned, and symlinks resolved
+	if !filepath.IsAbs(ws.Root) {
+		t.Fatalf("Root not absolute: %s", ws.Root)
+	}
+	r, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatalf("EvalSymlinks(link): %v", err)
+	}
+	if ws.Root != r {
+		t.Fatalf("canonical root mismatch: got %q want %q", ws.Root, r)
+	}
+}
+
+func TestNew_Errors(t *testing.T) {
+	t.Run("empty", func(t *testing.T) {
+		if _, err := New(""); err == nil {
+			t.Fatal("expected error for empty root")
+		}
+	})
+
+	t.Run("nonexistent", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "does-not-exist")
+		if _, err := New(p); err == nil {
+			t.Fatal("expected error for nonexistent path")
+		}
+	})
+
+	t.Run("not_a_directory", func(t *testing.T) {
+		root := mustTempDir(t)
+		file := mustWriteFile(t, root, "f.txt")
+		if _, err := New(file); err == nil {
+			t.Fatal("expected error for file path")
+		}
+	})
+}
+
+func TestNewFromCWD_OK(t *testing.T) {
+	orig, _ := os.Getwd()
+	t.Cleanup(func() { _ = os.Chdir(orig) })
+
+	tmp := mustTempDir(t)
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+
+	ws, err := NewFromCWD()
+	if err != nil {
+		t.Fatalf("NewFromCWD: %v", err)
+	}
+
+	if !strings.HasPrefix(ws.Root, tmp) {
+		t.Fatalf("expected ws root within %s; got %s", tmp, ws.Root)
+	}
+}
+
+func TestWithinRoot(t *testing.T) {
+	root := mustTempDir(t)
+	ws, err := New(root)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		path string
+		in   bool
+	}{
+		{"root", root, true},
+		{"child", filepath.Join(root, "a/b"), true},
+		{"dot_child", filepath.Clean(filepath.Join(root, ".", "a", "..", "a", "x")), true},
+		{"outside", filepath.Dir(root), false},
+		{"sibling", filepath.Join(filepath.Dir(root), "sib"), false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ws.withinRoot(filepath.Clean(tc.path))
+			if got != tc.in {
+				t.Fatalf("withinRoot(%q)=%v want %v", tc.path, got, tc.in)
+			}
+		})
+	}
+}
+
+func TestJoinRel(t *testing.T) {
+	root := mustTempDir(t)
+	ws, err := New(root)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	t.Run("rejects_abs", func(t *testing.T) {
+		if _, err := ws.JoinRel(root); err == nil {
+			t.Fatal("expected error for absolute input")
+		}
+	})
+
+	t.Run("joins_and_sanitizes", func(t *testing.T) {
+		got, err := ws.JoinRel("a/../b/c")
+		if err != nil {
+			t.Fatalf("JoinRel: %v", err)
+		}
+
+		want := filepath.Join(ws.Root, "b", "c")
+		if got != want {
+			t.Fatalf("JoinRel path mismatch: got %q want %q", got, want)
+		}
+	})
+}
+
+func TestSanitize_RelativeInside(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	got, err := ws.Sanitize("dir/sub/../file.txt")
+	if err != nil {
+		t.Fatalf("Sanitize: %v", err)
+	}
+
+	want := filepath.Join(ws.Root, "dir", "file.txt")
+	if got != want {
+		t.Fatalf("sanitize mismatch: got %q want %q", got, want)
+	}
+}
+
+func TestSanitize_AbsoluteInside(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	abs := filepath.Join(root, "a", "b")
+	got, err := ws.Sanitize(abs)
+	if err != nil {
+		t.Fatalf("Sanitize abs: %v", err)
+	}
+	if got != abs {
+		t.Fatalf("sanitize abs mismatch: got %q want %q", got, abs)
+	}
+}
+
+func TestSanitize_RejectsAbsoluteOutside(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	outside := filepath.Dir(root)
+	if _, err := ws.Sanitize(outside); err == nil {
+		t.Fatal("expected error for absolute path outside root")
+	}
+}
+
+func TestSanitize_RejectsTraversalOutside(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	// .. traversal to attempt escape
+	escape := filepath.Join("..", "not-inside")
+	if _, err := ws.Sanitize(escape); err == nil {
+		t.Fatal("expected error for traversal escape")
+	}
+}
+
+func TestSanitize_ResolvesSymlinkEscape(t *testing.T) {
+	skipIfNoSymlink(t)
+
+	// workspace root
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	// create a directory outside the root
+	outside := mustTempDir(t)
+	targetOutside := filepath.Join(outside, "secret")
+	touchDir(t, targetOutside)
+
+	// inside the workspace, create a symlink pointing outside
+	link := filepath.Join(root, "out-link")
+	if err := os.Symlink(targetOutside, link); err != nil {
+		t.Skipf("symlink creation blocked: %v", err)
+	}
+
+	// Attempt to sanitize a path through the symlink
+	evil := filepath.Join("out-link", "data.txt")
+	if _, err := ws.Sanitize(evil); err == nil {
+		t.Fatal("expected rejection for symlink escape outside root")
+	}
+}
+
+func TestSanitize_AllowsSymlinkWithinRoot(t *testing.T) {
+	skipIfNoSymlink(t)
+
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	// real dir inside root
+	real := filepath.Join(root, "real")
+	touchDir(t, real)
+
+	// symlink inside root pointing to another inside-root dir
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlink creation blocked: %v", err)
+	}
+
+	p, err := ws.Sanitize(filepath.Join("link", "file.txt"))
+	if err != nil {
+		t.Fatalf("Sanitize: %v", err)
+	}
+
+	want := filepath.Join(real, "file.txt")
+	if p != want {
+		t.Fatalf("resolved path mismatch: got %q want %q", p, want)
+	}
+}
+
+func TestSanitize_NonExistentPath_ParentResolution(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	// parent exists; child doesn't
+	parent := filepath.Join(root, "dir")
+	touchDir(t, parent)
+	nonexist := filepath.Join("dir", "subdir", "file.txt")
+	got, err := ws.Sanitize(nonexist)
+	if err != nil {
+		t.Fatalf("Sanitize: %v", err)
+	}
+
+	want := filepath.Join(ws.Root, "dir", "subdir", "file.txt")
+	if got != want {
+		t.Fatalf("non-existent sanitize mismatch: got %q want %q", got, want)
+	}
+}
+
+func TestSanitize_NonExistent_EscapeViaParentSymlinkRejected(t *testing.T) {
+	skipIfNoSymlink(t)
+
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	outside := mustTempDir(t)
+	outReal := filepath.Join(outside, "real")
+	touchDir(t, outReal)
+
+	// inside root, create symlinked parent pointing outside
+	linkParent := filepath.Join(root, "p")
+	if err := os.Symlink(outReal, linkParent); err != nil {
+		t.Skipf("symlink creation blocked: %v", err)
+	}
+
+	// request a non-existent child under the symlinked parent
+	if _, err := ws.Sanitize(filepath.Join("p", "child", "file.txt")); err == nil {
+		t.Fatal("expected rejection for non-existent path under parent symlink escaping root")
+	}
+}
+
+func TestResolveParents_ExistingPathFullyResolved(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	// Create nested structure with a symlink somewhere inside it
+	dirA := filepath.Join(root, "A")
+	touchDir(t, dirA)
+	dirB := filepath.Join(root, "B")
+	touchDir(t, dirB)
+
+	skipIfNoSymlink(t)
+
+	linkAB := filepath.Join(dirA, "toB")
+	if err := os.Symlink(dirB, linkAB); err != nil {
+		t.Skipf("symlink creation blocked: %v", err)
+	}
+
+	target := filepath.Join(linkAB, "x.txt")
+	// ensure the full path exists to trigger full EvalSymlinks
+	mustWriteFile(t, dirB, "x.txt")
+
+	res, err := ws.resolveParents(target)
+	if err != nil {
+		t.Fatalf("resolveParents: %v", err)
+	}
+
+	want := filepath.Join(dirB, "x.txt")
+	if res != want {
+		t.Fatalf("resolveParents mismatch: got %q want %q", res, want)
+	}
+}
+
+func TestResolveParents_LongestExistingAncestor(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	existing := filepath.Join(root, "base", "inner")
+	touchDir(t, existing)
+
+	// target doesn't exist
+	target := filepath.Join(existing, "a", "b", "c.txt")
+
+	res, err := ws.resolveParents(target)
+	if err != nil {
+		t.Fatalf("resolveParents: %v", err)
+	}
+	if res != filepath.Clean(target) {
+		t.Fatalf("resolveParents should rebuild missing suffix; got %q want %q", res, target)
+	}
+}
+
+func TestSanitize_ErrorsNilWorkspaceOrEmptyPath(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	if _, err := ws.Sanitize(""); err == nil {
+		t.Fatal("expected error for empty path")
+	}
+
+	var nilWS *Workspace
+	if _, err := nilWS.Sanitize("x"); err == nil {
+		t.Fatal("expected error for nil workspace")
+	}
+}
+
+func TestResolveParents_RootAncestor(t *testing.T) {
+	root := mustTempDir(t)
+	ws, _ := New(root)
+
+	// Pick a path that won't exist and whose ancestors eventually reach filesystem root.
+	target := filepath.Join(string(filepath.Separator), "unlikely", "path", "to", "file.txt")
+
+	// We don't assert inside/outside semantics here; just that resolveParents returns a cleaned
+	// absolute path or an error only if EvalSymlinks fails on '/'
+	_, err := ws.resolveParents(target)
+	if err != nil && !strings.Contains(err.Error(), "resolve parent symlinks") {
+		// Any error here would be unexpected; eval of "/" should succeed. Allow
+		// environments with exotic roots.
+		t.Logf("non-fatal: resolveParents on absolute root path errored: %v", err)
+	}
+}
