@@ -105,6 +105,8 @@ func (c *Client) Generate(ctx context.Context, messages []Message, config *Gener
 	genCtx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
 
+	// TODO: must set temperature with `model.WithTemperature`; for reasons why, refer to
+	// Deepseek's docs at: https://api-docs.deepseek.com/quick_start/parameter_settings
 	response, err := c.chatModel.Generate(genCtx, schemaMessages, model.WithTools(c.tools))
 	if err != nil {
 		return nil, err
