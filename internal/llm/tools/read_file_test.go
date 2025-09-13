@@ -71,71 +71,76 @@ func TestRun_Errors_WhenPathIsDirectory(t *testing.T) {
 	}
 }
 
-func TestRun_Errors_WhenLineParamsNegative(t *testing.T) {
+func TestRun_Errors_WhenNegativeParams(t *testing.T) {
 	ws := newTempWorkspace(t)
 	tool := &ReadFileTool{WS: ws}
 	writeFile(t, ws.Root, "f.txt", []byte("a\nb\nc\n"))
+
+	// negative match_line
 	res := tool.Run(context.Background(), NewArgs(map[string]any{
 		"path":       "f.txt",
-		"start_line": -1.0, // JSON numbers decode as float64 via Args.Int
-		"end_line":   2.0,
+		"match_line": -1.0, // JSON numbers decode as float64 via Args.Int
 	}))
 	if res == nil || res.Error == nil {
-		t.Fatalf("expected negative line params error, got: %+v", res)
+		t.Fatalf("expected error for negative match_line, got: %+v", res)
+	}
+
+	// negative context_before
+	res = tool.Run(context.Background(), NewArgs(map[string]any{
+		"path":           "f.txt",
+		"match_line":     2.0,
+		"context_before": -1.0,
+	}))
+	if res == nil || res.Error == nil {
+		t.Fatalf("expected error for negative context_before, got: %+v", res)
+	}
+
+	// negative context_after
+	res = tool.Run(context.Background(), NewArgs(map[string]any{
+		"path":          "f.txt",
+		"match_line":    2.0,
+		"context_after": -5.0,
+	}))
+	if res == nil || res.Error == nil {
+		t.Fatalf("expected error for negative context_after, got: %+v", res)
 	}
 }
 
-func TestRun_Errors_WhenStartProvidedWithoutEnd(t *testing.T) {
+func TestRun_Errors_WhenContextProvidedWithoutMatchLine(t *testing.T) {
 	ws := newTempWorkspace(t)
 	tool := &ReadFileTool{WS: ws}
 	writeFile(t, ws.Root, "f.txt", []byte("a\nb\nc\n"))
+
+	// context_before without match_line
 	res := tool.Run(context.Background(), NewArgs(map[string]any{
-		"path":       "f.txt",
-		"start_line": 1.0,
+		"path":           "f.txt",
+		"context_before": 1.0,
 	}))
 	if res == nil || res.Error == nil {
-		t.Fatalf("expected 'end_line required' error, got: %+v", res)
+		t.Fatalf("expected error when context_before provided without match_line, got: %+v", res)
+	}
+
+	// context_after without match_line
+	res = tool.Run(context.Background(), NewArgs(map[string]any{
+		"path":          "f.txt",
+		"context_after": 2.0,
+	}))
+	if res == nil || res.Error == nil {
+		t.Fatalf("expected error when context_after provided without match_line, got: %+v", res)
 	}
 }
 
-func TestRun_Errors_WhenEndProvidedWithoutStart(t *testing.T) {
+func TestRun_Errors_WhenMatchLineBeyondEOF(t *testing.T) {
 	ws := newTempWorkspace(t)
 	tool := &ReadFileTool{WS: ws}
 	writeFile(t, ws.Root, "f.txt", []byte("a\nb\nc\n"))
-	res := tool.Run(context.Background(), NewArgs(map[string]any{
-		"path":     "f.txt",
-		"end_line": 2.0,
-	}))
-	if res == nil || res.Error == nil {
-		t.Fatalf("expected 'start_line required' error, got: %+v", res)
-	}
-}
 
-func TestRun_Errors_WhenEndBeforeStart(t *testing.T) {
-	ws := newTempWorkspace(t)
-	tool := &ReadFileTool{WS: ws}
-	writeFile(t, ws.Root, "f.txt", []byte("a\nb\nc\n"))
 	res := tool.Run(context.Background(), NewArgs(map[string]any{
 		"path":       "f.txt",
-		"start_line": 3.0,
-		"end_line":   2.0,
+		"match_line": 10.0,
 	}))
 	if res == nil || res.Error == nil {
-		t.Fatalf("expected 'end_line must be >= start_line' error, got: %+v", res)
-	}
-}
-
-func TestRun_Errors_WhenStartBeyondEOF(t *testing.T) {
-	ws := newTempWorkspace(t)
-	tool := &ReadFileTool{WS: ws}
-	writeFile(t, ws.Root, "f.txt", []byte("a\nb\nc\n"))
-	res := tool.Run(context.Background(), NewArgs(map[string]any{
-		"path":       "f.txt",
-		"start_line": 10.0,
-		"end_line":   12.0,
-	}))
-	if res == nil || res.Error == nil {
-		t.Fatalf("expected 'start_line beyond EOF' error, got: %+v", res)
+		t.Fatalf("expected 'match_line beyond EOF' error, got: %+v", res)
 	}
 }
 
@@ -161,22 +166,23 @@ func TestRun_Success_ReadWholeFile_NoTruncation(t *testing.T) {
 	}
 }
 
-func TestRun_Success_ReadLineRange_InclusiveEnd(t *testing.T) {
+func TestRun_Success_ReadWindow_WithContext(t *testing.T) {
 	ws := newTempWorkspace(t)
 	tool := &ReadFileTool{WS: ws}
 	// Note trailing newline to create empty last line edge
 	writeFile(t, ws.Root, "f.txt", []byte("a\nb\nc\n"))
 
+	// match_line=2, include the following line
 	res := tool.Run(context.Background(), NewArgs(map[string]any{
-		"path":       "f.txt",
-		"start_line": 2.0,
-		"end_line":   3.0, // inclusive per ToolInfo description
+		"path":          "f.txt",
+		"match_line":    2.0,
+		"context_after": 1.0,
 	}))
 	if res == nil || res.Error != nil {
 		t.Fatalf("unexpected error: %+v", res)
 	}
 	if res.Content != "b\nc" {
-		t.Fatalf("range slice mismatch: got %q want %q", res.Content, "b\nc")
+		t.Fatalf("window slice mismatch: got %q want %q", res.Content, "b\nc")
 	}
 }
 

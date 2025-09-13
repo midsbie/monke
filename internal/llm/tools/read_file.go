@@ -20,21 +20,29 @@ const maxBytes = 32 * 1024 // 32KiB hard cap to prevent runaway responses
 type ReadFileTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the READ_FILE tool
+// Parameters match_line, context_before and context_after align with mechanics of grep-like tools.
 func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("READ_FILE", "Read a file; optionally by line range for precise snippets.",
+	return makeToolInfo("READ_FILE", "Read a file; ideally by line range for precise snippets.",
 		map[string]*schema.ParameterInfo{
-			"path":       str("Workspace-relative or absolute path within workspace", true),
-			"start_line": integer("1-based start line (optional)", false),
-			"end_line":   integer("inclusive end line (optional)", false),
+			"path":           str("Workspace-relative or absolute path within workspace", true),
+			"match_line":     integer("1-based line number of interest (e.g. from GREP_REPO)", false),
+			"context_before": integer("Number of lines to include before match_line", false),
+			"context_after":  integer("Number of lines to include after match_line", false),
 		},
 		map[string]any{
 			"use_when":   []string{"need exact snippet of a known file"},
 			"avoid_when": []string{"searching for where something is defined"},
+			"hint":       []string{"use the GREP_REPO tool to identify files of interest and line ranges"},
 		},
 	)
 }
 
 // Run executes the file reading operation
+// Supported parameters:
+//   - path (required)
+//   - match_line (optional, 1-based)
+//   - context_before (optional, >=0; requires match_line)
+//   - context_after  (optional, >=0; requires match_line)
 func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 	path, err := args.RequiredString("path")
 	if err != nil {
@@ -59,30 +67,13 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 			Error: fmt.Errorf("cannot access file: %w", err),
 		}
 	}
-
 	if info.IsDir() {
 		return &ToolResult{
 			Error: fmt.Errorf("path is a directory, not a file: %s", path),
 		}
 	}
 
-	// If line range provided, slice by lines; otherwise read capped whole-file
-	startLine := args.Int("start_line", 0)
-	endLine := args.Int("end_line", 0)
-	if endLine > 0 {
-		if startLine < 1 {
-			return &ToolResult{Error: fmt.Errorf("start_line required when end_line is provided")}
-		}
-		if endLine < startLine {
-			return &ToolResult{Error: fmt.Errorf("end_line must be >= start_line")}
-		}
-	} else if startLine > 0 {
-		return &ToolResult{Error: fmt.Errorf("end_line required when start_line is provided")}
-	} else if startLine < 0 || endLine < 0 {
-		return &ToolResult{Error: fmt.Errorf("start_line and end_line must be >= 0")}
-	}
-
-	// TODO: use io.LimitedReader to read upto maxBytes + slack
+	// Read file (NOTE: for large files, consider io.LimitedReader in future)
 	data, err := os.ReadFile(absPath)
 	if err != nil {
 		return &ToolResult{
@@ -90,19 +81,34 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		}
 	}
 
+	matchLine := args.Int("match_line", 0)
+	ctxBefore := args.Int("context_before", 0)
+	ctxAfter := args.Int("context_after", 0)
+
+	// Validation
+	if matchLine < 0 {
+		return &ToolResult{Error: fmt.Errorf("match_line must be >= 0 (1-based; 0 to disable)")}
+	}
+	if ctxBefore < 0 || ctxAfter < 0 {
+		return &ToolResult{Error: fmt.Errorf("context_before and context_after must be >= 0")}
+	}
+	if matchLine == 0 && (args.Has("context_before") || args.Has("context_after")) {
+		return &ToolResult{Error: fmt.Errorf("context_before/context_after require match_line")}
+	}
+
 	var transient []byte
-	if startLine > 0 {
+	if matchLine > 0 {
 		lines := strings.Split(string(data), "\n")
-		lo := max(startLine-1, 0)
-		hi := min(endLine, len(lines))
-		if lo >= len(lines) {
-			return &ToolResult{Error: fmt.Errorf("start_line beyond EOF")}
+		if matchLine < 1 || matchLine > len(lines) {
+			return &ToolResult{Error: fmt.Errorf("match_line beyond EOF")}
 		}
 
+		lo := max(matchLine-1-ctxBefore, 0)
+		hi := min(matchLine-1+ctxAfter+1, len(lines))
 		seg := strings.Join(lines[lo:hi], "\n")
 		transient = []byte(seg)
 	} else {
-		transient = []byte(data)
+		transient = data
 	}
 
 	var content string

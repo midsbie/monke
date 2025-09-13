@@ -12,6 +12,11 @@ func NewArgs(data map[string]any) *Args {
 	return &Args{data: data}
 }
 
+func (a *Args) Has(key string) bool {
+	_, exists := a.data[key]
+	return exists
+}
+
 // String extracts a string parameter with a default value
 func (a *Args) String(key string, defaultValue string) string {
 	if val, exists := a.data[key]; exists {
