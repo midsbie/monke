@@ -14,7 +14,6 @@ func NewToolRegistry(ws *workspace.Workspace) (*tools.Registry, error) {
 	registry.Register(&tools.ApplyPatchTool{WS: ws})
 	registry.Register(&tools.EmitAssumptionsTool{})
 	registry.Register(&tools.EmitTodoListTool{})
-	registry.Register(&tools.ExplainCodeTool{})
 	registry.Register(&tools.FindFilesTool{WS: ws})
 	registry.Register(&tools.GrepRepoTool{WS: ws})
 	registry.Register(&tools.ListDirTool{WS: ws})
