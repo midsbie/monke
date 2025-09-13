@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
-	utf8util "github.com/midsbie/monke/internal/ut8util"
+	utf8util "github.com/midsbie/monke/internal/utf8util"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
