@@ -15,27 +15,22 @@ var _ ToolProvider = (*EmitTodoListTool)(nil)
 type EmitTodoListTool struct{}
 
 func (t *EmitTodoListTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("EMIT_TODO_LIST", "Sequenced plan with acceptance criteria.",
+	return makeToolInfo("EMIT_TODO_LIST", "Declare a sequenced plan with acceptance criteria for human acknowledgment.",
 		map[string]*schema.ParameterInfo{
 			"items": &schema.ParameterInfo{
 				Type: schema.Array, Required: true,
-				ElemInfo: obj("Todo item", true, map[string]*schema.ParameterInfo{
-					"id":         str("Stable id", true),
-					"title":      str("Short action", true),
-					"rationale":  str("Why this matters", true),
-					"acceptance": str("Definition of done", true),
-					"files":      strArray("Files likely touched", false),
-					"blockers":   strArray("Known blockers", false),
+				ElemInfo: obj("Todo item with ID, title, rationale and and acceptance criteria", true, map[string]*schema.ParameterInfo{
+					"id":         str("Stable unique identifier for the task", true),
+					"title":      str("Short actionable description of the task", true),
+					"acceptance": str("Clear definition of what constitutes completion", true),
+					"rationale":  str("Concise explanation of why this task is important", true),
 				}),
 			},
-			"depends_on": &schema.ParameterInfo{
-				Type: schema.Array, Required: false,
-				ElemInfo: &schema.ParameterInfo{
-					Type: schema.Array, ElemInfo: str("Edge [from,to]", true),
-				},
-			},
 		},
-		map[string]any{"auditable": true, "requiresUserAck": true},
+		map[string]any{
+			"use_when":   []string{"context is sufficient to propose concrete steps and affected files are known"},
+			"avoid_when": []string{"still exploring or blocked", "use EMIT_ASSUMPTIONS/REQUEST_USER_INPUT first"},
+		},
 	)
 }
 

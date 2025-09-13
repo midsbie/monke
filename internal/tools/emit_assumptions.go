@@ -14,17 +14,18 @@ var _ ToolProvider = (*EmitAssumptionsTool)(nil)
 type EmitAssumptionsTool struct{}
 
 func (t *EmitAssumptionsTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("EMIT_ASSUMPTIONS", "Declare assumptions and risks.",
+	return makeToolInfo("EMIT_ASSUMPTIONS", "Surface inferred assumptions and associated risks explicitly.",
 		map[string]*schema.ParameterInfo{
 			"items": &schema.ParameterInfo{
-				Type: schema.Array, Required: true,
-				ElemInfo: obj("Assumption item", true, map[string]*schema.ParameterInfo{
-					"assumption": str("Assumption text", true),
-					"risk":       str("Risk if false", true),
-				}),
+				Type:     schema.Array,
+				Required: true,
+				ElemInfo: strArray("assumptions", true),
 			},
 		},
-		map[string]any{"auditable": true},
+		map[string]any{
+			"use_when":   []string{"facts are uncertain", "before planning or when confidence drops"},
+			"avoid_when": []string{"have verified code evidence", "don't restate obvious truths"},
+		},
 	)
 }
 

@@ -16,13 +16,16 @@ var _ ToolProvider = (*WriteFileTool)(nil)
 type WriteFileTool struct{ WS *workspace.Workspace }
 
 func (t *WriteFileTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("WRITE_FILE", "Write or create a file.",
+	return makeToolInfo("WRITE_FILE", "Create or overwrite a single file (typically new files: tests, configs, scaffolds).",
 		map[string]*schema.ParameterInfo{
-			"path":        str("Destination path", true),
-			"content":     str("File content", true),
-			"create_dirs": boolean("Create parent dirs", false),
+			"path":        str("The path where the file should be written", true),
+			"content":     str("The content to write to the file", true),
+			"create_dirs": boolean("Set to true to create parent directories if they don't exist", false),
 		},
-		map[string]any{"sideEffects": "fs", "requires": "branch"},
+		map[string]any{
+			"use_when":   []string{"adding net-new files or replacing simple generated artifacts"},
+			"avoid_when": []string{"editing existing files with diffs (use APPLY_PATCH)"},
+		},
 	)
 }
 
@@ -35,6 +38,13 @@ func (t *WriteFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 	// Note: content can be empty string, so we don't check for it
 	content := args.String("content", "")
 	createDirs := args.Bool("create_dirs", false)
+
+	// Check patch size limit
+	if len(content) > maxWriteSize {
+		return &ToolResult{
+			Error: fmt.Errorf("content too large: %d bytes (max: %d)", len(content), maxWriteSize),
+		}
+	}
 
 	// Sanitize and resolve path within workspace
 	if t.WS == nil {

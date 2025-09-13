@@ -19,35 +19,33 @@ type FindFilesTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the FIND_FILES tool
 func (t *FindFilesTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("FIND_FILES", "Find files by glob/regex/type.",
+	return makeToolInfo("FIND_FILES", "Locate paths by name glob and/or regex over full path; filter by type.",
 		map[string]*schema.ParameterInfo{
-			"root":        str("Workspace-relative or absolute root within workspace", true),
-			"name_glob":   str("Glob like **/*.go", false),
-			"path_regex":  str("Path regex", false),
-			"type":        str("file|dir|symlink", false),
-			"max_results": integer("Limit", false),
+			"root":        str("The directory to search in; defaults to workspace root", false),
+			"name_glob":   str("Glob pattern to match file names against", false),
+			"path_regex":  str("Regex pattern to match full file paths against", false),
+			"type":        str("Filter by file type: file|dir|symlink", false),
+			"max_results": integer("Limit output to first N results", false),
 		},
-		map[string]any{"idempotent": true, "readOnly": true},
+		map[string]any{
+			"use_when":   []string{"know patterns like **/*.go", "want files/dirs without reading content"},
+			"avoid_when": []string{"need text/content search (use GREP_REPO)"},
+		},
 	)
 }
 
 // Run executes the file finding operation
 func (t *FindFilesTool) Run(ctx context.Context, args *Args) *ToolResult {
-	root, err := args.RequiredString("root")
-	if err != nil {
-		return &ToolResult{Error: err}
-	}
-
-	// Extract optional parameters
-	nameGlob := args.String("name_glob", "")
-	pathRegex := args.String("path_regex", "")
-	fileType := args.String("type", "")
-	maxResults := args.Int("max_results", 0)
-
 	// Sanitize root within workspace
 	if t.WS == nil {
 		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
 	}
+
+	root := args.String("root", t.WS.Root)
+	nameGlob := args.String("name_glob", "")
+	pathRegex := args.String("path_regex", "")
+	fileType := args.String("type", "")
+	maxResults := args.Int("max_results", 0)
 
 	absRoot, err := t.WS.Sanitize(root)
 	if err != nil {

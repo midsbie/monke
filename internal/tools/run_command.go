@@ -21,15 +21,19 @@ const defaultTimeoutSec = 180
 type RunCommandTool struct{ WS *workspace.Workspace }
 
 func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("RUN_COMMAND", "Run a whitelisted command in a sandbox.",
+	return makeToolInfo("RUN_COMMAND", "Execute whitelisted dev commands inside workspace (build/test/format/basic shell tools).",
 		map[string]*schema.ParameterInfo{
-			"argv": obj("Command argv", true, map[string]*schema.ParameterInfo{
-				"items": strArray("argv list", true),
+			"argv": obj("Full command arguments array", true, map[string]*schema.ParameterInfo{
+				"items": strArray("Command and arguments as array", true),
 			}),
-			"workdir": str("Working directory", false),
-			"env":     obj("Whitelisted env", false, map[string]*schema.ParameterInfo{}),
+			"workdir": str("Working directory within workspace", false),
+			"env":     obj("Environment variables from restricted set", false, map[string]*schema.ParameterInfo{}),
 		},
-		map[string]any{},
+		map[string]any{
+			"use_when": []string{"must compile, run tests, lint, or inspect via CLI (go, npm, git, etc.)"},
+			// TODO: currently not specifying what consistutes "external side effects" or what is "whitelisted"
+			"avoid_when": []string{"command isn't whitelisted", "commands with external side effects beyond repo"},
+		},
 	)
 }
 

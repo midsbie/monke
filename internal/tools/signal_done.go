@@ -14,11 +14,14 @@ type SignalDoneTool struct{}
 
 // ToolInfo returns the schema information for the SIGNAL_DONE tool
 func (t *SignalDoneTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("SIGNAL_DONE", "Declare success and list artifacts.",
+	return makeToolInfo("SIGNAL_DONE", "Declare completion and summarize what was produced/changed.",
 		map[string]*schema.ParameterInfo{
-			"summary": str("Summary of steps taken and changes made", true),
+			"summary": str("Summary of what was accomplished and any artifacts created", true),
 		},
-		map[string]any{},
+		map[string]any{
+			"use_when":   []string{"work for the current request is complete and audited"},
+			"avoid_when": []string{"outstanding steps/tests remain", "prefer EMIT_TODO_LIST if follow-ups exist"},
+		},
 	)
 }
 

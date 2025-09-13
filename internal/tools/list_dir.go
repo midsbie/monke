@@ -18,13 +18,16 @@ type ListDirTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the LIST_DIR tool
 func (t *ListDirTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("LIST_DIR", "List entries in a directory.",
+	return makeToolInfo("LIST_DIR", "Enumerate directory contents (optionally recursive) inside workspace.",
 		map[string]*schema.ParameterInfo{
-			"path":        str("Workspace-relative or absolute path within workspace", true),
-			"recursive":   boolean("Recurse into subdirs", false),
-			"max_entries": integer("Limit results", false),
+			"path":        str("The directory to search in", true),
+			"recursive":   boolean("Recurse into subdirectories", false),
+			"max_entries": integer("Limit output to first N entries", false),
 		},
-		map[string]any{"idempotent": true, "readOnly": true},
+		map[string]any{
+			"use_when":   []string{"need a quick map of files/dirs before searching or reading"},
+			"avoid_when": []string{"already know exact paths", "need content or text search"},
+		},
 	)
 }
 

@@ -18,25 +18,30 @@ type GrepRepoTool struct{ WS *workspace.Workspace }
 
 // ToolInfo returns the schema information for the GREP_REPO tool
 func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("GREP_REPO", "Search text across repo.",
+	return makeToolInfo("GREP_REPO", "Fast text search across repo using rg (fallback to grep).",
 		map[string]*schema.ParameterInfo{
-			"root":           str("Workspace-relative or absolute root within workspace", true),
-			"pattern":        str("Needle (literal or regex)", true),
-			"regex":          boolean("Interpret pattern as regex", false),
-			"case_sensitive": boolean("Case sensitive match", false),
-			"globs":          strArray("Limit to file globs", false),
-			"max_matches":    integer("Limit", false),
+			"root":           str("The directory to search in; defaults to workspace root", false),
+			"pattern":        str("The regular expression pattern to search for in file contents", true),
+			"regex":          boolean("Enable regex mode where pattern is interpreted as regex", false),
+			"case_sensitive": boolean("Enable case sensitive search", false),
+			"globs":          strArray("Array of glob patterns to filter files", false),
+			"max_matches":    integer("Limit output to first N matches", false),
 		},
-		map[string]any{"idempotent": true, "readOnly": true},
+		map[string]any{
+			"use_when":   []string{"need to find symbol/strings and approximate line numbers before READ_FILE"},
+			"avoid_when": []string{"searching purely by filename/path", "reading large file contents wholesale"},
+		},
 	)
 }
 
 // Run executes the repository grep operation
 func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
-	root, err := args.RequiredString("root")
-	if err != nil {
-		return &ToolResult{Error: err}
+	// Sanitize root within workspace
+	if t.WS == nil {
+		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
 	}
+
+	root := args.String("root", t.WS.Root)
 
 	pattern, err := args.RequiredString("pattern")
 	if err != nil {
@@ -49,10 +54,6 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
 	globs := args.StringSlice("globs", nil)
 	maxMatches := args.Int("max_matches", 0)
 
-	// Sanitize root within workspace
-	if t.WS == nil {
-		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
-	}
 	absRoot, err := t.WS.Sanitize(root)
 	if err != nil {
 		return &ToolResult{

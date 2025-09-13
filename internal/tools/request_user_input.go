@@ -15,12 +15,15 @@ type RequestUserInputTool struct{}
 
 // ToolInfo returns the schema information for the REQUEST_USER_INPUT tool
 func (t *RequestUserInputTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("REQUEST_USER_INPUT", "Ask targeted questions to unblock progress.",
+	return makeToolInfo("REQUEST_USER_INPUT", "Ask the smallest set of targeted questions to unblock progress.",
 		map[string]*schema.ParameterInfo{
-			"questions": strArray("Questions to user", true),
-			"why":       str("Brief rationale", false),
+			"questions": strArray("Array of specific questions to ask the user", true),
+			"why":       str("Brief explanation of why these questions are needed", false),
 		},
-		map[string]any{"yieldsToUser": true},
+		map[string]any{
+			"use_when":   []string{"a decision is product-facing or exploration cannot proceed safely"},
+			"avoid_when": []string{"can proceed by inspecting the codebase/tools without user input"},
+		},
 	)
 }
 

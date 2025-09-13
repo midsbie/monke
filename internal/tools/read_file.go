@@ -22,17 +22,16 @@ type ReadFileTool struct{ WS *workspace.Workspace }
 // ToolInfo returns the schema information for the READ_FILE tool
 // Parameters match_line, context_before and context_after align with mechanics of grep-like tools.
 func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("READ_FILE", "Read a file; ideally by line range for precise snippets.",
+	return makeToolInfo("READ_FILE", "Read file contents, ideally a small window around a line.",
 		map[string]*schema.ParameterInfo{
-			"path":           str("Workspace-relative or absolute path within workspace", true),
-			"match_line":     integer("1-based line number of interest (e.g. from GREP_REPO)", false),
+			"path":           str("The path to the file to read", true),
+			"match_line":     integer("1-based line number of interest for windowing", false),
 			"context_before": integer("Number of lines to include before match_line", false),
 			"context_after":  integer("Number of lines to include after match_line", false),
 		},
 		map[string]any{
-			"use_when":   []string{"need exact snippet of a known file"},
-			"avoid_when": []string{"searching for where something is defined"},
-			"hint":       []string{"use the GREP_REPO tool to identify files of interest and line ranges"},
+			"use_when":   []string{"have a path (often from GREP_REPO) and need exact snippet(s)"},
+			"avoid_when": []string{"don't know the file or line; use FIND_FILES/GREP_REPO first"},
 		},
 	)
 }

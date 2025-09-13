@@ -19,13 +19,15 @@ var _ ToolProvider = (*ApplyPatchTool)(nil)
 type ApplyPatchTool struct{ WS *workspace.Workspace }
 
 func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("APPLY_PATCH", "Apply unified diff; prefer dry_run first.",
+	return makeToolInfo("APPLY_PATCH", "Apply unified diffs to the workspace.",
 		map[string]*schema.ParameterInfo{
-			"patch":   str("Unified diff", true),
-			"dry_run": boolean("Preview without writing", false),
-			"intent":  str("Human-oriented purpose", false),
+			"patch":  str("The unified diff to apply", true),
+			"intent": str("Human-readable description of the change purpose", false),
 		},
-		map[string]any{"sideEffects": "fs", "requires": "branch", "max_patch_bytes": 200000},
+		map[string]any{
+			"use_when":   []string{"ready to propose deterministic changes as a patch"},
+			"avoid_when": []string{"creating net-new files without diff context (use WRITE_FILE)", "unknown paths", "oversized diffs"},
+		},
 	)
 }
 
@@ -35,14 +37,12 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 		return &ToolResult{Error: err}
 	}
 
-	dryRun := args.Bool("dry_run", false)
 	intent := args.String("intent", "")
 
 	// Check patch size limit
-	maxPatchBytes := 200000
-	if len(patch) > maxPatchBytes {
+	if len(patch) > maxWriteSize {
 		return &ToolResult{
-			Error: fmt.Errorf("patch too large: %d bytes (max: %d)", len(patch), maxPatchBytes),
+			Error: fmt.Errorf("patch too large: %d bytes (max: %d)", len(patch), maxWriteSize),
 		}
 	}
 
@@ -63,9 +63,6 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 
 	// Build patch command arguments
 	args_patch := []string{"-p1"}
-	if dryRun {
-		args_patch = append(args_patch, "--dry-run")
-	}
 
 	// Create patch command
 	cmd := exec.CommandContext(ctx, "patch", args_patch...)
@@ -85,9 +82,6 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 			}
 
 			resultMsg := fmt.Sprintf("Patch command failed (exit code %d):\n%s", exitCode, string(output))
-			if dryRun {
-				resultMsg = fmt.Sprintf("Dry run failed (exit code %d):\n%s", exitCode, string(output))
-			}
 
 			return &ToolResult{
 				Error: errors.New(resultMsg),
@@ -102,19 +96,11 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 	// Prepare result message
 	resultMsg := string(output)
 	if strings.TrimSpace(resultMsg) == "" {
-		if dryRun {
-			resultMsg = "Dry run completed successfully - patch would apply cleanly"
-		} else {
-			resultMsg = "Patch applied successfully"
-		}
+		resultMsg = "Patch applied successfully"
 	}
 
 	if intent != "" {
-		if dryRun {
-			resultMsg = fmt.Sprintf("Dry run for: %s\n\n%s", intent, resultMsg)
-		} else {
-			resultMsg = fmt.Sprintf("Applied patch for: %s\n\n%s", intent, resultMsg)
-		}
+		resultMsg = fmt.Sprintf("Applied patch for: %s\n\n%s", intent, resultMsg)
 	}
 
 	return &ToolResult{
