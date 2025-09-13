@@ -7,7 +7,10 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/chat"
 	"github.com/midsbie/monke/internal/llm"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/sigmon"
@@ -23,66 +26,10 @@ const (
 )
 
 type App struct {
-	history      []Message
+	transcript   chat.Transcript
 	sigCount     int
 	llmClient    *llm.Client
 	promptLoader *prompts.Loader
-}
-
-type Message interface {
-	Role() Role
-	Content() string
-	TokensIn() int
-	TokensOut() int
-	CachedTokens() int
-}
-
-type UserMessage struct {
-	content string
-}
-
-func (*UserMessage) Role() Role {
-	return RoleUser
-}
-
-func (m *UserMessage) Content() string {
-	return m.content
-}
-
-func (*UserMessage) TokensIn() int {
-	return 0
-}
-
-func (*UserMessage) TokensOut() int {
-	return 0
-}
-
-func (*UserMessage) CachedTokens() int {
-	return 0
-}
-
-type AssistantMessage struct {
-	response *llm.Response
-}
-
-func (*AssistantMessage) Role() Role {
-	return RoleAssistant
-}
-
-func (m *AssistantMessage) Content() string {
-	return m.response.Text
-}
-
-func (m *AssistantMessage) TokensIn() int {
-	return m.response.Usage.Input
-}
-
-func (m *AssistantMessage) TokensOut() int {
-	return m.response.Usage.Output
-}
-
-func (m *AssistantMessage) CachedTokens() int {
-	return m.response.Usage.Cached
 }
 
 func (app *App) run(cmd *cobra.Command, args []string) error {
@@ -201,36 +148,63 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 		return app.handleCommand(input)
 	}
 
-	userMsg := &UserMessage{
-		content: input,
-	}
-	app.history = append(app.history, userMsg)
+	user := chat.NewUserMessage(chat.GenerateTurnID(), input, time.Now())
+	app.transcript.Append(user)
 
-	llmMessages := make([]llm.Message, 0, len(app.history)-1) // exclude the just-added message
-	for i := 0; i < len(app.history)-1; i++ {
-		msg := app.history[i]
-		llmMessages = append(llmMessages, llm.Message{
-			Role:    string(msg.Role()),
-			Content: msg.Content(),
-		})
-	}
-
-	llmMessages = append(llmMessages, llm.Message{
-		Role:    "user",
-		Content: input,
-	})
-
-	response, err := app.llmClient.GenerateWithToolExecution(ctx, llmMessages, nil, maxToolRounds)
+	msgs := app.transcript.Context()
+	stream, err := app.llmClient.StreamWithToolExecution(ctx, msgs, nil, maxToolRounds)
 	if err != nil {
-		return fmt.Errorf("Error encountered generating response: %w", err)
+		return fmt.Errorf("stream start: %w", err)
 	}
 
-	assistantMsg := &AssistantMessage{
-		response: response,
-	}
-	app.history = append(app.history, assistantMsg)
+	for ev := range stream.C {
+		switch ev.Kind {
+		case llm.EventAssistantMessage:
+			fmt.Println(llm.TextFromMessage(ev.Message))
 
-	fmt.Println(response.Text)
+			m := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: ev.Message,
+				Meta: chat.Meta{CreatedAt: ev.At},
+			}
+			fmt.Println(m.Text())
+
+		case llm.EventToolCallStart:
+			fmt.Printf("\n[Invoking tool: %s]\n", ev.ToolName)
+
+		case llm.EventToolResult:
+			tool := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: ev.Message, // role == schema.Tool
+				Meta: chat.Meta{
+					CreatedAt: ev.At,
+					Tool: &chat.ToolMeta{
+						ToolCallID:  ev.Message.ToolCallID,
+						Terminating: false, // termination will be signaled by EventTerminated
+					},
+				},
+			}
+			app.transcript.Append(tool)
+			fmt.Println(ev.ToolOutput)
+			fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
+
+		case llm.EventUsageUpdate:
+			fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",
+				ev.Usage.Input, ev.Usage.Cached, ev.Usage.Output)
+
+		case llm.EventTerminated:
+			// do nothing: final response comes from Wait()
+
+		case llm.EventError:
+			return fmt.Errorf("stream error: %w", ev.Err)
+		}
+	}
+
+	_, err = stream.Wait()
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -291,11 +265,11 @@ func (app *App) showHelp() {
 }
 
 func (app *App) clearHistory() {
-	app.history = nil
+	app.transcript = chat.Transcript{}
 }
 
 func (app *App) showHistory() {
-	if len(app.history) < 1 {
+	if app.transcript.Empty() {
 		fmt.Println("No conversation history yet.")
 		return
 	}
@@ -303,53 +277,60 @@ func (app *App) showHistory() {
 	fmt.Println("Conversation History:")
 	fmt.Println(strings.Repeat("-", 50))
 
-	for i, msg := range app.history {
+	for i, msg := range app.transcript.Messages {
 		prefix := (func() string {
-			if msg.Role() == "assistant" {
+			switch msg.Data.Role {
+			case schema.User:
+				return "< "
+			case schema.Assistant:
 				return "> "
+			case schema.Tool:
+				return "! "
+			default:
+				return "? "
 			}
-
-			return "< "
 		})()
 
-		fmt.Printf("%d. %s %s: %s\n", i+1, prefix, msg.Role(), msg.Content())
-		tin := msg.TokensIn()
-		tout := msg.TokensOut()
-		tcached := msg.CachedTokens()
-		if tin > 0 || tout > 0 {
-			fmt.Printf("   Tokens: in=%d (cached=%d), out=%d\n", tin, tcached, tout)
+		fmt.Printf("%d. %s: %s\n", i+1, prefix, msg.Text())
+		if msg.Meta.Usage != nil && (msg.Meta.Usage.Input > 0 || msg.Meta.Usage.Output > 0) {
+			fmt.Printf("   Tokens: in=%d (cached=%d), out=%d\n", msg.Meta.Usage.Input,
+				msg.Meta.Usage.Cached, msg.Meta.Usage.Output)
 		}
 		fmt.Println()
 	}
 }
 
 func (app *App) showStats() {
-	if len(app.history) < 1 {
+	if app.transcript.Empty() {
 		fmt.Println("No statistics yet.")
 		return
 	}
 
-	var totalTokensIn, totalTokensOut int
 	userMessages := 0
 	assistantMessages := 0
+	toolsInvoked := 0
 
-	for _, msg := range app.history {
-		totalTokensIn += msg.TokensIn()
-		totalTokensOut += msg.TokensOut()
-
-		// Could just count user messages and subtract from len
-		switch msg.Role() {
-		case "user":
+	for _, msg := range app.transcript.Messages {
+		switch msg.Data.Role {
+		case schema.User:
 			userMessages++
 
-		case "assistant":
+		case schema.Assistant:
 			assistantMessages++
+
+		case schema.Tool:
+			toolsInvoked++
 		}
 	}
 
 	fmt.Printf("Usage Statistics:\n")
-	fmt.Printf("  Messages: %d total (%d user, %d assistant)\n", len(app.history), userMessages, assistantMessages)
-	fmt.Printf("  Tokens: %d in, %d out, %d total\n", totalTokensIn, totalTokensOut, totalTokensIn+totalTokensOut)
+	fmt.Printf("  Messages: %d total (%d user, %d assistant, %d tools)\n",
+		len(app.transcript.Messages), userMessages, assistantMessages, toolsInvoked)
+	fmt.Printf("  Tokens: %d in, %d out, %d total (%d cached)\n",
+		app.transcript.TotalUsage.Input,
+		app.transcript.TotalUsage.Output,
+		app.transcript.TotalUsage.Input+app.transcript.TotalUsage.Output,
+		app.transcript.TotalUsage.Cached)
 }
 
 func (app *App) listPrompts() {

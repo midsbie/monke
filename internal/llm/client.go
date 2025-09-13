@@ -32,21 +32,57 @@ type GenerateConfig struct {
 	Timeout time.Duration
 }
 
-type Message struct {
-	Role    string
-	Content string
-}
-
 type TokenUsage struct {
 	Input  int
 	Cached int
 	Output int
 }
 
+type Status int
+
+const (
+	StatusOK Status = iota
+	StatusToolExecutionExceeded
+)
+
 type Response struct {
-	Text  string
-	Usage TokenUsage
+	Status Status
+	Usage  TokenUsage
 }
+
+// EventKind enumerates all stream events.
+type EventKind int
+
+const (
+	EventAssistantMessage EventKind = iota // full assistant turn from the model
+	EventToolCallStart                     // about to execute a tool call
+	EventToolResult                        // tool result available
+	EventUsageUpdate                       // cumulative token usage update
+	EventTerminated                        // reasoning chain terminated normally
+	EventError                             // an error occurred; stream may end
+)
+
+// Event is the unit emitted over the stream.
+type Event struct {
+	Kind       EventKind
+	At         time.Time        // event timestamp
+	Message    *schema.Message  // for assistant/tool messages (raw, unwrapped)
+	ToolCall   *schema.ToolCall // when Kind == EventToolCallStart
+	ToolName   string           // convenience
+	ToolOutput string           // when Kind == EventToolResult (truncated or full)
+	Usage      TokenUsage       // cumulative; filled on updates and final
+	Err        error            // when Kind == EventError
+}
+
+// Stream handle allowing consumers to range over events and wait for a final summary.
+type Stream struct {
+	C      <-chan Event
+	cancel context.CancelFunc
+	wait   func() (*Response, error) // blocks until stream completes
+}
+
+func (s *Stream) Cancel()                  { s.cancel() }
+func (s *Stream) Wait() (*Response, error) { return s.wait() }
 
 // NewClient creates a new client with DeepSeek model and the given workspace sandbox.
 func NewClient(apiKey string, promptLoader *prompts.Loader, ws *workspace.Workspace) (*Client, error) {
@@ -72,160 +108,94 @@ func NewClient(apiKey string, promptLoader *prompts.Loader, ws *workspace.Worksp
 	}, nil
 }
 
-// Generate sends a sequence of messages to the underlying chat model and returns the model's
-// response. It automatically prepends a resolved system prompt (if available), applies role-based
-// formatting for user/assistant/system messages, and enforces a configurable timeout. The method
-// also reports token usage (input, cached, and output) in the returned Response.
-func (c *Client) Generate(ctx context.Context, messages []Message, config *GenerateConfig) (*Response, error) {
-	if config == nil {
-		config = &GenerateConfig{
-			Timeout: 180 * time.Second,
-		}
+func (c *Client) StreamWithToolExecution(ctx context.Context, msgs []*schema.Message, cfg *GenerateConfig, maxRounds int) (*Stream, error) {
+	if cfg == nil {
+		cfg = &GenerateConfig{Timeout: 180 * time.Second}
+	}
+	if maxRounds <= 0 {
+		maxRounds = 10
 	}
 
-	schemaMessages := make([]*schema.Message, 0, len(messages)+1)
-
-	systemPrompt, err := c.resolveSystemPrompt()
+	// Ensure system prompt first.
+	sp, err := c.resolveSystemPrompt()
 	if err != nil {
 		return nil, err
 	}
-
-	if systemPrompt != "" {
-		schemaMessages = append(schemaMessages, schema.SystemMessage(systemPrompt))
+	if sp != "" {
+		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
 	}
 
-	for _, msg := range messages {
-		switch msg.Role {
-		case "user":
-			schemaMessages = append(schemaMessages, schema.UserMessage(msg.Content))
-		case "assistant":
-			schemaMessages = append(schemaMessages, schema.AssistantMessage(msg.Content, nil))
-		case "system":
-			schemaMessages = append(schemaMessages, schema.SystemMessage(msg.Content))
-		}
-	}
+	ch := make(chan Event, 8)
+	use := TokenUsage{}
+	ctx, cancel := context.WithCancel(ctx)
 
-	genCtx, cancel := context.WithTimeout(ctx, config.Timeout)
-	defer cancel()
+	waitCh := make(chan struct{})
+	var finalResp *Response
+	var finalErr error
 
-	// TODO: must set temperature with `model.WithTemperature`; for reasons why, refer to
-	// Deepseek's docs at: https://api-docs.deepseek.com/quick_start/parameter_settings
-	response, err := c.chatModel.Generate(genCtx, schemaMessages, model.WithTools(c.tools))
-	if err != nil {
-		return nil, err
-	}
+	go func() {
+		defer close(ch)
+		defer close(waitCh)
+		defer cancel()
 
-	log.Debug().Msg(DumpSchemaMessage(response))
-	responseText := strings.TrimSpace(TextFromMessage(response))
+		rounds := 0
+		for rounds < maxRounds {
+			genCtx, genCancel := context.WithTimeout(ctx, cfg.Timeout)
+			resp, err := c.chatModel.Generate(genCtx, msgs, model.WithTools(c.tools))
+			genCancel()
+			if err != nil {
+				ch <- Event{Kind: EventError, At: time.Now(), Err: err}
+				finalErr = err
+				return
+			}
 
-	tokenUsage := TokenUsage{
-		Input:  response.ResponseMeta.Usage.PromptTokens,
-		Cached: response.ResponseMeta.Usage.PromptTokenDetails.CachedTokens,
-		Output: response.ResponseMeta.Usage.CompletionTokens,
-	}
+			// usage
+			u := resp.ResponseMeta.Usage
+			use.Input += u.PromptTokens
+			use.Cached += u.PromptTokenDetails.CachedTokens
+			use.Output += u.CompletionTokens
 
-	return &Response{
-		Text:  responseText,
-		Usage: tokenUsage,
-	}, nil
-}
+			// emit assistant message
+			ch <- Event{Kind: EventAssistantMessage, At: time.Now(), Message: resp}
+			ch <- Event{Kind: EventUsageUpdate, At: time.Now(), Usage: use}
 
-// GenerateWithToolExecution extends Generate to automatically handle tool calls.
-// It will keep executing tool calls and generating responses until either:
-// 1. A tool signals termination (IsTerminating = true)
-// 2. The LLM stops making tool calls
-// 3. MaxToolRounds is reached (if specified)
-// Returns the final response and the complete conversation history including tool executions.
-func (c *Client) GenerateWithToolExecution(
-	ctx context.Context, messages []Message, config *GenerateConfig, maxToolRounds int) (*Response, error) {
-	if maxToolRounds <= 0 {
-		maxToolRounds = 10 // Default maximum rounds to prevent infinite loops
-	}
+			msgs = append(msgs, resp)
 
-	// Convert initial messages to schema format and add system prompt
-	schemaMessages := make([]*schema.Message, 0, len(messages)+1)
+			if !c.HasToolCalls(resp) {
+				finalResp = &Response{Status: StatusOK, Usage: use}
+				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+				return
+			}
 
-	systemPrompt, err := c.resolveSystemPrompt()
-	if err != nil {
-		return nil, err
-	}
-
-	if systemPrompt != "" {
-		schemaMessages = append(schemaMessages, schema.SystemMessage(systemPrompt))
-	}
-
-	for _, msg := range messages {
-		switch msg.Role {
-		case "user":
-			schemaMessages = append(schemaMessages, schema.UserMessage(msg.Content))
-		case "assistant":
-			schemaMessages = append(schemaMessages, schema.AssistantMessage(msg.Content, nil))
-		case "system":
-			schemaMessages = append(schemaMessages, schema.SystemMessage(msg.Content))
-		}
-	}
-
-	totalUsage := TokenUsage{}
-	toolRounds := 0
-
-	for toolRounds < maxToolRounds {
-		// Generate response from the LLM
-		if config == nil {
-			config = &GenerateConfig{Timeout: 180 * time.Second}
+			// execute tool calls
+			toolMsgs, shouldTerminate := c.ExecuteToolCalls(ctx, resp.ToolCalls)
+			for i, tc := range resp.ToolCalls {
+				ch <- Event{Kind: EventToolCallStart, At: time.Now(), ToolCall: &tc, ToolName: tc.Function.Name}
+				// toolMsgs[i] corresponds to tc
+				tm := toolMsgs[i]
+				ch <- Event{Kind: EventToolResult, At: time.Now(), Message: tm, ToolName: tc.Function.Name, ToolOutput: tm.Content}
+				msgs = append(msgs, tm)
+			}
+			if shouldTerminate {
+				finalResp = &Response{Status: StatusOK, Usage: use}
+				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+				return
+			}
+			rounds++
 		}
 
-		genCtx, cancel := context.WithTimeout(ctx, config.Timeout)
-		response, err := c.chatModel.Generate(genCtx, schemaMessages, model.WithTools(c.tools))
-		cancel()
+		// max rounds reached
+		finalResp = &Response{Status: StatusToolExecutionExceeded, Usage: use}
+		ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+	}()
 
-		if err != nil {
-			return nil, err
-		}
-
-		log.Debug().Msg(DumpSchemaMessage(response))
-
-		// Accumulate token usage
-		totalUsage.Input += response.ResponseMeta.Usage.PromptTokens
-		totalUsage.Cached += response.ResponseMeta.Usage.PromptTokenDetails.CachedTokens
-		totalUsage.Output += response.ResponseMeta.Usage.CompletionTokens
-
-		// Add the assistant's response to the conversation
-		schemaMessages = append(schemaMessages, response)
-
-		// Check if the response contains tool calls
-		if !c.HasToolCalls(response) {
-			// No tool calls, we're done
-			responseText := strings.TrimSpace(TextFromMessage(response))
-			return &Response{
-				Text:  responseText,
-				Usage: totalUsage,
-			}, nil
-		}
-
-		// Execute the tool calls
-		toolResults, shouldTerminate := c.ExecuteToolCalls(ctx, response.ToolCalls)
-
-		// Add tool results to the conversation
-		schemaMessages = append(schemaMessages, toolResults...)
-
-		// Check if any tool requested termination
-		if shouldTerminate {
-			// Build final response from the last assistant message
-			responseText := strings.TrimSpace(TextFromMessage(response))
-			return &Response{
-				Text:  responseText,
-				Usage: totalUsage,
-			}, nil
-		}
-
-		toolRounds++
-	}
-
-	// Maximum rounds reached
-	responseText := strings.TrimSpace(TextFromMessage(schemaMessages[len(schemaMessages)-1]))
-	return &Response{
-		Text:  responseText + "\n\n[Max tool execution rounds reached]",
-		Usage: totalUsage,
+	return &Stream{
+		C:      ch,
+		cancel: cancel,
+		wait: func() (*Response, error) {
+			<-waitCh
+			return finalResp, finalErr
+		},
 	}, nil
 }
 
@@ -255,7 +225,7 @@ func TextFromMessage(msg *schema.Message) string {
 		}
 	}
 
-	return strings.Join(textParts, " ")
+	return strings.TrimSpace(strings.Join(textParts, " "))
 }
 
 // ExecuteToolCalls processes tool calls from a message and returns the results.
