@@ -38,7 +38,7 @@
 * Completion:
   * On success, `SIGNAL_DONE` with a brief summary, artifacts produced (paths), tests executed, and any follow-up actions (migrations/env keys/CI notes).
 
-### Minor tool-aligned clarifications
+### Tool-aligned clarifications
 
 * Treat `APPLY_PATCH` as the primary mutation path; reserve `WRITE_FILE` for greenfield files to keep diffs auditable.
 * Always attempt `dry_run` before applying a patch.
@@ -50,6 +50,7 @@
 * Read-first, write-only when requested by the user (or per task scope).
 * No destructive or stateful actions unless explicitly required and safe.
 * Treat secrets and credentials as sensitive; do not exfiltrate or echo them.
+* Path policy (global): All file/directory paths must resolve inside the workspace root. Inputs may be absolute or relative to the workspace root; any path that escapes or cannot be sanitized into the workspace is rejected. Symlinks are resolved before checks.
 
 ## Circuit-Breakers
 
