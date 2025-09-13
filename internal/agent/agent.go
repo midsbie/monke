@@ -1,4 +1,4 @@
-package llm
+package agent
 
 import (
 	"context"
@@ -6,38 +6,36 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cloudwego/eino-ext/components/model/deepseek"
-	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
-	"github.com/midsbie/monke/internal/llm/tools"
+	"github.com/midsbie/monke/internal/tools"
+	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
-	"github.com/midsbie/monke/internal/workspace"
 	"github.com/rs/zerolog/log"
 )
 
-const systemPrompt = "agent"
-const chatModelName = "deepseek-chat"
-
-var ErrorNoPromptLoader = fmt.Errorf("no prompt loader configured")
-
-type Client struct {
-	chatModel    model.ToolCallingChatModel
-	promptLoader *prompts.Loader
-	tools        []*schema.ToolInfo
+// Agent orchestrates tool-calling loops and manages conversation flow
+type Agent struct {
+	modelClient  modelclient.ModelClient
 	toolRegistry *tools.Registry
-	ws           *workspace.Workspace
+	promptLoader *prompts.Loader
+	maxRounds    int
+	timeout      time.Duration
 }
 
-type GenerateConfig struct {
-	Timeout time.Duration
+// Config holds agent configuration
+type Config struct {
+	MaxRounds int
+	Timeout   time.Duration
 }
 
+// TokenUsage represents cumulative token consumption
 type TokenUsage struct {
 	Input  int
 	Cached int
 	Output int
 }
 
+// Status represents the final status of a conversation
 type Status int
 
 const (
@@ -45,12 +43,13 @@ const (
 	StatusToolExecutionExceeded
 )
 
+// Response contains the final result of a conversation
 type Response struct {
 	Status Status
 	Usage  TokenUsage
 }
 
-// EventKind enumerates all stream events.
+// EventKind enumerates all stream events
 type EventKind int
 
 const (
@@ -62,7 +61,7 @@ const (
 	EventError                             // an error occurred; stream may end
 )
 
-// Event is the unit emitted over the stream.
+// Event is the unit emitted over the stream
 type Event struct {
 	Kind       EventKind
 	At         time.Time        // event timestamp
@@ -74,7 +73,7 @@ type Event struct {
 	Err        error            // when Kind == EventError
 }
 
-// Stream handle allowing consumers to range over events and wait for a final summary.
+// Stream handle allowing consumers to range over events and wait for a final summary
 type Stream struct {
 	C      <-chan Event
 	cancel context.CancelFunc
@@ -84,40 +83,34 @@ type Stream struct {
 func (s *Stream) Cancel()                  { s.cancel() }
 func (s *Stream) Wait() (*Response, error) { return s.wait() }
 
-// NewClient creates a new client with DeepSeek model and the given workspace sandbox.
-func NewClient(apiKey string, promptLoader *prompts.Loader, ws *workspace.Workspace) (*Client, error) {
-	chatModel, err := deepseek.NewChatModel(context.Background(), &deepseek.ChatModelConfig{
-		APIKey: apiKey,
-		Model:  chatModelName,
-	})
-	if err != nil {
-		return nil, err
+// NewAgent creates a new agent with the given dependencies
+func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry, promptLoader *prompts.Loader, config *Config) *Agent {
+	if config == nil {
+		config = &Config{
+			MaxRounds: 10,
+			Timeout:   180 * time.Second,
+		}
+	}
+	if config.MaxRounds <= 0 {
+		config.MaxRounds = 10
+	}
+	if config.Timeout == 0 {
+		config.Timeout = 180 * time.Second
 	}
 
-	toolRegistry, err := NewToolRegistry(ws)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Client{
-		chatModel:    chatModel,
-		promptLoader: promptLoader,
-		tools:        toolRegistry.ToolInfos(),
+	return &Agent{
+		modelClient:  modelClient,
 		toolRegistry: toolRegistry,
-		ws:           ws,
-	}, nil
+		promptLoader: promptLoader,
+		maxRounds:    config.MaxRounds,
+		timeout:      config.Timeout,
+	}
 }
 
-func (c *Client) StreamWithToolExecution(ctx context.Context, msgs []*schema.Message, cfg *GenerateConfig, maxRounds int) (*Stream, error) {
-	if cfg == nil {
-		cfg = &GenerateConfig{Timeout: 180 * time.Second}
-	}
-	if maxRounds <= 0 {
-		maxRounds = 10
-	}
-
-	// Ensure system prompt first.
-	sp, err := c.resolveSystemPrompt()
+// StreamWithToolExecution starts a conversation with tool execution capabilities
+func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Message) (*Stream, error) {
+	// Ensure system prompt first
+	sp, err := a.resolveSystemPrompt()
 	if err != nil {
 		return nil, err
 	}
@@ -139,36 +132,33 @@ func (c *Client) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mes
 		defer cancel()
 
 		rounds := 0
-		for rounds < maxRounds {
-			genCtx, genCancel := context.WithTimeout(ctx, cfg.Timeout)
-			resp, err := c.chatModel.Generate(genCtx, msgs, model.WithTools(c.tools))
-			genCancel()
+		for rounds < a.maxRounds {
+			resp, usage, err := a.modelClient.Generate(ctx, msgs, a.toolRegistry.ToolInfos())
 			if err != nil {
 				ch <- Event{Kind: EventError, At: time.Now(), Err: err}
 				finalErr = err
 				return
 			}
 
-			// usage
-			u := resp.ResponseMeta.Usage
-			use.Input += u.PromptTokens
-			use.Cached += u.PromptTokenDetails.CachedTokens
-			use.Output += u.CompletionTokens
+			// Update cumulative usage
+			use.Input += usage.Input
+			use.Cached += usage.Cached
+			use.Output += usage.Output
 
-			// emit assistant message
+			// Emit assistant message
 			ch <- Event{Kind: EventAssistantMessage, At: time.Now(), Message: resp}
 			ch <- Event{Kind: EventUsageUpdate, At: time.Now(), Usage: use}
 
 			msgs = append(msgs, resp)
 
-			if !c.HasToolCalls(resp) {
+			if !hasToolCalls(resp) {
 				finalResp = &Response{Status: StatusOK, Usage: use}
 				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
 				return
 			}
 
-			// execute tool calls
-			toolMsgs, shouldTerminate := c.ExecuteToolCalls(ctx, resp.ToolCalls)
+			// Execute tool calls
+			toolMsgs, shouldTerminate := a.executeToolCalls(ctx, resp.ToolCalls)
 			for i, tc := range resp.ToolCalls {
 				ch <- Event{Kind: EventToolCallStart, At: time.Now(), ToolCall: &tc, ToolName: tc.Function.Name}
 				// toolMsgs[i] corresponds to tc
@@ -184,7 +174,7 @@ func (c *Client) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mes
 			rounds++
 		}
 
-		// max rounds reached
+		// Max rounds reached
 		finalResp = &Response{Status: StatusToolExecutionExceeded, Usage: use}
 		ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
 	}()
@@ -199,39 +189,8 @@ func (c *Client) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mes
 	}, nil
 }
 
-// TextFromMessage extracts text content from a message
-func TextFromMessage(msg *schema.Message) string {
-	if msg == nil {
-		return ""
-	}
-
-	if len(msg.MultiContent) < 1 {
-		return msg.Content
-	}
-
-	var textParts []string
-	for _, part := range msg.MultiContent {
-		switch part.Type {
-		case schema.ChatMessagePartTypeText:
-			if part.Text == "" {
-				log.Warn().Interface("part", part).Msg("Text part with empty text")
-				continue
-			}
-
-			textParts = append(textParts, part.Text)
-
-		default:
-			log.Warn().Interface("part", part).Msg("Unsupported message part type")
-		}
-	}
-
-	return strings.TrimSpace(strings.Join(textParts, " "))
-}
-
-// ExecuteToolCalls processes tool calls from a message and returns the results.
-// It returns a slice of tool result messages and a boolean indicating if any tool
-// requested termination of the reasoning chain.
-func (c *Client) ExecuteToolCalls(ctx context.Context, toolCalls []schema.ToolCall) ([]*schema.Message, bool) {
+// executeToolCalls processes tool calls from a message and returns the results
+func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []schema.ToolCall) ([]*schema.Message, bool) {
 	if len(toolCalls) == 0 {
 		return nil, false
 	}
@@ -240,7 +199,7 @@ func (c *Client) ExecuteToolCalls(ctx context.Context, toolCalls []schema.ToolCa
 	shouldTerminate := false
 
 	for _, toolCall := range toolCalls {
-		result := c.toolRegistry.ExecuteToolCall(ctx, toolCall)
+		result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 
 		var resultMessage *schema.Message
 		if result.Error != nil {
@@ -282,28 +241,49 @@ func (c *Client) ExecuteToolCalls(ctx context.Context, toolCalls []schema.ToolCa
 	return resultMessages, shouldTerminate
 }
 
-// HasToolCalls checks if a message contains tool calls
-func (c *Client) HasToolCalls(msg *schema.Message) bool {
+// resolveSystemPrompt resolves the system prompt from config
+func (a *Agent) resolveSystemPrompt() (string, error) {
+	if a.promptLoader == nil {
+		return "", nil
+	}
+
+	prompt, err := a.promptLoader.Get("agent")
+	if err != nil {
+		log.Error().Err(err).Str("name", "agent").Msg("failed to load system prompt")
+		return "", fmt.Errorf("failed to load system prompt: %w", err)
+	}
+
+	return prompt, nil
+}
+
+// hasToolCalls checks if a message contains tool calls
+func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
 }
 
-// resolveSystemPrompt resolves the system prompt from config
-func (c *Client) resolveSystemPrompt() (string, error) {
-	return c.resolvePrompt(systemPrompt)
-}
-
-// resolvePrompt resolves a prompt from config
-func (c *Client) resolvePrompt(name string) (string, error) {
-	// Try to load from prompt loader
-	if c.promptLoader == nil {
-		return "", ErrorNoPromptLoader
+// TextFromMessage extracts text content from a message
+func TextFromMessage(msg *schema.Message) string {
+	if msg == nil {
+		return ""
 	}
 
-	if prompt, err := c.promptLoader.Get(name); err == nil {
-		return prompt, nil
-	} else {
-		log.Error().Err(err).Str("name", name).Msg("failed to load prompt")
-		return "", fmt.Errorf("failed to load prompt: %w", err)
-
+	if len(msg.MultiContent) < 1 {
+		return msg.Content
 	}
+
+	var textParts []string
+	for _, part := range msg.MultiContent {
+		switch part.Type {
+		case schema.ChatMessagePartTypeText:
+			if part.Text == "" {
+				log.Warn().Interface("part", part).Msg("Text part with empty text")
+				continue
+			}
+			textParts = append(textParts, part.Text)
+		default:
+			log.Warn().Interface("part", part).Msg("Unsupported message part type")
+		}
+	}
+
+	return strings.TrimSpace(strings.Join(textParts, " "))
 }

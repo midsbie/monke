@@ -2,12 +2,12 @@ package chat
 
 import (
 	"github.com/cloudwego/eino/schema"
-	"github.com/midsbie/monke/internal/llm"
+	"github.com/midsbie/monke/internal/agent"
 )
 
 type Transcript struct {
 	Messages   []*Message
-	TotalUsage llm.TokenUsage
+	TotalUsage agent.TokenUsage
 }
 
 func (t *Transcript) Empty() bool {

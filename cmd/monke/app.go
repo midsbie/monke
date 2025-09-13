@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/agent"
 	"github.com/midsbie/monke/internal/chat"
-	"github.com/midsbie/monke/internal/llm"
+	"github.com/midsbie/monke/internal/tools"
+	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/sigmon"
 	"github.com/midsbie/monke/internal/workspace"
@@ -28,7 +30,7 @@ const (
 type App struct {
 	transcript   chat.Transcript
 	sigCount     int
-	llmClient    *llm.Client
+	agent        *agent.Agent
 	promptLoader *prompts.Loader
 }
 
@@ -47,12 +49,22 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to initialize workspace: %w", err)
 	}
 
-	client, err := llm.NewClient(apiKey, app.promptLoader, ws)
+	modelClient, err := modelclient.NewDeepSeekClient(modelclient.DeepSeekConfig{
+		APIKey: apiKey,
+	})
 	if err != nil {
-		return fmt.Errorf("failed to create LLM client: %w", err)
+		return fmt.Errorf("failed to create model client: %w", err)
 	}
 
-	app.llmClient = client
+	toolRegistry, err := tools.NewDefaultRegistry(ws)
+	if err != nil {
+		return fmt.Errorf("failed to create tool registry: %w", err)
+	}
+
+	config := &agent.Config{
+		MaxRounds: maxToolRounds,
+	}
+	app.agent = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, config)
 	fmt.Println("Welcome to Monke - Your Code Agent!")
 	fmt.Println("Connected to DeepSeek! Ready to help with your code.")
 
@@ -152,15 +164,15 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 	app.transcript.Append(user)
 
 	msgs := app.transcript.Context()
-	stream, err := app.llmClient.StreamWithToolExecution(ctx, msgs, nil, maxToolRounds)
+	stream, err := app.agent.StreamWithToolExecution(ctx, msgs)
 	if err != nil {
 		return fmt.Errorf("stream start: %w", err)
 	}
 
 	for ev := range stream.C {
 		switch ev.Kind {
-		case llm.EventAssistantMessage:
-			fmt.Println(llm.TextFromMessage(ev.Message))
+		case agent.EventAssistantMessage:
+			fmt.Println(agent.TextFromMessage(ev.Message))
 
 			m := &chat.Message{
 				ID:   chat.GenerateTurnID(),
@@ -169,10 +181,10 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 			}
 			fmt.Println(m.Text())
 
-		case llm.EventToolCallStart:
+		case agent.EventToolCallStart:
 			fmt.Printf("\n[Invoking tool: %s]\n", ev.ToolName)
 
-		case llm.EventToolResult:
+		case agent.EventToolResult:
 			tool := &chat.Message{
 				ID:   chat.GenerateTurnID(),
 				Data: ev.Message, // role == schema.Tool
@@ -188,14 +200,14 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 			fmt.Println(ev.ToolOutput)
 			fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
 
-		case llm.EventUsageUpdate:
+		case agent.EventUsageUpdate:
 			fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",
 				ev.Usage.Input, ev.Usage.Cached, ev.Usage.Output)
 
-		case llm.EventTerminated:
+		case agent.EventTerminated:
 			// do nothing: final response comes from Wait()
 
-		case llm.EventError:
+		case agent.EventError:
 			return fmt.Errorf("stream error: %w", ev.Err)
 		}
 	}

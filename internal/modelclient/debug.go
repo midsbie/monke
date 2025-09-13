@@ -1,4 +1,4 @@
-package llm
+package modelclient
 
 import (
 	"encoding/json"
