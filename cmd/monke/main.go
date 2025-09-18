@@ -20,6 +20,8 @@ var (
 	logCloser   io.Closer // closed after Execute()
 
 	maxToolRounds int
+	modelName     string
+	configPath    string
 )
 
 func main() {
@@ -53,6 +55,8 @@ func run() error {
 	rootCmd.PersistentFlags().StringVar(&logPath, "log", "", "Path to log file; omit to disable logging")
 	rootCmd.PersistentFlags().BoolVar(&logColorize, "log-colorize", false, "Colorize log output")
 	rootCmd.PersistentFlags().IntVar(&maxToolRounds, "max-tool-rounds", 10, "Maximum number of tool rounds")
+	rootCmd.PersistentFlags().StringVar(&configPath, "config", ".monke.yaml", "Path to the configuration file")
+	rootCmd.PersistentFlags().StringVar(&modelName, "model", "", "Name of the model to use (overrides config default)")
 
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "version",

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/schema"
-	"github.com/midsbie/monke/internal/agent"
+	"github.com/midsbie/monke/internal/modelclient"
 )
 
 type Message struct {
@@ -19,7 +19,7 @@ type Message struct {
 type Meta struct {
 	CreatedAt time.Time
 	Duration  time.Duration   // model latency when applicable
-	Usage     *agent.TokenUsage // assistant only
+	Usage     *modelclient.TokenUsage // assistant only
 
 	Tool  *ToolMeta  // tool role only
 	Error *ErrorMeta // failure turns (tool/model)
@@ -48,7 +48,7 @@ func (m *Message) Text() string {
 		return ""
 	}
 
-	return agent.TextFromMessage(m.Data)
+	return modelclient.TextFromMessage(m.Data)
 }
 
 func (m *Message) AsAssistant() (*AssistantView, bool) {
@@ -67,14 +67,14 @@ func (m *Message) AsTool() (*ToolView, bool) {
 
 type AssistantView struct{ *Message }
 
-func (v AssistantView) Usage() agent.TokenUsage {
+func (v AssistantView) Usage() modelclient.TokenUsage {
 	if v.Meta.Usage == nil {
-		return agent.TokenUsage{}
+		return modelclient.TokenUsage{}
 	}
 	return *v.Meta.Usage
 }
 
-func (v AssistantView) MergeUsage(delta agent.TokenUsage) {
+func (v AssistantView) MergeUsage(delta modelclient.TokenUsage) {
 	if v.Meta.Usage == nil {
 		u := delta
 		v.Meta.Usage = &u

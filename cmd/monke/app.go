@@ -12,10 +12,11 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/agent"
 	"github.com/midsbie/monke/internal/chat"
-	"github.com/midsbie/monke/internal/tools"
+	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/sigmon"
+	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -49,8 +50,14 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to initialize workspace: %w", err)
 	}
 
-	modelClient, err := modelclient.NewDeepSeekClient(modelclient.DeepSeekConfig{
+	modelClient, err := modelclient.NewDeepSeekClient(&config.ProviderConfig{
 		APIKey: apiKey,
+		Model: (func() string {
+			if modelName != "" {
+				return modelName
+			}
+			return "deepseek-chat"
+		})(),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create model client: %w", err)
@@ -61,10 +68,10 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to create tool registry: %w", err)
 	}
 
-	config := &agent.Config{
+	agcfg := &agent.Config{
 		MaxRounds: maxToolRounds,
 	}
-	app.agent = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, config)
+	app.agent = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, agcfg)
 	fmt.Println("Welcome to Monke - Your Code Agent!")
 	fmt.Println("Connected to DeepSeek! Ready to help with your code.")
 
@@ -172,7 +179,7 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 	for ev := range stream.C {
 		switch ev.Kind {
 		case agent.EventAssistantMessage:
-			fmt.Println(agent.TextFromMessage(ev.Message))
+			fmt.Println(modelclient.TextFromMessage(ev.Message))
 
 			m := &chat.Message{
 				ID:   chat.GenerateTurnID(),
@@ -320,6 +327,7 @@ func (app *App) showStats() {
 
 	userMessages := 0
 	assistantMessages := 0
+
 	toolsInvoked := 0
 
 	for _, msg := range app.transcript.Messages {

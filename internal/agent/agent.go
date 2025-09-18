@@ -3,13 +3,12 @@ package agent
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
-	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
+	"github.com/midsbie/monke/internal/tools"
 	"github.com/rs/zerolog/log"
 )
 
@@ -28,13 +27,6 @@ type Config struct {
 	Timeout   time.Duration
 }
 
-// TokenUsage represents cumulative token consumption
-type TokenUsage struct {
-	Input  int
-	Cached int
-	Output int
-}
-
 // Status represents the final status of a conversation
 type Status int
 
@@ -46,7 +38,7 @@ const (
 // Response contains the final result of a conversation
 type Response struct {
 	Status Status
-	Usage  TokenUsage
+	Usage  modelclient.TokenUsage
 }
 
 // EventKind enumerates all stream events
@@ -64,13 +56,13 @@ const (
 // Event is the unit emitted over the stream
 type Event struct {
 	Kind       EventKind
-	At         time.Time        // event timestamp
-	Message    *schema.Message  // for assistant/tool messages (raw, unwrapped)
-	ToolCall   *schema.ToolCall // when Kind == EventToolCallStart
-	ToolName   string           // convenience
-	ToolOutput string           // when Kind == EventToolResult (truncated or full)
-	Usage      TokenUsage       // cumulative; filled on updates and final
-	Err        error            // when Kind == EventError
+	At         time.Time              // event timestamp
+	Message    *schema.Message        // for assistant/tool messages (raw, unwrapped)
+	ToolCall   *schema.ToolCall       // when Kind == EventToolCallStart
+	ToolName   string                 // convenience
+	ToolOutput string                 // when Kind == EventToolResult (truncated or full)
+	Usage      modelclient.TokenUsage // cumulative; filled on updates and final
+	Err        error                  // when Kind == EventError
 }
 
 // Stream handle allowing consumers to range over events and wait for a final summary
@@ -119,7 +111,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 	}
 
 	ch := make(chan Event, 8)
-	use := TokenUsage{}
+	use := modelclient.TokenUsage{}
 	ctx, cancel := context.WithCancel(ctx)
 
 	waitCh := make(chan struct{})
@@ -259,31 +251,4 @@ func (a *Agent) resolveSystemPrompt() (string, error) {
 // hasToolCalls checks if a message contains tool calls
 func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
-}
-
-// TextFromMessage extracts text content from a message
-func TextFromMessage(msg *schema.Message) string {
-	if msg == nil {
-		return ""
-	}
-
-	if len(msg.MultiContent) < 1 {
-		return msg.Content
-	}
-
-	var textParts []string
-	for _, part := range msg.MultiContent {
-		switch part.Type {
-		case schema.ChatMessagePartTypeText:
-			if part.Text == "" {
-				log.Warn().Interface("part", part).Msg("Text part with empty text")
-				continue
-			}
-			textParts = append(textParts, part.Text)
-		default:
-			log.Warn().Interface("part", part).Msg("Unsupported message part type")
-		}
-	}
-
-	return strings.TrimSpace(strings.Join(textParts, " "))
 }

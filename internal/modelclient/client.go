@@ -2,10 +2,12 @@ package modelclient
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/rs/zerolog/log"
 )
 
 const defaultTimeout = 180 * time.Second
@@ -22,13 +24,6 @@ type ModelClient interface {
 	Generate(ctx context.Context, messages []*schema.Message, tools []*schema.ToolInfo) (*schema.Message, TokenUsage, error)
 }
 
-// Config for model client creation
-type Config struct {
-	APIKey  string
-	Model   string
-	Timeout time.Duration
-}
-
 // client implements ModelClient using Eino's ToolCallingChatModel
 type client struct {
 	chatModel model.ToolCallingChatModel
@@ -36,13 +31,11 @@ type client struct {
 }
 
 // NewClient creates a new model client with the provided chat model
-func NewClient(chatModel model.ToolCallingChatModel, timeout time.Duration) ModelClient {
-	if timeout == 0 {
-		timeout = 180 * time.Second
-	}
+func NewClient(chatModel model.ToolCallingChatModel) ModelClient {
 	return &client{
 		chatModel: chatModel,
-		timeout:   timeout,
+		// TODO: make this configurable
+		timeout: defaultTimeout,
 	}
 }
 
@@ -69,4 +62,31 @@ func (c *client) Generate(ctx context.Context, messages []*schema.Message, tools
 	}
 
 	return resp, usage, nil
+}
+
+// TextFromMessage extracts text content from a message
+func TextFromMessage(msg *schema.Message) string {
+	if msg == nil {
+		return ""
+	}
+
+	if len(msg.MultiContent) < 1 {
+		return msg.Content
+	}
+
+	var textParts []string
+	for _, part := range msg.MultiContent {
+		switch part.Type {
+		case schema.ChatMessagePartTypeText:
+			if part.Text == "" {
+				log.Warn().Interface("part", part).Msg("Text part with empty text")
+				continue
+			}
+			textParts = append(textParts, part.Text)
+		default:
+			log.Warn().Interface("part", part).Msg("Unsupported message part type")
+		}
+	}
+
+	return strings.TrimSpace(strings.Join(textParts, " "))
 }
