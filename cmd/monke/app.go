@@ -186,19 +186,30 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 			fmt.Println(m.Text())
 
 		case agent.EventToolCallStart:
-			// Ask for explicit authorization before allowing tool execution to proceed.
-			fmt.Printf("\n[Tool requested: %s]\n", ev.ToolName)
-			approved, perr := promptYesNo(os.Stdin, os.Stdout, fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolName))
+			var (
+				approved bool
+				perr     error
+			)
+			preview, perr := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
+			if perr == nil {
+				// Ask for explicit authorization before allowing tool execution to proceed.
+				// prov, args, err := app.
+				fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
+				approved, perr = promptYesNo(
+					os.Stdin, os.Stdout,
+					fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
+			}
 
 			authResult := agent.AuthorizationResult{
 				Approved: approved && perr == nil,
 			}
-			if perr != nil {
+			switch {
+			case perr != nil:
 				authResult.Reason = "input error"
 				fmt.Println("[Tool denied due to input error]")
-			} else if !approved {
+			case !approved:
 				fmt.Println("[Tool denied by user]")
-			} else {
+			default:
 				fmt.Printf("[Tool authorized: %s]\n", ev.ToolName)
 			}
 

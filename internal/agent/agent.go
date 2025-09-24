@@ -61,15 +61,16 @@ type AuthorizationResult struct {
 
 // Event is the unit emitted over the stream
 type Event struct {
-	Kind        EventKind
-	At          time.Time                  // event timestamp
-	Message     *schema.Message            // for assistant/tool messages (raw, unwrapped)
-	ToolCall    *schema.ToolCall           // when Kind == EventToolCallStart
-	ToolName    string                     // convenience
-	ToolOutput  string                     // when Kind == EventToolResult (truncated or full)
-	Usage       modelclient.TokenUsage     // cumulative; filled on updates and final
-	Err         error                      // when Kind == EventError
-	AuthorizeCh chan<- AuthorizationResult // channel to send authorization result on EventToolCallStart
+	Kind         EventKind
+	At           time.Time       // event timestamp
+	Message      *schema.Message // for assistant/tool messages (raw, unwrapped)
+	ToolName     string
+	ToolProvider tools.ToolProvider         // when Kind == EventToolCallStart
+	ToolArgs     *tools.Args                // when Kind == EventToolCallStart
+	ToolOutput   string                     // when Kind == EventToolResult (truncated or full)
+	Usage        modelclient.TokenUsage     // cumulative; filled on updates and final
+	Err          error                      // when Kind == EventError
+	AuthorizeCh  chan<- AuthorizationResult // channel to send authorization result on EventToolCallStart
 }
 
 // Stream handle allowing consumers to range over events and wait for a final summary
@@ -201,17 +202,23 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 	shouldTerminate := false
 
 	for _, toolCall := range toolCalls {
+		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
+		if err != nil {
+			return resultMessages, true, false
+		}
+
 		// Request authorization for this tool call
 		authCh := make(chan AuthorizationResult, 1)
 
 		// Send authorization request event
 		select {
 		case eventCh <- Event{
-			Kind:        EventToolCallStart,
-			At:          time.Now(),
-			ToolCall:    &toolCall,
-			ToolName:    toolCall.Function.Name,
-			AuthorizeCh: authCh,
+			Kind:         EventToolCallStart,
+			At:           time.Now(),
+			ToolName:     toolCall.Function.Name,
+			ToolProvider: tp,
+			ToolArgs:     args,
+			AuthorizeCh:  authCh,
 		}:
 		case <-ctx.Done():
 			return resultMessages, shouldTerminate, true

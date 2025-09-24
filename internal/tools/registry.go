@@ -72,39 +72,28 @@ func (r *Registry) GetProvider(name string) (ToolProvider, bool) {
 	return provider, exists
 }
 
-func (r *Registry) PreviewToolCall(ctx context.Context, toolCall schema.ToolCall) (string, error) {
+func (r *Registry) PrepareToolCall(toolCall schema.ToolCall) (ToolProvider, *Args, error) {
 	provider, exists := r.GetProvider(toolCall.Function.Name)
 	if !exists {
-		return "", fmt.Errorf("unknown tool: %s", toolCall.Function.Name)
-	}
-
-	argsMap, err := parseArguments(toolCall.Function.Arguments)
-	if err != nil {
-		return "", fmt.Errorf("failed to parse tool arguments: %w", err)
-	}
-
-	return provider.Preview(ctx, NewArgs(argsMap))
-}
-
-// ExecuteToolCall executes a single tool call and returns the result
-func (r *Registry) ExecuteToolCall(ctx context.Context, toolCall schema.ToolCall) *ToolResult {
-	provider, exists := r.GetProvider(toolCall.Function.Name)
-	if !exists {
-		return &ToolResult{
-			Error: fmt.Errorf("unknown tool: %s", toolCall.Function.Name),
-		}
+		return nil, nil, fmt.Errorf("unknown tool: %s", toolCall.Function.Name)
 	}
 
 	// Parse JSON arguments into map
 	argsMap, err := parseArguments(toolCall.Function.Arguments)
 	if err != nil {
-		return &ToolResult{
-			Error: fmt.Errorf("failed to parse tool arguments: %w", err),
-		}
+		return nil, nil, fmt.Errorf("failed to parse tool arguments: %w", err)
 	}
 
-	// Create Args wrapper
-	args := NewArgs(argsMap)
+	return provider, NewArgs(argsMap), nil
+}
+
+// ExecuteToolCall executes a single tool call and returns the result
+func (r *Registry) ExecuteToolCall(ctx context.Context, toolCall schema.ToolCall) *ToolResult {
+	provider, args, err := r.PrepareToolCall(toolCall)
+	if err != nil {
+		return &ToolResult{Error: err}
+	}
+
 	return provider.Run(ctx, args)
 }
 
