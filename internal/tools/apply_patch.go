@@ -18,6 +18,11 @@ var _ ToolProvider = (*ApplyPatchTool)(nil)
 // ApplyPatchTool implements patch application
 type ApplyPatchTool struct{ WS *workspace.Workspace }
 
+type applyPatchArgs struct {
+	patch  string
+	intent string
+}
+
 func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("APPLY_PATCH", "Apply unified diffs to the workspace.",
 		map[string]*schema.ParameterInfo{
@@ -31,33 +36,26 @@ func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
-func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
-	patch, err := args.RequiredString("patch")
+func (t *ApplyPatchTool) IsInternal() bool  { return false }
+func (t *ApplyPatchTool) HumanName() string { return "Apply patch" }
+
+func (t *ApplyPatchTool) Preview(ctx context.Context, args *Args) (string, error) {
+	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return "", err
 	}
 
-	intent := args.String("intent", "")
-
-	// Check patch size limit
-	if len(patch) > maxWriteSize {
-		return &ToolResult{
-			Error: fmt.Errorf("patch too large: %d bytes (max: %d)", len(patch), maxWriteSize),
-		}
+	cmd := "patch -p1"
+	if va.intent != "" {
+		return fmt.Sprintf("# %s\n%s < <(echo %q)", va.intent, cmd, va.patch), nil
 	}
 
-	if strings.TrimSpace(patch) == "" {
-		return &ToolResult{
-			Error: fmt.Errorf("patch cannot be empty"),
-		}
-	}
+	return fmt.Sprintf("%s < <(echo %q)", cmd, truncateForPreview(va.patch, 50)), nil
+}
 
-	if t.WS == nil {
-		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
-	}
-
-	// Validate patch paths don't escape workspace
-	if err := t.validatePatchPaths(patch); err != nil {
+func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
 		return &ToolResult{Error: err}
 	}
 
@@ -68,7 +66,7 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 	cmd := exec.CommandContext(ctx, "patch", args_patch...)
 	// Force patch to run within the workspace to avoid touching files outside
 	cmd.Dir = t.WS.Root
-	cmd.Stdin = strings.NewReader(patch)
+	cmd.Stdin = strings.NewReader(va.patch)
 
 	// Capture both stdout and stderr
 	output, err := cmd.CombinedOutput()
@@ -99,14 +97,46 @@ func (t *ApplyPatchTool) Run(ctx context.Context, args *Args) *ToolResult {
 		resultMsg = "Patch applied successfully"
 	}
 
-	if intent != "" {
-		resultMsg = fmt.Sprintf("Applied patch for: %s\n\n%s", intent, resultMsg)
+	if va.intent != "" {
+		resultMsg = fmt.Sprintf("Applied patch for: %s\n\n%s", va.intent, resultMsg)
 	}
 
 	return &ToolResult{
 		Content:       resultMsg,
 		IsTerminating: false,
 	}
+}
+
+func (t *ApplyPatchTool) validateAndNormalizeArgs(args *Args) (*applyPatchArgs, error) {
+	if t.WS == nil {
+		return nil, fmt.Errorf("workspace not configured")
+	}
+
+	patch, err := args.RequiredString("patch")
+	if err != nil {
+		return nil, err
+	}
+
+	intent := args.String("intent", "")
+
+	// Check patch size limit
+	if len(patch) > maxWriteSize {
+		return nil, fmt.Errorf("patch too large: %d bytes (max: %d)", len(patch), maxWriteSize)
+	}
+
+	if strings.TrimSpace(patch) == "" {
+		return nil, fmt.Errorf("patch cannot be empty")
+	}
+
+	// Validate patch paths don't escape workspace
+	if err := t.validatePatchPaths(patch); err != nil {
+		return nil, err
+	}
+
+	return &applyPatchArgs{
+		patch:  patch,
+		intent: intent,
+	}, nil
 }
 
 // validatePatchPaths scans a unified diff patch for file path headers and ensures

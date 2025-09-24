@@ -20,10 +20,8 @@ func (t *EmitTodoListTool) ToolInfo() *schema.ToolInfo {
 			"items": &schema.ParameterInfo{
 				Type: schema.Array, Required: true,
 				ElemInfo: obj("Todo item with ID, title, rationale and and acceptance criteria", true, map[string]*schema.ParameterInfo{
-					"id":         str("Stable unique identifier for the task", true),
-					"title":      str("Short actionable description of the task", true),
-					"acceptance": str("Clear definition of what constitutes completion", true),
-					"rationale":  str("Concise explanation of why this task is important", true),
+					"description": str("Actionable description of the task", true),
+					"acceptance":  str("Clear definition of what constitutes completion", true),
 				}),
 			},
 		},
@@ -34,24 +32,57 @@ func (t *EmitTodoListTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
+func (t *EmitTodoListTool) IsInternal() bool  { return true }
+func (t *EmitTodoListTool) HumanName() string { return "Emit todo list" }
+
+func (t *EmitTodoListTool) Preview(ctx context.Context, args *Args) (string, error) {
+	return "", nil
+}
+
 func (t *EmitTodoListTool) Run(ctx context.Context, args *Args) *ToolResult {
-	items := args.ObjectSlice("items")
-	if len(items) == 0 {
-		return &ToolResult{Error: fmt.Errorf("items parameter is required")}
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	var result strings.Builder
 	result.WriteString("Todo list created:\n")
 
-	for _, item := range items {
-		id := maputil.StringOrEmpty(item, "id")
-		title := maputil.StringOrEmpty(item, "title")
-		rationale := maputil.StringOrEmpty(item, "rationale")
-		acceptance := maputil.StringOrEmpty(item, "acceptance")
-
-		result.WriteString(fmt.Sprintf("- [%s] %s\n  Rationale: %s\n  Done when: %s\n",
-			id, title, rationale, acceptance))
+	for _, item := range va.items {
+		result.WriteString(fmt.Sprintf("- %s\n  Done when: %s\n",
+			item.description, item.acceptance))
 	}
 
 	return &ToolResult{Content: result.String(), IsTerminating: true}
+}
+
+type todoItem struct {
+	description string
+	acceptance  string
+}
+
+type emitTodoListArgs struct {
+	items []todoItem
+}
+
+func (t *EmitTodoListTool) validateAndNormalizeArgs(args *Args) (*emitTodoListArgs, error) {
+	items := args.ObjectSlice("items")
+	if len(items) == 0 {
+		return nil, fmt.Errorf("items parameter is required")
+	}
+
+	var todoItems []todoItem
+	for _, item := range items {
+		description := maputil.StringOrEmpty(item, "description")
+		acceptance := maputil.StringOrEmpty(item, "acceptance")
+
+		todoItems = append(todoItems, todoItem{
+			description: description,
+			acceptance:  acceptance,
+		})
+	}
+
+	return &emitTodoListArgs{
+		items: todoItems,
+	}, nil
 }

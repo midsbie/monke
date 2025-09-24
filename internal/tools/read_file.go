@@ -1,7 +1,6 @@
-gpackage tools
+package tools
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -13,12 +12,19 @@ import (
 	"github.com/midsbie/monke/internal/workspace"
 )
 
-var _ ToolProvider = (*ReadFileTool)(nil)
-
+// TODO: make configurable
 // hard cap to prevent runaway responses
 const maxBytes = 32 * 1024
 
+var _ ToolProvider = (*ReadFileTool)(nil)
+
 type ReadFileTool struct{ WS *workspace.Workspace }
+
+type readFileArgs struct {
+	absPath string
+	line    int
+	window  int
+}
 
 func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo(
@@ -30,49 +36,52 @@ func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
 			"window": integer("Number of lines to include before and after `line` (symmetric). Requires line > 0.", false),
 		},
 		map[string]any{
-			"use_when": []string{"have a specific path and need the file or a narrow snippet",			},
-			"avoid_when": []string{"don’t know the file path; use FIND_FILES/GREP_REPO first",			},
+			"use_when":   []string{"have a specific path and need the file or a narrow snippet"},
+			"avoid_when": []string{"don't know the file path; use FIND_FILES/GREP_REPO first"},
 		},
 	)
 }
 
+func (t *ReadFileTool) IsInternal() bool  { return false }
+func (t *ReadFileTool) HumanName() string { return "Read file" }
+
+func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) {
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return "", err
+	}
+
+	path := escapePath(va.absPath)
+
+	if va.line < 1 {
+		return fmt.Sprintf("head -c %d %s", maxBytes, path), nil
+	} else if va.window < 1 {
+		return fmt.Sprintf("sed -n '%dp' %s", va.line, path), nil
+	}
+
+	start := va.line - va.window
+	if start < 1 {
+		start = 1
+	}
+
+	end := va.line + va.window
+	return fmt.Sprintf("sed -n '%d,%dp' %s", start, end, path), nil
+}
+
 func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
-	path, err := args.RequiredString("path")
-	if err != nil {
-		return &ToolResult{Error: err}
-	}
-
-	if t.WS == nil {
-		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
-	}
-
-	absPath, err := t.WS.Sanitize(path)
-	if err != nil {
-		return &ToolResult{Error: fmt.Errorf("invalid path: %w", err)}
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return &ToolResult{Error: fmt.Errorf("cannot access file: %w", err)}
-	}
-
-	if info.IsDir() {
-		return &ToolResult{Error: fmt.Errorf("path is a directory, not a file: %s", path)}
-	}
-
-	line, window, err := normalizeArgs(args)
+	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return &ToolResult{Error: err}
 	}
 
 	var data []byte
-	if line <= 0 {
-		data, err = readCapped(absPath, maxBytes)
+	if va.line < 1 {
+		data, err = readCapped(va.absPath, maxBytes)
 		if err != nil {
 			return &ToolResult{Error: fmt.Errorf("failed to read file: %w", err)}
 		}
 	} else {
-		data, err = readLineWindow(absPath, line, window)
+		data, err = readLineWindow(va.absPath, va.line, va.window)
 		if err != nil {
 			return &ToolResult{Error: err}
 		}
@@ -96,28 +105,54 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 	return &ToolResult{Content: string(trunc), IsTerminating: false}
 }
 
-func normalizeArgs(a *Args) (line int, window int, err error) {
-	// Prefer new names
-	line = a.Int("line", 0)
-	window = a.Int("window", 0)
+func (t *ReadFileTool) validateAndNormalizeArgs(args *Args) (*readFileArgs, error) {
+	if t.WS == nil {
+		return nil, fmt.Errorf("workspace not configured")
+	}
+
+	path, err := args.RequiredString("path")
+	if err != nil {
+		return nil, err
+	}
+
+	absPath, err := t.WS.Sanitize(path)
+	if err != nil {
+		return nil, fmt.Errorf("invalid path: %w", err)
+	}
+
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot access file: %w", err)
+	}
+
+	if info.IsDir() {
+		return nil, fmt.Errorf("path is a directory, not a file: %s", path)
+	}
+
+	line := args.Int("line", 0)
+	window := args.Int("window", 0)
 
 	if line < 0 {
-		return 0, 0, fmt.Errorf("line must be >= 0 (1-based; 0 to disable)")
+		return nil, fmt.Errorf("line must be >= 0 (1-based; 0 to disable)")
 	}
 
 	if window < 0 {
-		return 0, 0, fmt.Errorf("window must be >= 0")
+		return nil, fmt.Errorf("window must be >= 0")
 	}
 
-	if line == 0 && a.Has("window") {
+	if line == 0 && args.Has("window") {
 		// Explicit but meaningless without a line
-		return 0, 0, fmt.Errorf("window requires line > 0")
+		return nil, fmt.Errorf("window requires line > 0")
 	}
 
-	return line, window, nil
+	return &readFileArgs{
+		absPath: absPath,
+		line:    line,
+		window:  window,
+	}, nil
 }
 
-func readCapped(path string, cap int) ([]byte, error) {
+func readCapped(path string, limit int) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -126,7 +161,7 @@ func readCapped(path string, cap int) ([]byte, error) {
 
 	// Read cap+1 to decide whether to show truncation note later
 	var buf bytes.Buffer
-	lr := &io.LimitedReader{R: f, N: int64(cap) + 1}
+	lr := &io.LimitedReader{R: f, N: int64(limit) + 1}
 	if _, err := io.Copy(&buf, lr); err != nil {
 		return nil, err
 	}
@@ -138,27 +173,31 @@ func readLineWindow(path string, line, window int) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file: %w", err)
 	}
+
 	// Split using bytes to avoid string allocation and handle CRLF uniformly.
 	rows := bytes.Split(data, []byte{'\n'})
 	if line < 1 || line > len(rows) {
 		return nil, fmt.Errorf("line beyond EOF")
 	}
+
 	lo := line - 1 - window
 	if lo < 0 {
 		lo = 0
 	}
+
 	hi := line - 1 + window + 1
 	if hi > len(rows) {
 		hi = len(rows)
 	}
+
 	return bytes.Join(rows[lo:hi], []byte{'\n'}), nil
 }
 
-func truncateUTF8(b []byte, cap int) ([]byte, bool) {
-	if len(b) <= cap {
+func truncateUTF8(b []byte, limit int) ([]byte, bool) {
+	if len(b) <= limit {
 		// Still ensure valid UTF-8
 		return utf8util.TrimToValidUTF8(b), false
 	}
-	out := utf8util.TrimToValidUTF8(b[:cap])
-	return out, true
+
+	return utf8util.TrimToValidUTF8(b[:limit]), true
 }

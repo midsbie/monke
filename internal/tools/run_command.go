@@ -13,6 +13,11 @@ import (
 	"github.com/midsbie/monke/internal/workspace"
 )
 
+type runCommandArgs struct {
+	argv    []string
+	workdir string
+}
+
 var _ ToolProvider = (*RunCommandTool)(nil)
 
 const defaultTimeoutSec = 180
@@ -27,7 +32,6 @@ func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
 				"items": strArray("Command and arguments as array", true),
 			}),
 			"workdir": str("Working directory within workspace", false),
-			"env":     obj("Environment variables from restricted set", false, map[string]*schema.ParameterInfo{}),
 		},
 		map[string]any{
 			"use_when": []string{"must compile, run tests, lint, or inspect via CLI (go, npm, git, etc.)"},
@@ -37,44 +41,39 @@ func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
+func (t *RunCommandTool) IsInternal() bool  { return false }
+func (t *RunCommandTool) HumanName() string { return "Run command" }
+
+func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error) {
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return "", err
+	}
+
+	cmdStr := strings.Join(va.argv, " ")
+	if va.workdir != t.WS.Root {
+		// Show relative path for cleaner preview
+		relPath := strings.TrimPrefix(va.workdir, t.WS.Root)
+		if relPath == "" {
+			relPath = "."
+		} else if strings.HasPrefix(relPath, "/") {
+			relPath = "." + relPath
+		}
+		return fmt.Sprintf("cd %s && %s", escapePath(relPath), cmdStr), nil
+	}
+	return cmdStr, nil
+}
+
 func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
-	// Extract command arguments using the special argv structure
-	argv, ok := args.Argv("argv")
-	if !ok || len(argv) == 0 {
-		return &ToolResult{Error: fmt.Errorf("argv parameter is required and must contain at least one command")}
-	}
-
-	workdir := args.String("workdir", "")
-	if t.WS == nil {
-		return &ToolResult{Error: fmt.Errorf("workspace not configured")}
-	}
-
-	// Whitelist check
-	whitelist := []string{"go", "npm", "pnpm", "yarn", "pytest", "node", "deno", "make", "git", "ls", "cat", "head", "tail", "grep", "find", "wc", "sort", "uniq"}
-	command := argv[0]
-
-	if !slices.Contains(whitelist, command) {
-		return &ToolResult{
-			Error: fmt.Errorf("command '%s' is not whitelisted. Allowed commands: %v", command, whitelist),
-		}
-	}
-
-	// Set up working directory (default to workspace root)
-	cmdWorkdir := workdir
-	if cmdWorkdir == "" {
-		cmdWorkdir = t.WS.Root
-	} else {
-		sanitized, err := t.WS.Sanitize(cmdWorkdir)
-		if err != nil {
-			return &ToolResult{Error: fmt.Errorf("invalid working directory: %w", err)}
-		}
-		cmdWorkdir = sanitized
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
 
 	// Check if working directory exists
-	if _, err := os.Stat(cmdWorkdir); err != nil {
+	if _, err := os.Stat(va.workdir); err != nil {
 		return &ToolResult{
-			Error: fmt.Errorf("working directory does not exist: %s", cmdWorkdir),
+			Error: fmt.Errorf("working directory does not exist: %s", va.workdir),
 		}
 	}
 
@@ -82,8 +81,8 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(defaultTimeoutSec)*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(cmdCtx, argv[0], argv[1:]...)
-	cmd.Dir = cmdWorkdir
+	cmd := exec.CommandContext(cmdCtx, va.argv[0], va.argv[1:]...)
+	cmd.Dir = va.workdir
 
 	// Set minimal, safe environment
 	cmd.Env = []string{
@@ -92,25 +91,6 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		"USER=" + os.Getenv("USER"),
 		"LANG=en_US.UTF-8",
 		"LC_ALL=en_US.UTF-8",
-	}
-
-	// Add any additional whitelisted environment variables from args
-	envMap := args.StringMap("env")
-	// TODO: make this user-configurable
-	safeEnvKeys := []string{"NODE_ENV", "GOOS", "GOARCH", "CGO_ENABLED", "TEST_TIMEOUT"}
-	for key, value := range envMap {
-		if slices.Contains(safeEnvKeys, key) {
-			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", key, value))
-		}
-	}
-
-	// Basic argv absolute-path guard: reject absolute args outside workspace
-	for _, tok := range argv[1:] {
-		if strings.HasPrefix(tok, string(os.PathSeparator)) {
-			if _, err := t.WS.Sanitize(tok); err != nil {
-				return &ToolResult{Error: fmt.Errorf("absolute path argument escapes workspace: %s", tok)}
-			}
-		}
 	}
 
 	// Execute the command
@@ -140,9 +120,9 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	// Success case
-	result := fmt.Sprintf("Command completed successfully: %s", strings.Join(argv, " "))
-	if workdir != "" {
-		result += fmt.Sprintf(" (in %s)", workdir)
+	result := fmt.Sprintf("Command completed successfully: %s", strings.Join(va.argv, " "))
+	if va.workdir != t.WS.Root {
+		result += fmt.Sprintf(" (in %s)", va.workdir)
 	}
 	result += "\n\nOutput:\n" + outputStr
 
@@ -150,4 +130,52 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		Content:       result,
 		IsTerminating: false,
 	}
+}
+
+func (t *RunCommandTool) validateAndNormalizeArgs(args *Args) (*runCommandArgs, error) {
+	if t.WS == nil {
+		return nil, fmt.Errorf("workspace not configured")
+	}
+
+	// Extract command arguments using the special argv structure
+	argv, ok := args.Argv("argv")
+	if !ok || len(argv) == 0 {
+		return nil, fmt.Errorf("argv parameter is required and must contain at least one command")
+	}
+
+	workdir := args.String("workdir", "")
+
+	// Whitelist check
+	whitelist := []string{"go", "npm", "pnpm", "yarn", "pytest", "node", "deno", "make", "git", "ls", "cat", "head", "tail", "grep", "find", "wc", "sort", "uniq"}
+	command := argv[0]
+
+	if !slices.Contains(whitelist, command) {
+		return nil, fmt.Errorf("command '%s' is not whitelisted. Allowed commands: %v", command, whitelist)
+	}
+
+	// Set up working directory (default to workspace root)
+	cmdWorkdir := workdir
+	if cmdWorkdir == "" {
+		cmdWorkdir = t.WS.Root
+	} else {
+		sanitized, err := t.WS.Sanitize(cmdWorkdir)
+		if err != nil {
+			return nil, fmt.Errorf("invalid working directory: %w", err)
+		}
+		cmdWorkdir = sanitized
+	}
+
+	// Basic argv absolute-path guard: reject absolute args outside workspace
+	for _, tok := range argv[1:] {
+		if strings.HasPrefix(tok, string(os.PathSeparator)) {
+			if _, err := t.WS.Sanitize(tok); err != nil {
+				return nil, fmt.Errorf("absolute path argument escapes workspace: %s", tok)
+			}
+		}
+	}
+
+	return &runCommandArgs{
+		argv:    argv,
+		workdir: cmdWorkdir,
+	}, nil
 }

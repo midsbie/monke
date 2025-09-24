@@ -23,6 +23,17 @@ type ToolProvider interface {
 	// ToolInfo returns the schema information for this tool
 	ToolInfo() *schema.ToolInfo
 
+	// IsInternal indicates whether this is an internal tool.
+	// Internal tools do not require explicit user authorization to run.
+	IsInternal() bool
+
+	// Short, user-facing name (e.g., "List directory").
+	HumanName() string
+
+	// Preview generates a dry-run description for the provided args.
+	// Must not have side effects. May validate args and return an error.
+	Preview(ctx context.Context, args *Args) (string, error)
+
 	// Run executes the tool with the provided arguments
 	// args wraps the parsed JSON Arguments from the FunctionCall
 	Run(ctx context.Context, args *Args) *ToolResult
@@ -59,6 +70,20 @@ func (r *Registry) ToolInfos() []*schema.ToolInfo {
 func (r *Registry) GetProvider(name string) (ToolProvider, bool) {
 	provider, exists := r.providers[name]
 	return provider, exists
+}
+
+func (r *Registry) PreviewToolCall(ctx context.Context, toolCall schema.ToolCall) (string, error) {
+	provider, exists := r.GetProvider(toolCall.Function.Name)
+	if !exists {
+		return "", fmt.Errorf("unknown tool: %s", toolCall.Function.Name)
+	}
+
+	argsMap, err := parseArguments(toolCall.Function.Arguments)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse tool arguments: %w", err)
+	}
+
+	return provider.Preview(ctx, NewArgs(argsMap))
 }
 
 // ExecuteToolCall executes a single tool call and returns the result

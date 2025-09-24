@@ -25,17 +25,39 @@ func (t *SignalDoneTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
+func (t *SignalDoneTool) IsInternal() bool  { return true }
+func (t *SignalDoneTool) HumanName() string { return "Signal done" }
+
+func (t *SignalDoneTool) Preview(ctx context.Context, args *Args) (string, error) {
+	return "", nil
+}
+
 // Run executes the done signaling operation
 func (t *SignalDoneTool) Run(ctx context.Context, args *Args) *ToolResult {
-	summary, err := args.RequiredString("summary")
+	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return &ToolResult{Error: err}
 	}
 
-	result := fmt.Sprintf("Task completed: %s", summary)
+	result := fmt.Sprintf("Task completed: %s", va.summary)
 
 	return &ToolResult{
 		Content:       result,
 		IsTerminating: true, // This tool terminates reasoning
 	}
+}
+
+type signalDoneArgs struct {
+	summary string
+}
+
+func (t *SignalDoneTool) validateAndNormalizeArgs(args *Args) (*signalDoneArgs, error) {
+	summary, err := args.RequiredString("summary")
+	if err != nil {
+		return nil, err
+	}
+
+	return &signalDoneArgs{
+		summary: summary,
+	}, nil
 }

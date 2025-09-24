@@ -27,32 +27,54 @@ func (t *RequestUserInputTool) ToolInfo() *schema.ToolInfo {
 	)
 }
 
+func (t *RequestUserInputTool) IsInternal() bool  { return true }
+func (t *RequestUserInputTool) HumanName() string { return "Request user input" }
+
+func (t *RequestUserInputTool) Preview(ctx context.Context, args *Args) (string, error) {
+	return "", nil
+}
+
 // Run executes the user input request operation
 func (t *RequestUserInputTool) Run(ctx context.Context, args *Args) *ToolResult {
-	questions := args.StringSlice("questions", nil)
-	if len(questions) == 0 {
-		return &ToolResult{
-			Error: fmt.Errorf("questions parameter is required and must contain at least one question"),
-		}
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return &ToolResult{Error: err}
 	}
-
-	why := args.String("why", "")
 
 	// Build the result content
 	var result strings.Builder
 	result.WriteString("User input requested:\n")
 
-	for i, question := range questions {
+	for i, question := range va.questions {
 		result.WriteString(fmt.Sprintf("%d. %s\n", i+1, question))
 	}
 
 	// Add rationale if provided
-	if why != "" {
-		result.WriteString(fmt.Sprintf("\nRationale: %s", why))
+	if va.why != "" {
+		result.WriteString(fmt.Sprintf("\nRationale: %s", va.why))
 	}
 
 	return &ToolResult{
 		Content:       result.String(),
 		IsTerminating: true, // User input requests terminate reasoning
 	}
+}
+
+type requestUserInputArgs struct {
+	questions []string
+	why       string
+}
+
+func (t *RequestUserInputTool) validateAndNormalizeArgs(args *Args) (*requestUserInputArgs, error) {
+	questions := args.StringSlice("questions", nil)
+	if len(questions) == 0 {
+		return nil, fmt.Errorf("questions parameter is required and must contain at least one question")
+	}
+
+	why := args.String("why", "")
+
+	return &requestUserInputArgs{
+		questions: questions,
+		why:       why,
+	}, nil
 }
