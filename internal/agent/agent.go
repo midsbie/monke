@@ -53,16 +53,23 @@ const (
 	EventError                             // an error occurred; stream may end
 )
 
+// AuthorizationResult represents the result of a tool authorization request
+type AuthorizationResult struct {
+	Approved bool
+	Reason   string // optional reason for denial
+}
+
 // Event is the unit emitted over the stream
 type Event struct {
-	Kind       EventKind
-	At         time.Time              // event timestamp
-	Message    *schema.Message        // for assistant/tool messages (raw, unwrapped)
-	ToolCall   *schema.ToolCall       // when Kind == EventToolCallStart
-	ToolName   string                 // convenience
-	ToolOutput string                 // when Kind == EventToolResult (truncated or full)
-	Usage      modelclient.TokenUsage // cumulative; filled on updates and final
-	Err        error                  // when Kind == EventError
+	Kind        EventKind
+	At          time.Time                  // event timestamp
+	Message     *schema.Message            // for assistant/tool messages (raw, unwrapped)
+	ToolCall    *schema.ToolCall           // when Kind == EventToolCallStart
+	ToolName    string                     // convenience
+	ToolOutput  string                     // when Kind == EventToolResult (truncated or full)
+	Usage       modelclient.TokenUsage     // cumulative; filled on updates and final
+	Err         error                      // when Kind == EventError
+	AuthorizeCh chan<- AuthorizationResult // channel to send authorization result on EventToolCallStart
 }
 
 // Stream handle allowing consumers to range over events and wait for a final summary
@@ -149,15 +156,18 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 				return
 			}
 
-			// Execute tool calls
-			toolMsgs, shouldTerminate := a.executeToolCalls(ctx, resp.ToolCalls)
-			for i, tc := range resp.ToolCalls {
-				ch <- Event{Kind: EventToolCallStart, At: time.Now(), ToolCall: &tc, ToolName: tc.Function.Name}
-				// toolMsgs[i] corresponds to tc
-				tm := toolMsgs[i]
-				ch <- Event{Kind: EventToolResult, At: time.Now(), Message: tm, ToolName: tc.Function.Name, ToolOutput: tm.Content}
-				msgs = append(msgs, tm)
+			// Execute tool calls with authorization
+			toolMsgs, shouldTerminate, cancelled := a.executeToolCallsWithAuth(ctx, ch, resp.ToolCalls)
+			if cancelled {
+				// Authorization was denied, terminate gracefully
+				finalResp = &Response{Status: StatusOK, Usage: use}
+				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+				return
 			}
+
+			// Add tool messages to conversation
+			msgs = append(msgs, toolMsgs...)
+
 			if shouldTerminate {
 				finalResp = &Response{Status: StatusOK, Usage: use}
 				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
@@ -181,16 +191,70 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 	}, nil
 }
 
-// executeToolCalls processes tool calls from a message and returns the results
-func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []schema.ToolCall) ([]*schema.Message, bool) {
+// executeToolCallsWithAuth processes tool calls with authorization from the client
+func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Event, toolCalls []schema.ToolCall) ([]*schema.Message, bool, bool) {
 	if len(toolCalls) == 0 {
-		return nil, false
+		return nil, false, false
 	}
 
 	var resultMessages []*schema.Message
 	shouldTerminate := false
 
 	for _, toolCall := range toolCalls {
+		// Request authorization for this tool call
+		authCh := make(chan AuthorizationResult, 1)
+
+		// Send authorization request event
+		select {
+		case eventCh <- Event{
+			Kind:        EventToolCallStart,
+			At:          time.Now(),
+			ToolCall:    &toolCall,
+			ToolName:    toolCall.Function.Name,
+			AuthorizeCh: authCh,
+		}:
+		case <-ctx.Done():
+			return resultMessages, shouldTerminate, true
+		}
+
+		// Wait for authorization result
+		var authResult AuthorizationResult
+		select {
+		case authResult = <-authCh:
+		case <-ctx.Done():
+			return resultMessages, shouldTerminate, true
+		}
+
+		if !authResult.Approved {
+			denialText := fmt.Sprintf("Tool '%s' was denied by the user", toolCall.Function.Name)
+			if authResult.Reason != "" {
+				denialText += ": " + authResult.Reason
+			}
+
+			resultMessage := &schema.Message{
+				Role:       schema.Tool,
+				Content:    denialText,
+				ToolCallID: toolCall.ID,
+				ToolName:   toolCall.Function.Name,
+			}
+			resultMessages = append(resultMessages, resultMessage)
+
+			// Send the tool result event for the denial
+			select {
+			case eventCh <- Event{
+				Kind:       EventToolResult,
+				At:         time.Now(),
+				Message:    resultMessage,
+				ToolName:   toolCall.Function.Name,
+				ToolOutput: denialText,
+			}:
+			case <-ctx.Done():
+			}
+
+			return resultMessages, shouldTerminate, true
+		}
+
+		// Tool was authorized - execute it
 		result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 
 		var resultMessage *schema.Message
@@ -224,13 +288,26 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []schema.ToolCal
 
 		resultMessages = append(resultMessages, resultMessage)
 
+		// Send the tool result event
+		select {
+		case eventCh <- Event{
+			Kind:       EventToolResult,
+			At:         time.Now(),
+			Message:    resultMessage,
+			ToolName:   toolCall.Function.Name,
+			ToolOutput: resultMessage.Content,
+		}:
+		case <-ctx.Done():
+			return resultMessages, shouldTerminate, true
+		}
+
 		// Check if this tool result should terminate the reasoning chain
 		if result.IsTerminating {
 			shouldTerminate = true
 		}
 	}
 
-	return resultMessages, shouldTerminate
+	return resultMessages, shouldTerminate, false
 }
 
 // resolveSystemPrompt resolves the system prompt from config
