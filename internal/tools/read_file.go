@@ -94,7 +94,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		} else {
 			data = trunc
 		}
-		return &ToolResult{Content: string(data), IsTerminating: false}
+		return &ToolResult{Content: fence(va.absPath, string(data)), IsTerminating: false}
 	}
 
 	// Non-window read: already capped, but ensure valid UTF-8 termination note if needed
@@ -103,7 +103,11 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		trunc = append(trunc, []byte(fmt.Sprintf("\n\n[output truncated to %d bytes]", maxBytes))...)
 	}
 
-	return &ToolResult{Content: string(trunc), IsTerminating: false}
+	return &ToolResult{Content: fence(va.absPath, string(trunc)), IsTerminating: false}
+}
+
+func fence(path string, content string) string {
+	return fmt.Sprintf("%s:\n```\n%s\n```", path, content)
 }
 
 func (t *ReadFileTool) validateAndNormalizeArgs(args *Args) (*readFileArgs, error) {
