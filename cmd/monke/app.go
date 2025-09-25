@@ -183,7 +183,6 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 				Data: ev.Message,
 				Meta: chat.Meta{CreatedAt: ev.At},
 			}
-			fmt.Println(m.Text())
 
 		case agent.EventToolCallStart:
 			var (
