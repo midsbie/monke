@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,15 +27,23 @@ var (
 )
 
 func main() {
-	if err := run(); err != nil {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+
+	app := &App{cancel: cancel}
+
+	if err := run(ctx, app); err != nil {
+		if errors.Is(err, ErrQuit) || errors.Is(err, ErrTerminated) {
+			fmt.Println("Goodbye!")
+			return
+		}
+
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	app := &App{}
-
+func run(ctx context.Context, app *App) error {
 	rootCmd := &cobra.Command{
 		Use:           "monke",
 		Short:         "A code agent that helps with programming tasks",
@@ -49,13 +59,15 @@ func run() error {
 			logCloser = c
 			return nil
 		},
-		RunE: app.run,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return app.run(ctx)
+		},
 	}
 
 	rootCmd.PersistentFlags().StringVar(&logPath, "log", "", "Path to log file; omit to disable logging")
 	rootCmd.PersistentFlags().BoolVar(&logColorize, "log-colorize", false, "Colorize log output")
 	rootCmd.PersistentFlags().IntVar(&maxToolRounds, "max-tool-rounds", 10, "Maximum number of tool rounds")
-	rootCmd.PersistentFlags().StringVar(&configPath, "config", ".monke.yaml", "Path to the configuration file")
+	// rootCmd.PersistentFlags().StringVar(&configPath, "config", ".monke.yaml", "Path to the configuration file")
 	rootCmd.PersistentFlags().StringVar(&modelName, "model", "", "Name of the model to use (overrides config default)")
 
 	rootCmd.AddCommand(&cobra.Command{
@@ -81,14 +93,15 @@ func setupLogger(path string) (io.Closer, error) {
 	}
 
 	// Open (append) the file with sensible perms
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
 	}
 
 	zerolog.SetGlobalLevel(zerolog.InfoLevel) // adjust if you want debug
 	log.Logger = log.Output(zerolog.ConsoleWriter{
-		Out: f,
+		Out:     zerolog.SyncWriter(f),
+		NoColor: !logColorize,
 		// Human-friendly timestamp with milliseconds
 		FormatTimestamp: func(t any) string {
 			switch tt := t.(type) {
@@ -100,7 +113,6 @@ func setupLogger(path string) (io.Closer, error) {
 				return ""
 			}
 		},
-		NoColor: !logColorize,
 	})
 
 	// Optional: an initial log line—will be a no-op if logging is disabled

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,12 +15,12 @@ import (
 	"github.com/midsbie/monke/internal/chat"
 	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/console"
+	"github.com/midsbie/monke/internal/errant"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/sigmon"
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/workspace"
-	"github.com/spf13/cobra"
 )
 
 type Role string
@@ -29,14 +30,18 @@ const (
 	RoleAssistant Role = "assistant"
 )
 
+var ErrQuit = errors.New("quit requested")
+var ErrTerminated = errors.New("terminated")
+
 type App struct {
 	transcript   chat.Transcript
 	sigCount     int
 	agent        *agent.Agent
 	promptLoader *prompts.Loader
+	cancel       context.CancelCauseFunc
 }
 
-func (app *App) run(cmd *cobra.Command, args []string) error {
+func (app *App) run(ctx context.Context) error {
 	apiKey := os.Getenv("DEEPSEEK_API_KEY")
 	if apiKey == "" {
 		return fmt.Errorf("DEEPSEEK_API_KEY environment variable is not set")
@@ -80,9 +85,6 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 	fmt.Println("Type /help for available commands or just start asking questions.")
 	fmt.Println()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	mon := sigmon.NewSignalMonitor()
 	sigEvents := mon.Run(ctx)
 
@@ -92,9 +94,7 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 			case sigmon.FirstInterrupt:
 				fmt.Println("\n(Hit ^C again to quit)")
 			case sigmon.Terminate:
-				fmt.Println("\nGoodbye!")
-				cancel()
-				os.Exit(0)
+				app.cancel(ErrTerminated)
 			}
 		}
 	}()
@@ -107,10 +107,13 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 		fmt.Print("> ")
 
 		var input strings.Builder
-
 		for {
-			line, err := reader.ReadString('\n')
-			if err == io.EOF {
+			line, err := console.ReadLine(ctx, reader)
+			switch {
+			case err == context.Canceled || errors.Is(err, ErrTerminated) || errors.Is(err, ErrQuit):
+				return err
+
+			case err == io.EOF:
 				trimmed := strings.TrimRight(line, "\r\n")
 
 				// Submit if user typed something then hit ^D
@@ -126,10 +129,10 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 					continue
 				}
 
-				fmt.Println("\nGoodbye!")
-				return nil
-			}
-			if err != nil {
+				app.cancel(ErrTerminated)
+				return context.Cause(ctx)
+
+			case err != nil:
 				return fmt.Errorf("read error: %w", err)
 			}
 
@@ -147,18 +150,24 @@ func (app *App) run(cmd *cobra.Command, args []string) error {
 			break
 		}
 
-		eofArmed = false
+		select {
+		case <-ctx.Done():
+			return errant.Cause(ctx)
 
-		userInput := strings.TrimSpace(input.String())
-		if userInput == "" {
-			continue
-		}
+		default:
+			eofArmed = false
 
-		if err := app.handleInput(ctx, userInput); err != nil {
-			if err.Error() == "quit" {
-				return nil
+			userInput := strings.TrimSpace(input.String())
+			if userInput == "" {
+				continue
 			}
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+
+			if err := app.handleInput(ctx, userInput); err != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			}
+			if err := ctx.Err(); err != nil {
+				return context.Cause(ctx)
+			}
 		}
 	}
 }
@@ -173,83 +182,98 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 
 	msgs := app.transcript.Context()
 	stream, err := app.agent.StreamWithToolExecution(ctx, msgs)
-
-	for ev := range stream.C {
-		switch ev.Kind {
-		case agent.EventAssistantMessage:
-			fmt.Println(modelclient.TextFromMessage(ev.Message))
-
-			m := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: ev.Message,
-				Meta: chat.Meta{CreatedAt: ev.At},
-			}
-
-		case agent.EventToolCallStart:
-			var (
-				approved bool
-				perr     error
-			)
-			preview, perr := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
-			if perr == nil {
-				// Ask for explicit authorization before allowing tool execution to proceed.
-				// prov, args, err := app.
-				fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
-				approved, perr = console.PromptYesNo(
-					os.Stdin, os.Stdout,
-					fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
-			}
-
-			authResult := agent.AuthorizationResult{
-				Approved: approved && perr == nil,
-			}
-			switch {
-			case perr != nil:
-				authResult.Reason = "input error"
-				fmt.Println("[Tool denied due to input error]")
-			case !approved:
-				fmt.Println("[Tool denied by user]")
-			default:
-				fmt.Printf("[Tool authorized: %s]\n", ev.ToolName)
-			}
-
-			select {
-			case ev.AuthorizeCh <- authResult:
-			case <-ctx.Done():
-				return fmt.Errorf("context cancelled")
-			}
-
-		case agent.EventToolResult:
-			tool := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: ev.Message, // role == schema.Tool
-				Meta: chat.Meta{
-					CreatedAt: ev.At,
-					Tool: &chat.ToolMeta{
-						ToolCallID:  ev.Message.ToolCallID,
-						Terminating: false, // termination will be signaled by EventTerminated
-					},
-				},
-			}
-			app.transcript.Append(tool)
-			fmt.Println(ev.ToolOutput)
-			fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
-
-		case agent.EventUsageUpdate:
-			fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",
-				ev.Usage.Input, ev.Usage.Cached, ev.Usage.Output)
-
-		case agent.EventTerminated:
-			// do nothing: final response comes from Wait()
-
-		case agent.EventError:
-			return fmt.Errorf("stream error: %w", ev.Err)
-		}
+	if err != nil {
+		return fmt.Errorf("agent error: %w", err)
 	}
 
-	_, err = stream.Wait()
-	if err != nil {
-		return err
+	// Conditionally cancel only on error or ctx cancellation.
+	defer func() {
+		stream.Cancel()
+		_, _ = stream.Wait()
+	}()
+
+eventLoop:
+	for {
+		select {
+		case <-ctx.Done():
+			return errant.Cause(ctx)
+
+		case ev, ok := <-stream.C:
+			if !ok {
+				break eventLoop
+			}
+
+			switch ev.Kind {
+			case agent.EventAssistantMessage:
+				m := &chat.Message{
+					ID:   chat.GenerateTurnID(),
+					Data: ev.Message,
+					Meta: chat.Meta{CreatedAt: ev.At},
+				}
+				app.transcript.Append(m)
+				fmt.Println(m.Text())
+
+			case agent.EventToolCallStart:
+				var (
+					approved bool
+					perr     error
+				)
+				preview, perr := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
+				if perr == nil {
+					// Ask for explicit authorization before allowing tool execution to proceed.
+					// prov, args, err := app.
+					fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
+					approved, perr = console.PromptYesNo(
+						os.Stdin, os.Stdout,
+						fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
+				}
+
+				authResult := agent.AuthorizationResult{
+					Approved: approved && perr == nil,
+				}
+				switch {
+				case perr != nil:
+					authResult.Reason = "input error"
+					fmt.Println("[Tool denied due to input error]")
+				case !approved:
+					fmt.Println("[Tool denied by user]")
+				default:
+					fmt.Printf("[Tool authorized: %s]\n", ev.ToolName)
+				}
+
+				select {
+				case ev.AuthorizeCh <- authResult:
+				case <-ctx.Done():
+					return errant.Cause(ctx)
+				}
+
+			case agent.EventToolResult:
+				tool := &chat.Message{
+					ID:   chat.GenerateTurnID(),
+					Data: ev.Message, // role == schema.Tool
+					Meta: chat.Meta{
+						CreatedAt: ev.At,
+						Tool: &chat.ToolMeta{
+							ToolCallID:  ev.Message.ToolCallID,
+							Terminating: false, // termination will be signaled by EventTerminated
+						},
+					},
+				}
+				app.transcript.Append(tool)
+				fmt.Println(ev.ToolOutput)
+				fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
+
+			case agent.EventUsageUpdate:
+				fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",
+					ev.Usage.Input, ev.Usage.Cached, ev.Usage.Output)
+
+			case agent.EventTerminated:
+				// do nothing: final response comes from Wait()
+
+			case agent.EventError:
+				return fmt.Errorf("stream error: %w", ev.Err)
+			}
+		}
 	}
 
 	return nil
@@ -272,8 +296,8 @@ func (app *App) handleCommand(command string) error {
 		fmt.Println("Context cleared.")
 		return nil
 	case "/quit", "/q", "/exit":
-		fmt.Println("Goodbye!")
-		return fmt.Errorf("quit")
+		app.cancel(ErrQuit)
+		return nil
 	case "/history":
 		app.showHistory()
 		return nil
@@ -281,7 +305,7 @@ func (app *App) handleCommand(command string) error {
 		app.showStats()
 		return nil
 	case "/prompts":
-		if len(parts) < 1 {
+		if len(parts) == 1 {
 			app.listPrompts()
 			return nil
 		}
@@ -355,7 +379,6 @@ func (app *App) showStats() {
 
 	userMessages := 0
 	assistantMessages := 0
-
 	toolsInvoked := 0
 
 	for _, msg := range app.transcript.Messages {
@@ -410,7 +433,6 @@ func (app *App) listPrompts() {
 	}
 
 	fmt.Println()
-	fmt.Println("Use '/prompt <name>' to view a specific prompt.")
 	if promptsDir := os.Getenv("MONKE_PROMPTS_DIR"); promptsDir != "" {
 		fmt.Printf("Custom prompts directory: %s\n", promptsDir)
 	} else {
