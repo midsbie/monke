@@ -13,6 +13,7 @@ import (
 	"github.com/midsbie/monke/internal/agent"
 	"github.com/midsbie/monke/internal/chat"
 	"github.com/midsbie/monke/internal/config"
+	"github.com/midsbie/monke/internal/console"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/sigmon"
@@ -194,7 +195,7 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 				// Ask for explicit authorization before allowing tool execution to proceed.
 				// prov, args, err := app.
 				fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
-				approved, perr = promptYesNo(
+				approved, perr = console.PromptYesNo(
 					os.Stdin, os.Stdout,
 					fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
 			}
@@ -420,32 +421,4 @@ func (app *App) listPrompts() {
 func (app *App) reloadPrompts() {
 	app.promptLoader.Reload()
 	fmt.Println("Prompts reloaded from files.")
-}
-
-// promptYesNo reads a single line from r and returns true only for explicit yes.
-// Accepts: "y", "Y", "yes", "YES", "Yes". Anything else => false.
-// It writes the prompt to w and does not loop; empty input => false.
-func promptYesNo(r io.Reader, w io.Writer, prompt string) (bool, error) {
-	if _, err := fmt.Fprint(w, prompt); err != nil {
-		return false, err
-	}
-	br := bufio.NewReader(r)
-	line, err := br.ReadString('\n')
-	if err != nil {
-		// If the user hit EOF (^D) after seeing the prompt, treat as denial.
-		if err == io.EOF && len(line) == 0 {
-			return false, nil
-		}
-		// If partial line then EOF, still evaluate the partial line.
-		if err != nil && err != io.EOF {
-			return false, err
-		}
-	}
-	ans := strings.TrimSpace(line)
-	switch strings.ToLower(ans) {
-	case "y", "yes":
-		return true, nil
-	default:
-		return false, nil
-	}
 }
