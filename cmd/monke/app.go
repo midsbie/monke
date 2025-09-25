@@ -77,7 +77,10 @@ func (app *App) run(ctx context.Context) error {
 	agcfg := &agent.Config{
 		MaxRounds: maxToolRounds,
 	}
-	app.agent = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, agcfg)
+	if app.agent, err = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, agcfg); err != nil {
+		return fmt.Errorf("failed to create agent: %w", err)
+	}
+
 	fmt.Println("Welcome to Monke - Your Code Agent!")
 	fmt.Println("Connected to DeepSeek! Ready to help with your code.")
 

@@ -12,13 +12,16 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+const mainSystemPrompt = "agent"
+
 // Agent orchestrates tool-calling loops and manages conversation flow
 type Agent struct {
-	modelClient  modelclient.ModelClient
-	toolRegistry *tools.Registry
-	promptLoader *prompts.Loader
-	maxRounds    int
-	timeout      time.Duration
+	modelClient   modelclient.ModelClient
+	toolRegistry  *tools.Registry
+	promptLoader  *prompts.Loader
+	maxRounds     int
+	timeout       time.Duration
+	systemPrompts map[string]string
 }
 
 // Config holds agent configuration
@@ -84,7 +87,9 @@ func (s *Stream) Cancel()                  { s.cancel() }
 func (s *Stream) Wait() (*Response, error) { return s.wait() }
 
 // NewAgent creates a new agent with the given dependencies
-func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry, promptLoader *prompts.Loader, config *Config) *Agent {
+func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry, promptLoader *prompts.Loader, config *Config) (*Agent, error) {
+	log.Debug().Msg("Creating new agent")
+
 	if config == nil {
 		config = &Config{
 			MaxRounds: 10,
@@ -98,23 +103,29 @@ func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
 		config.Timeout = 180 * time.Second
 	}
 
-	return &Agent{
-		modelClient:  modelClient,
-		toolRegistry: toolRegistry,
-		promptLoader: promptLoader,
-		maxRounds:    config.MaxRounds,
-		timeout:      config.Timeout,
+	sps := make(map[string]string)
+	sp, err := resolveSystemPrompt(promptLoader, mainSystemPrompt)
+	if err != nil {
+		return nil, err
 	}
+	sps[mainSystemPrompt] = sp
+
+	return &Agent{
+		modelClient:   modelClient,
+		toolRegistry:  toolRegistry,
+		promptLoader:  promptLoader,
+		maxRounds:     config.MaxRounds,
+		timeout:       config.Timeout,
+		systemPrompts: sps,
+	}, nil
 }
 
 // StreamWithToolExecution starts a conversation with tool execution capabilities
 func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Message) (*Stream, error) {
-	// Ensure system prompt first
-	sp, err := a.resolveSystemPrompt()
-	if err != nil {
-		return nil, err
-	}
-	if sp != "" {
+	sp, ok := a.systemPrompts[mainSystemPrompt]
+	if !ok {
+		return nil, fmt.Errorf("no system prompt configured for agent")
+	} else if sp != "" {
 		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
 	}
 
@@ -318,17 +329,18 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 }
 
 // resolveSystemPrompt resolves the system prompt from config
-func (a *Agent) resolveSystemPrompt() (string, error) {
-	if a.promptLoader == nil {
-		return "", nil
+func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, error) {
+	if promptLoader == nil {
+		return "", fmt.Errorf("No prompt loader given")
 	}
 
-	prompt, err := a.promptLoader.Get("agent")
+	prompt, err := promptLoader.Get(name)
 	if err != nil {
-		log.Error().Err(err).Str("name", "agent").Msg("failed to load system prompt")
+		log.Error().Err(err).Str("name", name).Msg("failed to load system prompt")
 		return "", fmt.Errorf("failed to load system prompt: %w", err)
 	}
 
+	log.Info().Str("name", name).Msg("system prompt loaded")
 	return prompt, nil
 }
 
