@@ -36,8 +36,9 @@ func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
 			"window": integer("Number of lines to include before and after `line` (symmetric). Requires line > 0.", false),
 		},
 		map[string]any{
-			"use_when":   []string{"have a specific path and need the file or a narrow snippet"},
-			"avoid_when": []string{"don't know the file path; use FIND_FILES/GREP_REPO first"},
+			"use_when": []string{"have a specific path and need the file or a narrow snippet"},
+			"avoid_when": []string{"you've already seen the file",
+				"don't know the file path; use FIND_FILES/GREP_REPO first"},
 		},
 	)
 }
