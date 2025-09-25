@@ -3,11 +3,13 @@ package tools
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/git"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
@@ -47,12 +49,11 @@ func (t *ListDirTool) Preview(ctx context.Context, args *Args) (string, error) {
 		return "", err
 	}
 
-	_, shell, err := t.buildCmd(ctx, va)
-	if err != nil {
-		return "", err
+	flags := "-la"
+	if va.recursive {
+		flags += "R"
 	}
-
-	return shell, nil
+	return fmt.Sprintf("ls %s %s", flags, va.absPath), nil
 }
 
 func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
@@ -61,30 +62,90 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 		return &ToolResult{Error: err}
 	}
 
-	cmd, _, err := t.buildCmd(ctx, va)
-	if err != nil {
-		return &ToolResult{Error: err}
+	root := t.WS.Root
+	engine := git.NewGitIgnoreEngine(root)
+
+	var b strings.Builder
+	written := 0
+	trunc := false
+
+	writeLine := func(info fs.FileInfo, name string) {
+		if written >= maxEntries {
+			if !trunc {
+				b.WriteString(fmt.Sprintf("... (output truncated to %d entries)\n", maxEntries))
+				trunc = true
+			}
+			return
+		}
+		perms := permString(info.Mode())
+		size := info.Size()
+		b.WriteString(fmt.Sprintf("%s %d %s\n", perms, size, name))
+		written++
 	}
 
-	output, err := cmd.Output()
-	if err != nil {
-		return &ToolResult{
-			Error: fmt.Errorf("failed to list directory: %w", err),
+	if !va.recursive {
+		entries, err := os.ReadDir(va.absPath)
+		if err != nil {
+			return &ToolResult{Error: fmt.Errorf("failed to read directory: %w", err)}
+		}
+		for _, de := range entries {
+			select {
+			case <-ctx.Done():
+				return &ToolResult{Error: ctx.Err()}
+			default:
+			}
+			full := filepath.Join(va.absPath, de.Name())
+			rel, _ := filepath.Rel(root, full)
+			isDir := de.IsDir()
+			if engine.ShouldIgnore(rel, isDir) {
+				continue
+			}
+			info, err := de.Info()
+			if err != nil {
+				// best-effort: skip unreadable entries
+				continue
+			}
+			writeLine(info, de.Name())
+			if trunc {
+				break
+			}
+		}
+	} else {
+		// Recursive walk with per-directory .gitignore accumulation
+		err := git.WalkGitignoreAware(ctx, va.absPath, root, engine, func(
+			path string, d fs.DirEntry, patterns git.GitignorePatternStack) error {
+			if path == va.absPath {
+				return nil
+			}
+
+			rel, _ := filepath.Rel(root, path)
+			isDir := d.IsDir()
+			if patterns.Match(rel, isDir) {
+				if isDir {
+					return fs.SkipDir // prune ignored directories
+				}
+				return nil // skip files
+			}
+
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+
+			name := strings.TrimPrefix(path, va.absPath+string(os.PathSeparator))
+			writeLine(info, name)
+			if trunc {
+				return fmt.Errorf("truncate")
+			}
+			return nil
+		})
+		if err != nil && err.Error() != "truncate" {
+			return &ToolResult{Error: fmt.Errorf("failed to walk directory: %w", err)}
 		}
 	}
 
-	result := string(output)
-
-	// Apply max_entries limit if specified
-	lines := strings.Split(result, "\n")
-	if len(lines) > maxEntries+10 { // +10 for headers and such
-		lines = lines[:maxEntries+10]
-		lines = append(lines, fmt.Sprintf("... (output truncated to %d entries)", maxEntries))
-		result = strings.Join(lines, "\n")
-	}
-
 	return &ToolResult{
-		Content:       result,
+		Content:       strings.TrimRight(b.String(), "\n"),
 		IsTerminating: false,
 	}
 }
@@ -120,16 +181,51 @@ func (t *ListDirTool) validateAndNormalizeArgs(args *Args) (*listDirArgs, error)
 	}, nil
 }
 
-// buildCmd centralizes validation, workspace sanitization, and shell composition.
-// Returns the *exec.Cmd to run and the exact shell string for Preview/UI.
-func (t *ListDirTool) buildCmd(ctx context.Context, va *listDirArgs) (*exec.Cmd, string, error) {
-	lsArgs := []string{"-la"}
-	if va.recursive {
-		lsArgs = append(lsArgs, "-R")
+func permString(m os.FileMode) string {
+	var b [10]byte
+	// file type
+	switch {
+	case m.IsDir():
+		b[0] = 'd'
+	case m&os.ModeSymlink != 0:
+		b[0] = 'l'
+	case m&os.ModeSocket != 0:
+		b[0] = 's'
+	case m&os.ModeNamedPipe != 0:
+		b[0] = 'p'
+	case m&os.ModeDevice != 0:
+		b[0] = 'b' // block/char devices—collapsed
+	default:
+		b[0] = '-'
 	}
-	lsArgs = append(lsArgs, va.absPath)
-
-	shell := "ls " + strings.Join(lsArgs, " ")
-	cmd := exec.CommandContext(ctx, "ls", lsArgs...)
-	return cmd, shell, nil
+	// rwx for user/group/other
+	perms := []struct {
+		r, w, x os.FileMode
+	}{
+		{0400, 0200, 0100},
+		{0040, 0020, 0010},
+		{0004, 0002, 0001},
+	}
+	i := 1
+	for _, p := range perms {
+		if m&p.r != 0 {
+			b[i] = 'r'
+		} else {
+			b[i] = '-'
+		}
+		i++
+		if m&p.w != 0 {
+			b[i] = 'w'
+		} else {
+			b[i] = '-'
+		}
+		i++
+		if m&p.x != 0 {
+			b[i] = 'x'
+		} else {
+			b[i] = '-'
+		}
+		i++
+	}
+	return string(b[:])
 }
