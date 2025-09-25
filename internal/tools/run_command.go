@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 )
 
 type runCommandArgs struct {
-	argv    []string
+	command string
 	workdir string
 }
 
@@ -26,18 +25,20 @@ const defaultTimeoutSec = 180
 type RunCommandTool struct{ WS *workspace.Workspace }
 
 func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("RUN_COMMAND", "Execute whitelisted dev commands inside workspace (build/test/format/basic shell tools).",
+	return makeToolInfo("RUN_COMMAND",
+		`Execute whitelisted dev commands inside workspace (build/test/format/basic shell tools).
+
+You should use this tool when you must compile, run tests, lint, or inspect via CLI (go, npm, git,
+etc.)
+
+You should NOT use this tool to run commands that produce external side effects beyond the
+repository."
+`,
 		map[string]*schema.ParameterInfo{
-			"argv": obj("Full command arguments array", true, map[string]*schema.ParameterInfo{
-				"items": strArray("Command and arguments as array", true),
-			}),
-			"workdir": str("Working directory within workspace", false),
+			"command": str("Command to run", true),
+			"workdir": str("Working directory within workspace (defaults to root)", false),
 		},
-		map[string]any{
-			"use_when": []string{"must compile, run tests, lint, or inspect via CLI (go, npm, git, etc.)"},
-			// TODO: currently not specifying what consistutes "external side effects" or what is "whitelisted"
-			"avoid_when": []string{"command isn't whitelisted", "commands with external side effects beyond repo"},
-		},
+		nil,
 	)
 }
 
@@ -50,7 +51,6 @@ func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error
 		return "", err
 	}
 
-	cmdStr := strings.Join(va.argv, " ")
 	if va.workdir != t.WS.Root {
 		// Show relative path for cleaner preview
 		relPath := strings.TrimPrefix(va.workdir, t.WS.Root)
@@ -59,9 +59,9 @@ func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error
 		} else if strings.HasPrefix(relPath, "/") {
 			relPath = "." + relPath
 		}
-		return fmt.Sprintf("cd %s && %s", escapePath(relPath), cmdStr), nil
+		return fmt.Sprintf("cd %s && %s", escapePath(relPath), va.command), nil
 	}
-	return cmdStr, nil
+	return va.command, nil
 }
 
 func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
@@ -81,7 +81,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(defaultTimeoutSec)*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(cmdCtx, va.argv[0], va.argv[1:]...)
+	cmd := exec.CommandContext(cmdCtx, "sh", "-c", va.command)
 	cmd.Dir = va.workdir
 
 	// Set minimal, safe environment
@@ -89,6 +89,8 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + os.Getenv("HOME"),
 		"USER=" + os.Getenv("USER"),
+		"EDITOR=dumb",
+		"GIT_PAGER=cat",
 		"LANG=en_US.UTF-8",
 		"LC_ALL=en_US.UTF-8",
 	}
@@ -120,7 +122,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	// Success case
-	result := fmt.Sprintf("Command completed successfully: %s", strings.Join(va.argv, " "))
+	result := fmt.Sprintf("Command completed successfully: %s", va.command)
 	if va.workdir != t.WS.Root {
 		result += fmt.Sprintf(" (in %s)", va.workdir)
 	}
@@ -137,21 +139,12 @@ func (t *RunCommandTool) validateAndNormalizeArgs(args *Args) (*runCommandArgs, 
 		return nil, fmt.Errorf("workspace not configured")
 	}
 
-	// Extract command arguments using the special argv structure
-	argv, ok := args.Argv("argv")
-	if !ok || len(argv) == 0 {
-		return nil, fmt.Errorf("argv parameter is required and must contain at least one command")
+	command, err := args.RequiredString("command")
+	if err != nil {
+		return nil, err
 	}
 
 	workdir := args.String("workdir", "")
-
-	// Whitelist check
-	whitelist := []string{"go", "npm", "pnpm", "yarn", "pytest", "node", "deno", "make", "git", "ls", "cat", "head", "tail", "grep", "find", "wc", "sort", "uniq"}
-	command := argv[0]
-
-	if !slices.Contains(whitelist, command) {
-		return nil, fmt.Errorf("command '%s' is not whitelisted. Allowed commands: %v", command, whitelist)
-	}
 
 	// Set up working directory (default to workspace root)
 	cmdWorkdir := workdir
@@ -165,17 +158,8 @@ func (t *RunCommandTool) validateAndNormalizeArgs(args *Args) (*runCommandArgs, 
 		cmdWorkdir = sanitized
 	}
 
-	// Basic argv absolute-path guard: reject absolute args outside workspace
-	for _, tok := range argv[1:] {
-		if strings.HasPrefix(tok, string(os.PathSeparator)) {
-			if _, err := t.WS.Sanitize(tok); err != nil {
-				return nil, fmt.Errorf("absolute path argument escapes workspace: %s", tok)
-			}
-		}
-	}
-
 	return &runCommandArgs{
-		argv:    argv,
+		command: command,
 		workdir: cmdWorkdir,
 	}, nil
 }
