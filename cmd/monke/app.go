@@ -240,7 +240,7 @@ eventLoop:
 				}
 				switch {
 				case perr != nil:
-					authResult.Reason = "input error"
+					authResult.Reason = fmt.Sprint("input error (%w)", perr)
 					fmt.Println("[Tool denied due to input error]")
 				case !approved:
 					fmt.Println("[Tool denied by user]")
@@ -257,7 +257,7 @@ eventLoop:
 			case agent.EventToolResult:
 				tool := &chat.Message{
 					ID:   chat.GenerateTurnID(),
-					Data: ev.Message, // role == schema.Tool
+					Data: ev.Message,
 					Meta: chat.Meta{
 						CreatedAt: ev.At,
 						Tool: &chat.ToolMeta{
