@@ -144,6 +144,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 
 		rounds := 0
 		for rounds < a.maxRounds {
+			dumpMessages(rounds+1, msgs)
+
 			resp, usage, err := a.modelClient.Generate(ctx, msgs, a.toolRegistry.ToolInfos())
 			if err != nil {
 				ch <- Event{Kind: EventError, At: time.Now(), Err: err}
@@ -155,6 +157,14 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			use.Input += usage.Input
 			use.Cached += usage.Cached
 			use.Output += usage.Output
+
+			log.Debug().
+				Int("round", rounds+1).
+				Int("tokens.input", usage.Input).
+				Int("tokens.cached", usage.Cached).
+				Int("tokens.output", usage.Output).
+				Str("content", resp.Content).
+				Msg("Model response received")
 
 			// Emit assistant message
 			ch <- Event{Kind: EventAssistantMessage, At: time.Now(), Message: resp}
@@ -205,6 +215,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 
 // executeToolCallsWithAuth processes tool calls with authorization from the client
 func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Event, toolCalls []schema.ToolCall) ([]*schema.Message, bool, bool) {
+	log.Debug().Int("tool.calls", len(toolCalls)).Msg("Processing tool calls with authorization")
+
 	if len(toolCalls) == 0 {
 		return nil, false, false
 	}
@@ -215,8 +227,11 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 	for _, toolCall := range toolCalls {
 		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
 		if err != nil {
+			dumpToolCall(&toolCall, err, "Failed to prepare tool call")
 			return resultMessages, true, false
 		}
+
+		dumpToolCall(&toolCall, "Prepared tool call")
 
 		// Request authorization for this tool call
 		authCh := make(chan AuthorizationResult, 1)
@@ -235,6 +250,10 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 			return resultMessages, shouldTerminate, true
 		}
 
+		log.Debug().
+			Str("tool.name", toolCall.Function.Name).
+			Msg("Requesting tool authorization")
+
 		// Wait for authorization result
 		var authResult AuthorizationResult
 		select {
@@ -248,6 +267,11 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 			if authResult.Reason != "" {
 				denialText += ": " + authResult.Reason
 			}
+
+			log.Info().
+				Str("tool.name", toolCall.Function.Name).
+				Str("denial", denialText).
+				Msg("Tool authorization denied by user")
 
 			resultMessage := &schema.Message{
 				Role:       schema.Tool,
@@ -272,25 +296,13 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 			return resultMessages, shouldTerminate, true
 		}
 
-		// Tool was authorized - execute it
+		log.Debug().
+			Str("tool.name", toolCall.Function.Name).
+			Msg("Executing authorized tool")
 		result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 
 		var resultMessage *schema.Message
-		if result.Error != nil {
-			// Create an error response message
-			errorText := fmt.Sprintf("Tool execution error: %v", result.Error)
-			resultMessage = &schema.Message{
-				Role:       schema.Tool,
-				Content:    errorText,
-				ToolCallID: toolCall.ID,
-				ToolName:   toolCall.Function.Name,
-			}
-			log.Error().Err(result.Error).
-				Str("tool_name", toolCall.Function.Name).
-				Str("tool_call_id", toolCall.ID).
-				Msg("Tool execution failed")
-		} else {
-			// Create a success response message
+		if result.Error == nil {
 			resultMessage = &schema.Message{
 				Role:       schema.Tool,
 				Content:    result.Content,
@@ -298,15 +310,25 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 				ToolName:   toolCall.Function.Name,
 			}
 			log.Debug().
-				Str("tool_name", toolCall.Function.Name).
-				Str("tool_call_id", toolCall.ID).
-				Bool("is_terminating", result.IsTerminating).
+				Str("tool.name", toolCall.Function.Name).
 				Msg("Tool executed successfully")
+		} else {
+			errorText := fmt.Sprintf("Tool execution error: %v", result.Error)
+			resultMessage = &schema.Message{
+				Role:       schema.Tool,
+				Content:    errorText,
+				ToolCallID: toolCall.ID,
+				ToolName:   toolCall.Function.Name,
+			}
+			log.Error().
+				Err(result.Error).
+				Str("tool.name", toolCall.Function.Name).
+				Msg("Tool execution failed")
 		}
 
 		resultMessages = append(resultMessages, resultMessage)
+		log.Debug().Msg(result.Content) // also log the tool output content
 
-		// Send the tool result event
 		select {
 		case eventCh <- Event{
 			Kind:       EventToolResult,
@@ -321,6 +343,9 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 
 		// Check if this tool result should terminate the reasoning chain
 		if result.IsTerminating {
+			log.Debug().
+				Str("tool.name", toolCall.Function.Name).
+				Msg("Tool result indicates termination of reasoning chain")
 			shouldTerminate = true
 		}
 	}

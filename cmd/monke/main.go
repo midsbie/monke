@@ -98,7 +98,7 @@ func setupLogger(path string) (io.Closer, error) {
 		return nil, err
 	}
 
-	zerolog.SetGlobalLevel(zerolog.InfoLevel) // adjust if you want debug
+	zerolog.SetGlobalLevel(zerolog.DebugLevel)
 	log.Logger = log.Output(zerolog.ConsoleWriter{
 		Out:     zerolog.SyncWriter(f),
 		NoColor: !logColorize,
