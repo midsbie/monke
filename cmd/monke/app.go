@@ -220,12 +220,16 @@ eventLoop:
 				)
 				preview, perr := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
 				if perr == nil {
-					// Ask for explicit authorization before allowing tool execution to proceed.
-					// prov, args, err := app.
-					fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
-					approved, perr = console.PromptYesNo(
-						os.Stdin, os.Stdout,
-						fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
+					if ev.ToolProvider.IsInternal() {
+						approved = true
+					} else {
+						// Ask for explicit authorization before allowing tool execution to proceed.
+						// prov, args, err := app.
+						fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
+						approved, perr = console.PromptYesNo(
+							os.Stdin, os.Stdout,
+							fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
+					}
 				}
 
 				authResult := agent.AuthorizationResult{
