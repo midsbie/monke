@@ -185,16 +185,8 @@ func readLineWindow(path string, line, window int) ([]byte, error) {
 		return nil, fmt.Errorf("line beyond EOF")
 	}
 
-	lo := line - 1 - window
-	if lo < 0 {
-		lo = 0
-	}
-
-	hi := line - 1 + window + 1
-	if hi > len(rows) {
-		hi = len(rows)
-	}
-
+	lo := max(0, line-1-window)
+	hi := min(len(rows), line-1+window+1)
 	return bytes.Join(rows[lo:hi], []byte{'\n'}), nil
 }
 
