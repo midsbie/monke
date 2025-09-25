@@ -24,15 +24,18 @@ type applyPatchArgs struct {
 }
 
 func (t *ApplyPatchTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("APPLY_PATCH", "Apply unified diffs to the workspace.",
+	return makeToolInfo("APPLY_PATCH", `Apply unified diffs to the workspace.
+
+Use when you are ready to propose deterministic changes as a patch.
+
+You should NOT use this tool if:
+- you're creating net-new files without diff context: use WRITE_FILE instead
+- one or more paths are unknown: use appropriate tools to explore the repository first`,
 		map[string]*schema.ParameterInfo{
 			"patch":  str("The unified diff to apply", true),
 			"intent": str("Human-readable description of the change purpose", false),
 		},
-		map[string]any{
-			"use_when":   []string{"ready to propose deterministic changes as a patch"},
-			"avoid_when": []string{"creating net-new files without diff context (use WRITE_FILE)", "unknown paths", "oversized diffs"},
-		},
+		nil,
 	)
 }
 
