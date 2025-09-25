@@ -11,7 +11,6 @@ func NewDefaultRegistry(ws *workspace.Workspace) (*Registry, error) {
 
 	// Register all tool implementations with workspace injection
 	registry.Register(&ApplyPatchTool{WS: ws})
-	registry.Register(&EmitAssumptionsTool{})
 	registry.Register(&EmitTodoListTool{})
 	registry.Register(&FindFilesTool{WS: ws})
 	registry.Register(&GrepRepoTool{WS: ws})
