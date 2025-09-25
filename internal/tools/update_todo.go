@@ -78,7 +78,7 @@ func (t *UpdateTodoTool) Run(ctx context.Context, args *Args) *ToolResult {
 		b.WriteString(fmt.Sprintf("- %s %s\n", marker, item.description))
 	}
 
-	return &ToolResult{Content: b.String(), IsTerminating: true}
+	return &ToolResult{Content: b.String(), IsTerminating: false}
 }
 
 type todoItem struct {
