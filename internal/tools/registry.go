@@ -42,6 +42,7 @@ type ToolProvider interface {
 // Registry manages a collection of tool providers
 type Registry struct {
 	providers map[string]ToolProvider
+	cache     []*schema.ToolInfo
 }
 
 // NewRegistry creates a new tool registry
@@ -59,10 +60,16 @@ func (r *Registry) Register(provider ToolProvider) {
 
 // ToolInfos returns all registered tool schemas
 func (r *Registry) ToolInfos() []*schema.ToolInfo {
+	if r.cache != nil {
+		return r.cache
+	}
+
 	tools := make([]*schema.ToolInfo, 0, len(r.providers))
 	for _, provider := range r.providers {
 		tools = append(tools, provider.ToolInfo())
 	}
+
+	r.cache = tools
 	return tools
 }
 
