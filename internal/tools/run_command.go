@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -14,22 +13,23 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// TODO: make this configurable
+const defaultTimeoutSec = 180
+
+var _ ToolProvider = (*RunCommandTool)(nil)
+
+// RunCommandTool implements sandboxed command execution
+type RunCommandTool struct{ WS *workspace.Workspace }
+
 type runCommandArgs struct {
 	command string
 	workdir string
 }
 
-var _ ToolProvider = (*RunCommandTool)(nil)
-
-const defaultTimeoutSec = 180
-
-// RunCommandTool implements sandboxed command execution
-type RunCommandTool struct{ WS *workspace.Workspace }
-
 func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("RUN_COMMAND",
 		`
-Execute whitelisted dev commands inside workspace (build/test/format/basic shell tools).
+Execute commands inside workspace.
 
 You should use this tool if you must compile, run tests, lint, or inspect via CLI (go, npm, git,
 etc.)
@@ -54,17 +54,18 @@ func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error
 		return "", err
 	}
 
-	if va.workdir != t.WS.Root {
-		// Show relative path for cleaner preview
-		relPath := strings.TrimPrefix(va.workdir, t.WS.Root)
-		if relPath == "" {
-			relPath = "."
-		} else if strings.HasPrefix(relPath, "/") {
-			relPath = "." + relPath
-		}
-		return fmt.Sprintf("cd %s && %s", escapePath(relPath), va.command), nil
+	if va.workdir == t.WS.Root {
+		return va.command, nil
 	}
-	return va.command, nil
+
+	// Show relative path for cleaner preview
+	relPath := strings.TrimPrefix(va.workdir, t.WS.Root)
+	if relPath == "" {
+		relPath = "."
+	} else if strings.HasPrefix(relPath, "/") {
+		relPath = "." + relPath
+	}
+	return fmt.Sprintf("cd %s && %s", escapePath(relPath), va.command), nil
 }
 
 func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
@@ -74,9 +75,13 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	// Check if working directory exists
-	if _, err := os.Stat(va.workdir); err != nil {
+	if info, err := os.Stat(va.workdir); err != nil {
 		return &ToolResult{
 			Error: fmt.Errorf("working directory does not exist: %s", va.workdir),
+		}
+	} else if !info.IsDir() {
+		return &ToolResult{
+			Error: fmt.Errorf("working directory is not a directory: %s", va.workdir),
 		}
 	}
 
@@ -88,6 +93,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	cmd.Dir = va.workdir
 
 	// Set minimal, safe environment
+	// TODO: make this extensible and configurable
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + os.Getenv("HOME"),
@@ -98,15 +104,12 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		"LC_ALL=en_US.UTF-8",
 	}
 
-	// Capture stdout and stderr separately
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
 	// Execute the command
-	err = cmd.Run()
-	stdoutStr := stdout.String()
-	stderrStr := stderr.String()
+	bout, err := cmd.CombinedOutput()
+	output := string(bout)
+	if output == "" {
+		output = "No output produced."
+	}
 
 	// Log all output
 	log.Debug().
@@ -114,19 +117,13 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		Str("workdir", va.workdir).
 		Bool("success", err == nil).
 		Msg("Command execution completed")
-	log.Debug().Str("command", va.command).Msg(stdoutStr)
-	log.Debug().Str("command", va.command).Msg(stderrStr)
+	log.Debug().Str("command", va.command).Msg(output)
 
 	if err != nil {
 		// Check for timeout
 		if cmdCtx.Err() == context.DeadlineExceeded {
-			content := fmt.Sprintf("Command timed out after %d seconds.", defaultTimeoutSec)
-			if stdoutStr != "" {
-				content += "\n\nPartial stdout:\n" + stdoutStr
-			}
-			if stderrStr != "" {
-				content += "\n\nPartial stderr:\n" + stderrStr
-			}
+			content := fmt.Sprintf("Command timed out after %d seconds.\n\n%s",
+				defaultTimeoutSec, output)
 			return &ToolResult{
 				Content: content,
 				Error:   fmt.Errorf("command timed out"),
@@ -135,51 +132,29 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 
 		// For non-zero exit codes, include output but also return error
 		if exitError, ok := err.(*exec.ExitError); ok {
-			content := fmt.Sprintf("Command failed with exit code %d.", exitError.ExitCode())
-			if stdoutStr != "" {
-				content += "\n\nStdout:\n" + stdoutStr
-			}
-			if stderrStr != "" {
-				content += "\n\nStderr:\n" + stderrStr
-			}
+			content := fmt.Sprintf("Command failed with exit code %d.\n\n%s",
+				exitError.ExitCode(), output)
 			return &ToolResult{
 				Content: content,
 				Error:   fmt.Errorf("command failed with exit code %d", exitError.ExitCode()),
 			}
 		}
 
-		content := fmt.Sprintf("Failed to execute command: %v", err)
-		if stdoutStr != "" {
-			content += "\n\nStdout:\n" + stdoutStr
-		}
-		if stderrStr != "" {
-			content += "\n\nStderr:\n" + stderrStr
-		}
+		content := fmt.Sprintf("Failed to execute command: %v\n\n%s", err, output)
 		return &ToolResult{
 			Content: content,
 			Error:   fmt.Errorf("failed to execute command: %w", err),
 		}
 	}
 
-	// Success case
-	result := fmt.Sprintf("Command completed successfully: %s", va.command)
+	content := fmt.Sprintf("Command completed successfully: %s", va.command)
 	if va.workdir != t.WS.Root {
-		result += fmt.Sprintf(" (in %s)", va.workdir)
+		content += fmt.Sprintf(" (in %s)", va.workdir)
 	}
 
-	// Include both stdout and stderr in the result
-	if stdoutStr != "" {
-		result += "\n\nStdout:\n" + stdoutStr
-	}
-	if stderrStr != "" {
-		result += "\n\nStderr:\n" + stderrStr
-	}
-	if stdoutStr == "" && stderrStr == "" {
-		result += "\n\nNo output produced."
-	}
-
+	content += "\n\n" + output
 	return &ToolResult{
-		Content:       result,
+		Content:       content,
 		IsTerminating: false,
 	}
 }
