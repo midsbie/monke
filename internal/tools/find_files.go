@@ -30,17 +30,24 @@ type findFilesArgs struct {
 
 // ToolInfo returns the schema information for the FIND_FILES tool
 func (t *FindFilesTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("FIND_FILES", "Locate paths by name glob and/or regex over full path; filter by type.",
+	return makeToolInfo("FIND_FILES",
+		`
+Locate paths by name glob and/or regex over full path, filtering by type.
+
+Use this tool when:
+- you are looking for specific files (e.g. by pattern like *.go).
+- want files/dirs without reading content.
+
+Avoid this tool when:
+- searching for text/content: use GREP_REPO instead.
+`,
 		map[string]*schema.ParameterInfo{
 			"root":       str("The directory to search in; defaults to workspace root", false),
 			"name_glob":  str("Glob pattern to match file names against", false),
 			"path_regex": str("Regex pattern to match full file paths against", false),
 			"type":       str("Filter by file type: file|dir|symlink", false),
 		},
-		map[string]any{
-			"use_when":   []string{"know patterns like **/*.go", "want files/dirs without reading content"},
-			"avoid_when": []string{"need text/content search (use GREP_REPO)"},
-		},
+		nil,
 	)
 }
 

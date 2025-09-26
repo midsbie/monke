@@ -26,9 +26,10 @@ type RunCommandTool struct{ WS *workspace.Workspace }
 
 func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo("RUN_COMMAND",
-		`Execute whitelisted dev commands inside workspace (build/test/format/basic shell tools).
+		`
+Execute whitelisted dev commands inside workspace (build/test/format/basic shell tools).
 
-You should use this tool when you must compile, run tests, lint, or inspect via CLI (go, npm, git,
+You should use this tool if you must compile, run tests, lint, or inspect via CLI (go, npm, git,
 etc.)
 
 You should NOT use this tool to run commands that produce external side effects beyond the

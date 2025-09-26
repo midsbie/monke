@@ -29,17 +29,23 @@ type grepRepoArgs struct {
 
 // ToolInfo returns the schema information for the GREP_REPO tool
 func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("GREP_REPO", "Fast text search across repo using rg (fallback to grep).",
+	return makeToolInfo("GREP_REPO", `
+Fast text search across repo using rg (fallback to grep).
+
+Use this tool when:
+- need to find symbol/strings and approximate line numbers.
+
+Avoid this tool when:
+- searching purely by filename/path.
+- reading large file contents wholesale: prefer READ_FILE.
+`,
 		map[string]*schema.ParameterInfo{
 			"root":           str("The directory to search in; defaults to workspace root", false),
 			"pattern":        str("The regular expression pattern to search for in file contents", true),
 			"case_sensitive": boolean("Enable case sensitive search", false),
 			"globs":          strArray("Array of glob patterns to filter files", false),
 		},
-		map[string]any{
-			"use_when":   []string{"need to find symbol/strings and approximate line numbers before READ_FILE"},
-			"avoid_when": []string{"searching purely by filename/path", "reading large file contents wholesale"},
-		},
+		nil,
 	)
 }
 

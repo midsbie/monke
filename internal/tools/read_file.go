@@ -28,15 +28,16 @@ type readFileArgs struct {
 
 func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo(
-		"READ_FILE", `Read file contents, optionally returning a small line window around a
-1-based line.
+		"READ_FILE",
+		`
+Read file contents, optionally returning a small line window around a 1-based line.
 
 You should use this tool when you have a specific path and need the file contents or a narrow
 snippet.
 
-You should NOT use this tool if:
-- you've already seen the file contents: use your context memory
-- you don't know the file path: use FIND_FILES/GREP_REPO first`,
+Avoid this tool if:
+- you've already seen the file contents or you've recently edited it with EDIT_FILE.
+- you don't know the file path: use FIND_FILES/GREP_REPO first.`,
 		map[string]*schema.ParameterInfo{
 			"path":   str("The path to the file to read", true),
 			"line":   integer("1-based line number to center a window around; 0 or omit to read from start (capped)", false),

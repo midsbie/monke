@@ -28,15 +28,21 @@ type listDirArgs struct {
 
 // ToolInfo returns the schema information for the LIST_DIR tool
 func (t *ListDirTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("LIST_DIR", "Enumerate directory contents (optionally recursive) inside workspace.",
+	return makeToolInfo("LIST_DIR", `
+Enumerate directory contents (optionally recursive) inside workspace.
+
+Use this tool when:
+- exploring unknown codebase.
+- need a quick map of files/dirs before searching or reading.
+
+Avoid this tool when:
+- already know exact paths
+- need content or text search`,
 		map[string]*schema.ParameterInfo{
 			"path":      str("The directory to search in", true),
 			"recursive": boolean("Recurse into subdirectories", false),
 		},
-		map[string]any{
-			"use_when":   []string{"need a quick map of files/dirs before searching or reading"},
-			"avoid_when": []string{"already know exact paths", "need content or text search"},
-		},
+		nil,
 	)
 }
 

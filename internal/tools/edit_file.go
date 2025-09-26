@@ -26,10 +26,12 @@ type editArgs struct {
 func (t *EditFileTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo(
 		"EDIT_FILE",
-		`Create or edit a file by applying an exact literal replacement.
+		`
+Create or edit a file by applying an exact literal replacement.
 
 Behavior:
-- If old_string == "", a new file is created with new_string; fails if file already exists.
+- If old_string is omitted or empty, a new file is created with new_string; fails if file already
+  exists.
 - Otherwise, exactly one occurrence of old_string in the target file is replaced with new_string`,
 		map[string]*schema.ParameterInfo{
 			"path":       str("Workspace-relative path to the file to modify/create", true),
