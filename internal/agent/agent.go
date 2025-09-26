@@ -313,10 +313,11 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 				Str("tool.name", toolCall.Function.Name).
 				Msg("Tool executed successfully")
 		} else {
-			errorText := fmt.Sprintf("Tool execution error: %v", result.Error)
+			content := fmt.Sprintf("Tool execution error:\n%s",
+				result.Content)
 			resultMessage = &schema.Message{
 				Role:       schema.Tool,
-				Content:    errorText,
+				Content:    content,
 				ToolCallID: toolCall.ID,
 				ToolName:   toolCall.Function.Name,
 			}
@@ -324,6 +325,9 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 				Err(result.Error).
 				Str("tool.name", toolCall.Function.Name).
 				Msg("Tool execution failed")
+			log.Debug().
+				Str("tool.name", toolCall.Function.Name).
+				Msg(content)
 		}
 
 		resultMessages = append(resultMessages, resultMessage)
