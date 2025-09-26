@@ -1,6 +1,10 @@
 package tools
 
-import "github.com/cloudwego/eino/schema"
+import (
+	"strings"
+
+	"github.com/cloudwego/eino/schema"
+)
 
 // Parameter builders for consistent tool schema creation
 
@@ -27,8 +31,8 @@ func obj(desc string, req bool, subs map[string]*schema.ParameterInfo) *schema.P
 // makeToolInfo creates a ToolInfo with consistent structure
 func makeToolInfo(name, desc string, params map[string]*schema.ParameterInfo, extra map[string]any) *schema.ToolInfo {
 	return &schema.ToolInfo{
-		Name:        name,
-		Desc:        desc,
+		Name:        strings.TrimSpace(name),
+		Desc:        strings.TrimSpace(desc),
 		Extra:       extra,
 		ParamsOneOf: schema.NewParamsOneOfByParams(params),
 	}
