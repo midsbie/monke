@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
+	"github.com/rs/zerolog/log"
 )
 
 type runCommandArgs struct {
@@ -96,29 +98,66 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		"LC_ALL=en_US.UTF-8",
 	}
 
+	// Capture stdout and stderr separately
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
 	// Execute the command
-	output, err := cmd.CombinedOutput()
-	outputStr := string(output)
+	err = cmd.Run()
+	stdoutStr := stdout.String()
+	stderrStr := stderr.String()
+
+	// Log all output
+	log.Debug().
+		Str("command", va.command).
+		Str("workdir", va.workdir).
+		Bool("success", err == nil).
+		Msg("Command execution completed")
+	log.Debug().Str("command", va.command).Msg(stdoutStr)
+	log.Debug().Str("command", va.command).Msg(stderrStr)
 
 	if err != nil {
 		// Check for timeout
 		if cmdCtx.Err() == context.DeadlineExceeded {
+			content := fmt.Sprintf("Command timed out after %d seconds.", defaultTimeoutSec)
+			if stdoutStr != "" {
+				content += "\n\nPartial stdout:\n" + stdoutStr
+			}
+			if stderrStr != "" {
+				content += "\n\nPartial stderr:\n" + stderrStr
+			}
 			return &ToolResult{
-				Content: fmt.Sprintf("Command timed out after %d seconds.\nPartial output:\n%s", defaultTimeoutSec, outputStr),
+				Content: content,
 				Error:   fmt.Errorf("command timed out"),
 			}
 		}
 
 		// For non-zero exit codes, include output but also return error
 		if exitError, ok := err.(*exec.ExitError); ok {
+			content := fmt.Sprintf("Command failed with exit code %d.", exitError.ExitCode())
+			if stdoutStr != "" {
+				content += "\n\nStdout:\n" + stdoutStr
+			}
+			if stderrStr != "" {
+				content += "\n\nStderr:\n" + stderrStr
+			}
 			return &ToolResult{
-				Content: fmt.Sprintf("Command failed with exit code %d.\nOutput:\n%s", exitError.ExitCode(), outputStr),
+				Content: content,
 				Error:   fmt.Errorf("command failed with exit code %d", exitError.ExitCode()),
 			}
 		}
 
+		content := fmt.Sprintf("Failed to execute command: %v", err)
+		if stdoutStr != "" {
+			content += "\n\nStdout:\n" + stdoutStr
+		}
+		if stderrStr != "" {
+			content += "\n\nStderr:\n" + stderrStr
+		}
 		return &ToolResult{
-			Error: fmt.Errorf("failed to execute command: %w\nOutput: %s", err, outputStr),
+			Content: content,
+			Error:   fmt.Errorf("failed to execute command: %w", err),
 		}
 	}
 
@@ -127,7 +166,17 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	if va.workdir != t.WS.Root {
 		result += fmt.Sprintf(" (in %s)", va.workdir)
 	}
-	result += "\n\nOutput:\n" + outputStr
+
+	// Include both stdout and stderr in the result
+	if stdoutStr != "" {
+		result += "\n\nStdout:\n" + stdoutStr
+	}
+	if stderrStr != "" {
+		result += "\n\nStderr:\n" + stderrStr
+	}
+	if stdoutStr == "" && stderrStr == "" {
+		result += "\n\nNo output produced."
+	}
 
 	return &ToolResult{
 		Content:       result,
