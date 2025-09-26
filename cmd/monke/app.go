@@ -211,7 +211,10 @@ eventLoop:
 				m := &chat.Message{
 					ID:   chat.GenerateTurnID(),
 					Data: ev.Message,
-					Meta: chat.Meta{CreatedAt: ev.At},
+					Meta: chat.Meta{
+						CreatedAt: ev.At,
+						Usage:     &ev.Usage,
+					},
 				}
 				app.transcript.Append(m)
 				fmt.Println(m.Text())

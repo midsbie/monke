@@ -166,8 +166,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 				Str("content", resp.Content).
 				Msg("Model response received")
 
-			// Emit assistant message
-			ch <- Event{Kind: EventAssistantMessage, At: time.Now(), Message: resp}
+			// Emit assistant message with current round usage
+			ch <- Event{Kind: EventAssistantMessage, At: time.Now(), Message: resp, Usage: usage}
 			ch <- Event{Kind: EventUsageUpdate, At: time.Now(), Usage: use}
 
 			msgs = append(msgs, resp)
