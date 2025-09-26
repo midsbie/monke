@@ -29,11 +29,9 @@ func New(root string) (*Workspace, error) {
 	}
 
 	// Ensure it exists and is a directory
-	info, err := os.Stat(abs)
-	if err != nil {
+	if info, err := os.Stat(abs); err != nil {
 		return nil, fmt.Errorf("cannot access workspace root: %w", err)
-	}
-	if !info.IsDir() {
+	} else if !info.IsDir() {
 		return nil, fmt.Errorf("workspace root is not a directory: %s", abs)
 	}
 
