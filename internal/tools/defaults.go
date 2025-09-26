@@ -10,16 +10,16 @@ func NewDefaultRegistry(ws *workspace.Workspace) (*Registry, error) {
 	registry := NewRegistry()
 
 	// Register all tool implementations with workspace injection
-	registry.Register(&ApplyPatchTool{WS: ws})
-	registry.Register(&UpdateTodoTool{})
+	registry.Register(&EditFileTool{WS: ws})
 	registry.Register(&FindFilesTool{WS: ws})
 	registry.Register(&GrepRepoTool{WS: ws})
 	registry.Register(&ListDirTool{WS: ws})
 	registry.Register(&ReadFileTool{WS: ws})
-	registry.Register(&RequestUserInputTool{})
 	registry.Register(&RunCommandTool{WS: ws})
+
+	registry.Register(&RequestUserInputTool{})
 	registry.Register(&SignalDoneTool{})
-	registry.Register(&WriteFileTool{WS: ws})
+	registry.Register(&UpdateTodoTool{})
 
 	return registry, nil
 }
