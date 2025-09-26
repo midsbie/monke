@@ -22,13 +22,13 @@ var (
 	}
 )
 
-var _ ToolProvider = (*UpdateTodoTool)(nil)
+var _ ToolProvider = (*PlannerTool)(nil)
 
-// UpdateTodoTool implements todo list management
-type UpdateTodoTool struct{}
+// PlannerTool implements todo list management
+type PlannerTool struct{}
 
-func (t *UpdateTodoTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("UPDATE_TODO", `Declare or update a sequenced plan of execution.
+func (t *PlannerTool) ToolInfo() *schema.ToolInfo {
+	return makeToolInfo("PLANNER", `Declare or update a sequenced plan of execution.
 
 Behavior:
 - when first declaring a plan of execution, always select a task as ongoing.
@@ -58,14 +58,14 @@ Do not use this when:
 	)
 }
 
-func (t *UpdateTodoTool) IsInternal() bool  { return true }
-func (t *UpdateTodoTool) HumanName() string { return "Update TODO" }
+func (t *PlannerTool) IsInternal() bool  { return true }
+func (t *PlannerTool) HumanName() string { return "Update TODO" }
 
-func (t *UpdateTodoTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *PlannerTool) Preview(ctx context.Context, args *Args) (string, error) {
 	return "", nil
 }
 
-func (t *UpdateTodoTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *PlannerTool) Run(ctx context.Context, args *Args) *ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return &ToolResult{Error: err}
@@ -91,11 +91,11 @@ type todoItem struct {
 	status      string
 }
 
-type updateTodoArgs struct {
+type plannerArgs struct {
 	items []todoItem
 }
 
-func (t *UpdateTodoTool) validateAndNormalizeArgs(args *Args) (*updateTodoArgs, error) {
+func (t *PlannerTool) validateAndNormalizeArgs(args *Args) (*plannerArgs, error) {
 	items := args.ObjectSlice("items")
 	if len(items) == 0 {
 		return nil, fmt.Errorf("items parameter is required")
@@ -119,5 +119,5 @@ func (t *UpdateTodoTool) validateAndNormalizeArgs(args *Args) (*updateTodoArgs, 
 		})
 	}
 
-	return &updateTodoArgs{items: todoItems}, nil
+	return &plannerArgs{items: todoItems}, nil
 }

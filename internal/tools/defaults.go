@@ -19,7 +19,7 @@ func NewDefaultRegistry(ws *workspace.Workspace) (*Registry, error) {
 
 	registry.Register(&RequestUserInputTool{})
 	registry.Register(&SignalDoneTool{})
-	registry.Register(&UpdateTodoTool{})
+	registry.Register(&PlannerTool{})
 
 	return registry, nil
 }
