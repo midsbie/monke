@@ -21,6 +21,7 @@ var _ ToolProvider = (*ReadFileTool)(nil)
 type ReadFileTool struct{ WS *workspace.Workspace }
 
 type readFileArgs struct {
+	relPath string
 	absPath string
 	line    int
 	window  int
@@ -98,7 +99,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		} else {
 			data = trunc
 		}
-		return &ToolResult{Content: fence(va.absPath, string(data)), IsTerminating: false}
+		return &ToolResult{Content: fence(va.relPath, string(data)), IsTerminating: false}
 	}
 
 	// Non-window read: already capped, but ensure valid UTF-8 termination note if needed
@@ -107,7 +108,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		trunc = append(trunc, []byte(fmt.Sprintf("\n\n[output truncated to %d bytes]", maxBytes))...)
 	}
 
-	return &ToolResult{Content: fence(va.absPath, string(trunc)), IsTerminating: false}
+	return &ToolResult{Content: fence(va.relPath, string(trunc)), IsTerminating: false}
 }
 
 func fence(path string, content string) string {
@@ -155,6 +156,7 @@ func (t *ReadFileTool) validateAndNormalizeArgs(args *Args) (*readFileArgs, erro
 	}
 
 	return &readFileArgs{
+		relPath: path,
 		absPath: absPath,
 		line:    line,
 		window:  window,
