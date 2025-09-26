@@ -28,7 +28,18 @@ var _ ToolProvider = (*UpdateTodoTool)(nil)
 type UpdateTodoTool struct{}
 
 func (t *UpdateTodoTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("UPDATE_TODO", "Declare or update a sequenced plan of execution.",
+	return makeToolInfo("UPDATE_TODO", `Declare or update a sequenced plan of execution.
+
+Behavior:
+- when first declaring a plan of execution, always select a task as ongoing.
+
+Use this tool when:
+- context is sufficient to propose concrete steps.
+- affected files are known.
+
+Do not use this when:
+- still exploring or blocked.
+- tasks are simple and can be completed in less than 2 steps.`,
 		map[string]*schema.ParameterInfo{
 			"items": &schema.ParameterInfo{
 				Type: schema.Array, Required: true,
@@ -43,13 +54,7 @@ func (t *UpdateTodoTool) ToolInfo() *schema.ToolInfo {
 				}),
 			},
 		},
-		map[string]any{
-			"use_when": []string{
-				"context is sufficient to propose concrete steps and affected files are known"},
-			"avoid_when": []string{
-				"still exploring or blocked",
-				"tasks are simple and can be completed in less than 2 steps"},
-		},
+		nil,
 	)
 }
 
