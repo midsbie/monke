@@ -85,14 +85,13 @@ func run(ctx context.Context, app *App) error {
 // setupLogger configures zerolog based on the provided path.
 // If path == "", logging is disabled completely.
 func setupLogger(path string) (io.Closer, error) {
+	// Disable all logs?
 	if path == "" {
-		// Disable all logs
 		zerolog.SetGlobalLevel(zerolog.Disabled)
 		log.Logger = zerolog.New(io.Discard)
 		return nil, nil
 	}
 
-	// Open (append) the file with sensible perms
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
@@ -115,9 +114,7 @@ func setupLogger(path string) (io.Closer, error) {
 		},
 	})
 
-	// Optional: an initial log line—will be a no-op if logging is disabled
 	log.Info().Str("version", version).Str("commit", commit).Msg("Starting monke")
-
 	return f, nil
 }
 
