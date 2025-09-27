@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"time"
 
-	"github.com/rs/zerolog"
+	"github.com/midsbie/monke/internal/logging"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
@@ -52,11 +51,12 @@ func run(ctx context.Context, app *App) error {
 		SilenceErrors: true,
 		// Configure logging before any command runs
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			c, err := setupLogger(logPath)
+			c, err := logging.SetupLogger(logPath)
 			if err != nil {
 				return fmt.Errorf("failed to set up logger: %w", err)
 			}
 			logCloser = c
+			log.Info().Str("version", version).Str("commit", commit).Msg("Starting monke")
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -80,42 +80,6 @@ func run(ctx context.Context, app *App) error {
 
 	defer closeLogger()
 	return rootCmd.Execute()
-}
-
-// setupLogger configures zerolog based on the provided path.
-// If path == "", logging is disabled completely.
-func setupLogger(path string) (io.Closer, error) {
-	// Disable all logs?
-	if path == "" {
-		zerolog.SetGlobalLevel(zerolog.Disabled)
-		log.Logger = zerolog.New(io.Discard)
-		return nil, nil
-	}
-
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-
-	zerolog.SetGlobalLevel(zerolog.DebugLevel)
-	log.Logger = log.Output(zerolog.ConsoleWriter{
-		Out:     zerolog.SyncWriter(f),
-		NoColor: !logColorize,
-		// Human-friendly timestamp with milliseconds
-		FormatTimestamp: func(t any) string {
-			switch tt := t.(type) {
-			case string:
-				return tt
-			case time.Time:
-				return tt.Format("2006-01-02 15:04:05.000")
-			default:
-				return ""
-			}
-		},
-	})
-
-	log.Info().Str("version", version).Str("commit", commit).Msg("Starting monke")
-	return f, nil
 }
 
 func closeLogger() {
