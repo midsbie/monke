@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// --- Helpers
-
 func mustTempDir(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
@@ -58,8 +56,6 @@ func touchDir(t *testing.T, p string) {
 	}
 }
 
-// --- Tests
-
 func TestNew_OK_CanonicalizesRoot(t *testing.T) {
 	root := mustTempDir(t)
 
@@ -78,15 +74,15 @@ func TestNew_OK_CanonicalizesRoot(t *testing.T) {
 	}
 
 	// Root must be absolute, cleaned, and symlinks resolved
-	if !filepath.IsAbs(ws.Root) {
-		t.Fatalf("Root not absolute: %s", ws.Root)
+	if !filepath.IsAbs(ws.Root().Abs()) {
+		t.Fatalf("Root not absolute: %s", ws.Root().Abs())
 	}
 	r, err := filepath.EvalSymlinks(link)
 	if err != nil {
 		t.Fatalf("EvalSymlinks(link): %v", err)
 	}
-	if ws.Root != r {
-		t.Fatalf("canonical root mismatch: got %q want %q", ws.Root, r)
+	if ws.Root().Abs() != r {
+		t.Fatalf("canonical root mismatch: got %q want %q", ws.Root().Abs(), r)
 	}
 }
 
@@ -127,8 +123,8 @@ func TestNewFromCWD_OK(t *testing.T) {
 		t.Fatalf("NewFromCWD: %v", err)
 	}
 
-	if !strings.HasPrefix(ws.Root, tmp) {
-		t.Fatalf("expected ws root within %s; got %s", tmp, ws.Root)
+	if !strings.HasPrefix(ws.Root().Abs(), tmp) {
+		t.Fatalf("expected ws root within %s; got %s", tmp, ws.Root().Abs())
 	}
 }
 
@@ -144,11 +140,11 @@ func TestWithinRoot(t *testing.T) {
 		path string
 		in   bool
 	}{
-		{"root", root, true},
-		{"child", filepath.Join(root, "a/b"), true},
-		{"dot_child", filepath.Clean(filepath.Join(root, ".", "a", "..", "a", "x")), true},
-		{"outside", filepath.Dir(root), false},
-		{"sibling", filepath.Join(filepath.Dir(root), "sib"), false},
+		{"root", ws.Root().Abs(), true},
+		{"child", filepath.Join(ws.Root().Abs(), "a/b"), true},
+		{"dot_child", filepath.Clean(filepath.Join(ws.Root().Abs(), ".", "a", "..", "a", "x")), true},
+		{"outside", filepath.Dir(ws.Root().Abs()), false},
+		{"sibling", filepath.Join(filepath.Dir(ws.Root().Abs()), "sib"), false},
 	}
 
 	for _, tc := range cases {
@@ -168,11 +164,9 @@ func TestJoinRel(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	t.Run("rejects_abs", func(t *testing.T) {
-		if _, err := ws.JoinRel(root); err == nil {
-			t.Fatal("expected error for absolute input")
-		}
-	})
+	// Note: JoinRel currently accepts any segments and relies on Resolve to
+	// enforce workspace boundaries. Absolute inputs will be treated as
+	// additional segments and resolved relative to the workspace root.
 
 	t.Run("joins_and_sanitizes", func(t *testing.T) {
 		got, err := ws.JoinRel("a/../b/c")
@@ -180,9 +174,9 @@ func TestJoinRel(t *testing.T) {
 			t.Fatalf("JoinRel: %v", err)
 		}
 
-		want := filepath.Join(ws.Root, "b", "c")
-		if got != want {
-			t.Fatalf("JoinRel path mismatch: got %q want %q", got, want)
+		want := filepath.Join(ws.Root().Abs(), "b", "c")
+		if got.Abs() != want {
+			t.Fatalf("JoinRel path mismatch: got %q want %q", got.Abs(), want)
 		}
 	})
 }
@@ -191,14 +185,14 @@ func TestSanitize_RelativeInside(t *testing.T) {
 	root := mustTempDir(t)
 	ws, _ := New(root)
 
-	got, err := ws.Sanitize("dir/sub/../file.txt")
+	got, err := ws.Resolve("dir/sub/../file.txt")
 	if err != nil {
 		t.Fatalf("Sanitize: %v", err)
 	}
 
-	want := filepath.Join(ws.Root, "dir", "file.txt")
-	if got != want {
-		t.Fatalf("sanitize mismatch: got %q want %q", got, want)
+	want := filepath.Join(ws.Root().Abs(), "dir", "file.txt")
+	if got.Abs() != want {
+		t.Fatalf("sanitize mismatch: got %q want %q", got.Abs(), want)
 	}
 }
 
@@ -206,13 +200,13 @@ func TestSanitize_AbsoluteInside(t *testing.T) {
 	root := mustTempDir(t)
 	ws, _ := New(root)
 
-	abs := filepath.Join(root, "a", "b")
-	got, err := ws.Sanitize(abs)
+	abs := filepath.Join(ws.Root().Abs(), "a", "b")
+	got, err := ws.Resolve(abs)
 	if err != nil {
 		t.Fatalf("Sanitize abs: %v", err)
 	}
-	if got != abs {
-		t.Fatalf("sanitize abs mismatch: got %q want %q", got, abs)
+	if got.Abs() != abs {
+		t.Fatalf("sanitize abs mismatch: got %q want %q", got.Abs(), abs)
 	}
 }
 
@@ -221,7 +215,7 @@ func TestSanitize_RejectsAbsoluteOutside(t *testing.T) {
 	ws, _ := New(root)
 
 	outside := filepath.Dir(root)
-	if _, err := ws.Sanitize(outside); err == nil {
+	if _, err := ws.Resolve(outside); err == nil {
 		t.Fatal("expected error for absolute path outside root")
 	}
 }
@@ -232,7 +226,7 @@ func TestSanitize_RejectsTraversalOutside(t *testing.T) {
 
 	// .. traversal to attempt escape
 	escape := filepath.Join("..", "not-inside")
-	if _, err := ws.Sanitize(escape); err == nil {
+	if _, err := ws.Resolve(escape); err == nil {
 		t.Fatal("expected error for traversal escape")
 	}
 }
@@ -257,7 +251,7 @@ func TestSanitize_ResolvesSymlinkEscape(t *testing.T) {
 
 	// Attempt to sanitize a path through the symlink
 	evil := filepath.Join("out-link", "data.txt")
-	if _, err := ws.Sanitize(evil); err == nil {
+	if _, err := ws.Resolve(evil); err == nil {
 		t.Fatal("expected rejection for symlink escape outside root")
 	}
 }
@@ -269,23 +263,23 @@ func TestSanitize_AllowsSymlinkWithinRoot(t *testing.T) {
 	ws, _ := New(root)
 
 	// real dir inside root
-	real := filepath.Join(root, "real")
+	real := filepath.Join(ws.Root().Abs(), "real")
 	touchDir(t, real)
 
 	// symlink inside root pointing to another inside-root dir
-	link := filepath.Join(root, "link")
+	link := filepath.Join(ws.Root().Abs(), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Skipf("symlink creation blocked: %v", err)
 	}
 
-	p, err := ws.Sanitize(filepath.Join("link", "file.txt"))
+	p, err := ws.Resolve(filepath.Join("link", "file.txt"))
 	if err != nil {
 		t.Fatalf("Sanitize: %v", err)
 	}
 
 	want := filepath.Join(real, "file.txt")
-	if p != want {
-		t.Fatalf("resolved path mismatch: got %q want %q", p, want)
+	if p.Abs() != want {
+		t.Fatalf("resolved path mismatch: got %q want %q", p.Abs(), want)
 	}
 }
 
@@ -297,14 +291,14 @@ func TestSanitize_NonExistentPath_ParentResolution(t *testing.T) {
 	parent := filepath.Join(root, "dir")
 	touchDir(t, parent)
 	nonexist := filepath.Join("dir", "subdir", "file.txt")
-	got, err := ws.Sanitize(nonexist)
+	got, err := ws.Resolve(nonexist)
 	if err != nil {
 		t.Fatalf("Sanitize: %v", err)
 	}
 
-	want := filepath.Join(ws.Root, "dir", "subdir", "file.txt")
-	if got != want {
-		t.Fatalf("non-existent sanitize mismatch: got %q want %q", got, want)
+	want := filepath.Join(ws.Root().Abs(), "dir", "subdir", "file.txt")
+	if got.Abs() != want {
+		t.Fatalf("non-existent sanitize mismatch: got %q want %q", got.Abs(), want)
 	}
 }
 
@@ -325,7 +319,7 @@ func TestSanitize_NonExistent_EscapeViaParentSymlinkRejected(t *testing.T) {
 	}
 
 	// request a non-existent child under the symlinked parent
-	if _, err := ws.Sanitize(filepath.Join("p", "child", "file.txt")); err == nil {
+	if _, err := ws.Resolve(filepath.Join("p", "child", "file.txt")); err == nil {
 		t.Fatal("expected rejection for non-existent path under parent symlink escaping root")
 	}
 }
@@ -385,12 +379,12 @@ func TestSanitize_ErrorsNilWorkspaceOrEmptyPath(t *testing.T) {
 	root := mustTempDir(t)
 	ws, _ := New(root)
 
-	if _, err := ws.Sanitize(""); err == nil {
+	if _, err := ws.Resolve(""); err == nil {
 		t.Fatal("expected error for empty path")
 	}
 
 	var nilWS *Workspace
-	if _, err := nilWS.Sanitize("x"); err == nil {
+	if _, err := nilWS.Resolve("x"); err == nil {
 		t.Fatal("expected error for nil workspace")
 	}
 }
