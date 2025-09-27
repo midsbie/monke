@@ -84,7 +84,7 @@ func (t *EditFileTool) Preview(ctx context.Context, args *Args) (string, error) 
 		}
 	}
 
-	return computeDiff(rel, current, proposed), nil
+	return computeDiff(va.path, current, proposed)
 }
 
 func (t *EditFileTool) Run(ctx context.Context, args *Args) *ToolResult {
@@ -111,7 +111,11 @@ func (t *EditFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 			return &ToolResult{Error: fmt.Errorf("failed to write new file: %w", err)}
 		}
 
-		diff := computeDiff(rel, "", va.newString)
+		diff, err := computeDiff(va.path, "", va.newString)
+		if err != nil {
+			return &ToolResult{Error: err}
+		}
+
 		return &ToolResult{
 			Content:       fmt.Sprintf("Created new file: %s\n\n%s", rel, diff),
 			IsTerminating: false,
@@ -142,7 +146,11 @@ func (t *EditFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		return &ToolResult{Error: fmt.Errorf("failed to write updated file: %w", err)}
 	}
 
-	diff := computeDiff(rel, current, proposed)
+	diff, err := computeDiff(va.path, current, proposed)
+	if err != nil {
+		return &ToolResult{Error: err}
+	}
+
 	return &ToolResult{
 		Content:       fmt.Sprintf("Modified file: %s (1 replacement)\n\n%s", rel, diff),
 		IsTerminating: false,
@@ -197,25 +205,21 @@ func (t *EditFileTool) validateAndNormalizeArgs(args *Args) (*editArgs, error) {
 	}, nil
 }
 
-func (t *EditFileTool) mustAbsAndRel(rel string) (string, string) {
-	abs, err := t.WS.JoinRel(rel)
+func computeDiff(p workspace.Path, a, b string) (string, error) {
+	r := p.Rel()
+	diff := difflib.UnifiedDiff{
+		A:        difflib.SplitLines(a),
+		B:        difflib.SplitLines(b),
+		FromFile: r,
+		ToFile:   r,
+		Context:  3,
+	}
+	text, err := difflib.GetUnifiedDiffString(diff)
 	if err != nil {
-		panic(fmt.Errorf("invalid workspace-relative path %q: %w", rel, err))
+		return "", fmt.Errorf("failed to compute diff: %w", err)
 	}
 
-	return abs, rel
-}
-
-func computeDiff(relPath, oldContent, newContent string) string {
-	dmp := diffmatchpatch.New()
-	diffs := dmp.DiffMain(oldContent, newContent, false)
-	dmp.DiffCleanupSemantic(diffs)
-	patches := dmp.PatchMake(oldContent, newContent, diffs)
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "--- a/%s\n+++ b/%s\n", relPath, relPath)
-	b.WriteString(dmp.PatchToText(patches))
-	return b.String()
+	return text, nil
 }
 
 func readFileText(p workspace.Path) (string, bool, error) {
