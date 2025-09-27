@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -22,7 +21,7 @@ var _ ToolProvider = (*FindFilesTool)(nil)
 type FindFilesTool struct{ WS *workspace.Workspace }
 
 type findFilesArgs struct {
-	absRoot   string
+	workdir   workspace.Path
 	nameGlob  string
 	pathRegex string
 	fileType  string
@@ -151,7 +150,7 @@ func (t *FindFilesTool) validateAndNormalizeArgs(args *Args) (*findFilesArgs, er
 		return nil, fmt.Errorf("workspace not configured")
 	}
 
-	root := args.String("root", t.WS.Root)
+	rootPath := args.String("root", ".")
 	nameGlob := args.String("name_glob", "")
 	pathRegex := args.String("path_regex", "")
 	fileType := args.String("type", "")
@@ -173,18 +172,13 @@ func (t *FindFilesTool) validateAndNormalizeArgs(args *Args) (*findFilesArgs, er
 		}
 	}
 
-	// Sanitize root within workspace
-	absRoot, err := t.WS.Sanitize(root)
+	workdir, err := resolveDir(t.WS, rootPath)
 	if err != nil {
-		return nil, fmt.Errorf("invalid root path: %w", err)
-	}
-
-	if _, err := os.Stat(absRoot); err != nil {
-		return nil, fmt.Errorf("cannot access root path: %w", err)
+		return nil, err
 	}
 
 	return &findFilesArgs{
-		absRoot:   absRoot,
+		workdir:   workdir,
 		nameGlob:  nameGlob,
 		pathRegex: pathRegex,
 		fileType:  fileType,
@@ -193,7 +187,7 @@ func (t *FindFilesTool) validateAndNormalizeArgs(args *Args) (*findFilesArgs, er
 
 func (t *FindFilesTool) buildCmd(ctx context.Context, va *findFilesArgs) (*exec.Cmd, string, error) {
 	// Build find command
-	findArgs := []string{va.absRoot}
+	findArgs := []string{va.workdir.Abs()}
 
 	// Add type filter
 	if va.fileType != "" {

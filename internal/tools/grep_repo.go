@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 
@@ -21,7 +20,7 @@ var _ ToolProvider = (*GrepRepoTool)(nil)
 type GrepRepoTool struct{ WS *workspace.Workspace }
 
 type grepRepoArgs struct {
-	absRoot       string
+	workdir       workspace.Path
 	pattern       string
 	caseSensitive bool
 	globs         []string
@@ -134,7 +133,7 @@ func (t *GrepRepoTool) validateAndNormalizeArgs(args *Args) (*grepRepoArgs, erro
 		return nil, fmt.Errorf("workspace not configured")
 	}
 
-	root := args.String("root", t.WS.Root)
+	rootPath := args.String("root", ".")
 
 	pattern, err := args.RequiredString("pattern")
 	if err != nil {
@@ -145,18 +144,13 @@ func (t *GrepRepoTool) validateAndNormalizeArgs(args *Args) (*grepRepoArgs, erro
 	caseSensitive := args.Bool("case_sensitive", false)
 	globs := args.StringSlice("globs", nil)
 
-	// Sanitize root within workspace
-	absRoot, err := t.WS.Sanitize(root)
+	workdir, err := resolveDir(t.WS, rootPath)
 	if err != nil {
-		return nil, fmt.Errorf("invalid root path: %w", err)
-	}
-
-	if _, err := os.Stat(absRoot); err != nil {
-		return nil, fmt.Errorf("cannot access root path: %w", err)
+		return nil, err
 	}
 
 	return &grepRepoArgs{
-		absRoot:       absRoot,
+		workdir:       workdir,
 		pattern:       pattern,
 		caseSensitive: caseSensitive,
 		globs:         globs,
@@ -183,7 +177,7 @@ func (t *GrepRepoTool) buildRipgrepCommand(
 		args = append(args, "-g", g)
 	}
 
-	args = append(args, "--", va.pattern, va.absRoot)
+	args = append(args, "--", va.pattern, va.workdir.Abs())
 
 	shell := "rg " + strings.Join(args, " ")
 	cmd := exec.CommandContext(ctx, "rg", args...)
@@ -211,7 +205,7 @@ func (t *GrepRepoTool) buildGrepCommand(
 	}
 
 	// Use -e to ensure patterns starting with '-' are not parsed as flags
-	args = append(args, "-e", va.pattern, "--", va.absRoot)
+	args = append(args, "-e", va.pattern, "--", va.workdir.Abs())
 
 	shell := "grep " + strings.Join(args, " ")
 	cmd := exec.CommandContext(ctx, "grep", args...)

@@ -21,10 +21,9 @@ var _ ToolProvider = (*ReadFileTool)(nil)
 type ReadFileTool struct{ WS *workspace.Workspace }
 
 type readFileArgs struct {
-	relPath string
-	absPath string
-	line    int
-	window  int
+	path   workspace.Path
+	line   int
+	window int
 }
 
 func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
@@ -57,7 +56,7 @@ func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) 
 		return "", err
 	}
 
-	path := escapePath(va.absPath)
+	path := va.path.Rel()
 
 	if va.line < 1 {
 		return fmt.Sprintf("head -c %d %s", maxBytes, path), nil
@@ -65,11 +64,7 @@ func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) 
 		return fmt.Sprintf("sed -n '%dp' %s", va.line, path), nil
 	}
 
-	start := va.line - va.window
-	if start < 1 {
-		start = 1
-	}
-
+	start := max(1, va.line-va.window)
 	end := va.line + va.window
 	return fmt.Sprintf("sed -n '%d,%dp' %s", start, end, path), nil
 }
@@ -82,12 +77,12 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 
 	var data []byte
 	if va.line < 1 {
-		data, err = readCapped(va.absPath, maxBytes)
+		data, err = readCapped(va.path.Abs(), maxBytes)
 		if err != nil {
 			return &ToolResult{Error: fmt.Errorf("failed to read file: %w", err)}
 		}
 	} else {
-		data, err = readLineWindow(va.absPath, va.line, va.window)
+		data, err = readLineWindow(va.path.Abs(), va.line, va.window)
 		if err != nil {
 			return &ToolResult{Error: err}
 		}
@@ -99,7 +94,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		} else {
 			data = trunc
 		}
-		return &ToolResult{Content: fence(va.relPath, string(data)), IsTerminating: false}
+		return &ToolResult{Content: fence(va.path.Rel(), string(data)), IsTerminating: false}
 	}
 
 	// Non-window read: already capped, but ensure valid UTF-8 termination note if needed
@@ -108,7 +103,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		trunc = append(trunc, []byte(fmt.Sprintf("\n\n[output truncated to %d bytes]", maxBytes))...)
 	}
 
-	return &ToolResult{Content: fence(va.relPath, string(trunc)), IsTerminating: false}
+	return &ToolResult{Content: fence(va.path.Rel(), string(trunc)), IsTerminating: false}
 }
 
 func fence(path string, content string) string {
@@ -120,32 +115,22 @@ func (t *ReadFileTool) validateAndNormalizeArgs(args *Args) (*readFileArgs, erro
 		return nil, fmt.Errorf("workspace not configured")
 	}
 
-	path, err := args.RequiredString("path")
+	pathArg, err := args.RequiredString("path")
 	if err != nil {
 		return nil, err
 	}
 
-	absPath, err := t.WS.Sanitize(path)
+	path, err := resolveFile(t.WS, pathArg)
 	if err != nil {
-		return nil, fmt.Errorf("invalid path: %w", err)
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("cannot access file: %w", err)
-	}
-
-	if info.IsDir() {
-		return nil, fmt.Errorf("path is a directory, not a file: %s", path)
+		return nil, err
 	}
 
 	line := args.Int("line", 0)
-	window := args.Int("window", 0)
-
 	if line < 0 {
 		return nil, fmt.Errorf("line must be >= 0 (1-based; 0 to disable)")
 	}
 
+	window := args.Int("window", 0)
 	if window < 0 {
 		return nil, fmt.Errorf("window must be >= 0")
 	}
@@ -156,10 +141,9 @@ func (t *ReadFileTool) validateAndNormalizeArgs(args *Args) (*readFileArgs, erro
 	}
 
 	return &readFileArgs{
-		relPath: path,
-		absPath: absPath,
-		line:    line,
-		window:  window,
+		path:   path,
+		line:   line,
+		window: window,
 	}, nil
 }
 

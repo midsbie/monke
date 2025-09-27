@@ -9,11 +9,17 @@ import (
 	"strings"
 )
 
+var (
+	ErrEmptyPath    = errors.New("path cannot be empty")
+	ErrOutsideRoot  = errors.New("path escapes workspace root")
+	ErrNilWorkspace = errors.New("workspace is nil")
+)
+
 // Workspace represents the sandboxed root directory for all filesystem operations.
 // All paths used by tools must resolve within this root after cleaning and symlink resolution.
 type Workspace struct {
-	// Root is the canonical absolute path (cleaned and with symlinks resolved) to the workspace root.
-	Root string
+	// root is the canonical absolute path (cleaned and with symlinks resolved) to the workspace root.
+	root string
 }
 
 // New creates a Workspace rooted at the provided path. The path is made absolute,
@@ -47,7 +53,7 @@ func New(root string) (*Workspace, error) {
 		return nil, fmt.Errorf("failed to canonicalize workspace root: %w", err)
 	}
 
-	return &Workspace{Root: realAbs}, nil
+	return &Workspace{root: realAbs}, nil
 }
 
 // NewFromCWD creates a Workspace using the current working directory as root.
@@ -59,65 +65,86 @@ func NewFromCWD() (*Workspace, error) {
 	return New(cwd)
 }
 
-// Sanitize ensures that the provided path is within the workspace root after
-// cleaning and resolving symlinks in existing parent directories.
-// It returns the sanitized absolute path.
-//
-// Behavior:
-// - Relative paths are interpreted relative to the workspace root.
-// - Absolute paths must already be within the workspace root; otherwise rejected.
-// - For non-existent targets, parent directories are evaluated to avoid symlink escapes.
-func (w *Workspace) Sanitize(path string) (string, error) {
+// Root returns the absolute canonical path to the workspace root.
+func (w *Workspace) Root() Path {
+	return Path{w: w, abs: w.root}
+}
+
+// IsRoot reports whether the given Path is the workspace root.
+func (w *Workspace) IsRoot(p Path) bool {
+	return w.root == p.abs
+}
+
+// Resolve takes arbitrary input (abs or rel), canonicalizes, validates inside root, and returns a
+// Path.
+func (w *Workspace) Resolve(in string) (Path, error) {
 	if w == nil {
-		return "", errors.New("workspace is nil")
+		return Path{}, ErrNilWorkspace
 	}
-	if path == "" {
-		return "", errors.New("path cannot be empty")
+
+	// Should we accept empty input as root? As it stands, this is forcing clients to pass in
+	// "." for root.
+	if in == "" {
+		return Path{}, ErrEmptyPath
 	}
 
 	var abs string
-	if filepath.IsAbs(path) {
-		abs = filepath.Clean(path)
+	if filepath.IsAbs(in) {
+		abs = filepath.Clean(in)
 	} else {
-		abs = filepath.Join(w.Root, path)
-		abs = filepath.Clean(abs)
+		abs = filepath.Clean(filepath.Join(w.root, in))
 	}
 
-	// Resolve symlinks along the existing parent chain and verify inside root
 	real, err := w.resolveParents(abs)
 	if err != nil {
-		return "", err
+		return Path{}, err
 	}
 
 	if !w.withinRoot(real) {
-		return "", fmt.Errorf("path escapes workspace root: %s", path)
+		return Path{}, fmt.Errorf("%w: %s", ErrOutsideRoot, in)
 	}
-
-	return real, nil
+	return Path{w: w, abs: filepath.Clean(real)}, nil
 }
 
-// JoinRel joins a workspace-relative path to the root and returns a sanitized absolute path.
-func (w *Workspace) JoinRel(rel string) (string, error) {
-	if filepath.IsAbs(rel) {
-		// For strictness, disallow absolute inputs here; use Sanitize if absolute paths
-		// need to be checked.
-		return "", fmt.Errorf("expected workspace-relative path, got absolute: %s", rel)
+// Owns reports whether the path originated from this workspace.
+func (w *Workspace) Owns(p Path) bool { return p.w == w } // Maybe add: || p.w.root == w.root
+
+// JoinRel joins relative segments to the workspace root.
+func (w *Workspace) JoinRel(elem ...string) (Path, error) {
+	return w.Resolve(filepath.Join(append([]string{w.root}, elem...)...))
+}
+
+// IsDir reports whether the WSPath points to an existing directory.
+func (w *Workspace) IsDir(p Path) (bool, error) {
+	info, err := os.Stat(p.abs)
+	if err != nil {
+		return false, err
 	}
-	return w.Sanitize(rel)
+	return info.IsDir(), nil
+}
+
+// MkdirParents creates all parent directories for the WSPath.
+func (w *Workspace) MkdirParents(p Path, perms ...os.FileMode) error {
+	if len(perms) > 1 {
+		return fmt.Errorf("only one permission mode can be provided")
+	}
+
+	dir := filepath.Dir(p.Abs())
+	return os.MkdirAll(dir, (func() os.FileMode {
+		if len(perms) == 1 {
+			return perms[0]
+		}
+		return os.FileMode(0755)
+	})())
 }
 
 // withinRoot checks if the given absolute path is inside the workspace root.
 func (w *Workspace) withinRoot(abs string) bool {
-	abs = filepath.Clean(abs)
-	root := filepath.Clean(w.Root)
-
-	rel, err := filepath.Rel(root, abs)
+	rel, err := filepath.Rel(w.root, filepath.Clean(abs))
 	if err != nil {
 		return false
 	}
-
-	// Inside root if rel is "." or does not start with "..".
-	return rel == "." || (!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && rel != "..")
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
 // resolveParents resolves symlinks for the longest existing prefix.
@@ -139,7 +166,7 @@ func (w *Workspace) resolveParents(p string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("resolve symlinks: %w", err)
 		}
-		return resolved, nil
+		return filepath.Clean(resolved), nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
@@ -153,10 +180,12 @@ func (w *Workspace) resolveParents(p string) (string, error) {
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
+
 		parent := filepath.Dir(cur)
 		if parent == cur { // reached filesystem root
 			break
 		}
+
 		rest = append(rest, filepath.Base(cur))
 		cur = parent
 	}

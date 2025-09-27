@@ -22,7 +22,7 @@ var _ ToolProvider = (*ListDirTool)(nil)
 type ListDirTool struct{ WS *workspace.Workspace }
 
 type listDirArgs struct {
-	absPath   string
+	workdir   workspace.Path
 	recursive bool
 }
 
@@ -39,7 +39,7 @@ Avoid this tool when:
 - already know exact paths
 - need content or text search`,
 		map[string]*schema.ParameterInfo{
-			"path":      str("The directory to search in", true),
+			"path":      str("The directory to search in; omit for workspace root", false),
 			"recursive": boolean("Recurse into subdirectories", false),
 		},
 		nil,
@@ -59,7 +59,7 @@ func (t *ListDirTool) Preview(ctx context.Context, args *Args) (string, error) {
 	if va.recursive {
 		flags += "R"
 	}
-	return fmt.Sprintf("ls %s %s", flags, va.absPath), nil
+	return fmt.Sprintf("ls %s %s", flags, va.workdir.Rel()), nil
 }
 
 func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
@@ -68,7 +68,7 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 		return &ToolResult{Error: err}
 	}
 
-	root := t.WS.Root
+	root := t.WS.Root().Abs()
 	engine := git.NewGitIgnoreEngine(root)
 
 	var b strings.Builder
@@ -89,28 +89,33 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 		written++
 	}
 
+	wd := va.workdir.Abs()
 	if !va.recursive {
-		entries, err := os.ReadDir(va.absPath)
+		entries, err := os.ReadDir(wd)
 		if err != nil {
 			return &ToolResult{Error: fmt.Errorf("failed to read directory: %w", err)}
 		}
+
 		for _, de := range entries {
 			select {
 			case <-ctx.Done():
 				return &ToolResult{Error: ctx.Err()}
 			default:
 			}
-			full := filepath.Join(va.absPath, de.Name())
+
+			full := filepath.Join(wd, de.Name())
 			rel, _ := filepath.Rel(root, full)
 			isDir := de.IsDir()
 			if engine.ShouldIgnore(rel, isDir) {
 				continue
 			}
+
 			info, err := de.Info()
 			if err != nil {
 				// best-effort: skip unreadable entries
 				continue
 			}
+
 			writeLine(info, de.Name())
 			if trunc {
 				break
@@ -118,9 +123,9 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 		}
 	} else {
 		// Recursive walk with per-directory .gitignore accumulation
-		err := git.WalkGitignoreAware(ctx, va.absPath, root, engine, func(
+		err := git.WalkGitignoreAware(ctx, wd, root, engine, func(
 			path string, d fs.DirEntry, patterns git.GitignorePatternStack) error {
-			if path == va.absPath {
+			if path == wd {
 				return nil
 			}
 
@@ -138,13 +143,15 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 				return nil
 			}
 
-			name := strings.TrimPrefix(path, va.absPath+string(os.PathSeparator))
+			name := strings.TrimPrefix(path, wd+string(os.PathSeparator))
 			writeLine(info, name)
 			if trunc {
 				return fmt.Errorf("truncate")
 			}
+
 			return nil
 		})
+
 		if err != nil && err.Error() != "truncate" {
 			return &ToolResult{Error: fmt.Errorf("failed to walk directory: %w", err)}
 		}
@@ -161,28 +168,16 @@ func (t *ListDirTool) validateAndNormalizeArgs(args *Args) (*listDirArgs, error)
 		return nil, fmt.Errorf("workspace not configured")
 	}
 
-	path, err := args.RequiredString("path")
-	if err != nil {
-		return nil, err
-	}
-
+	path := args.String("path", ".")
 	recursive := args.Bool("recursive", false)
 
-	absPath, err := t.WS.Sanitize(path)
+	workdir, err := resolveDir(t.WS, path)
 	if err != nil {
 		return nil, fmt.Errorf("invalid path: %w", err)
 	}
 
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("cannot access path: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("path is not a directory: %s", path)
-	}
-
 	return &listDirArgs{
-		absPath:   absPath,
+		workdir:   workdir,
 		recursive: recursive,
 	}, nil
 }

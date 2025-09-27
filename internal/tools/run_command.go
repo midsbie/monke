@@ -23,7 +23,7 @@ type RunCommandTool struct{ WS *workspace.Workspace }
 
 type runCommandArgs struct {
 	command string
-	workdir string
+	workdir workspace.Path
 }
 
 func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
@@ -54,18 +54,18 @@ func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error
 		return "", err
 	}
 
-	if va.workdir == t.WS.Root {
+	if t.WS.IsRoot(va.workdir) {
 		return va.command, nil
 	}
 
 	// Show relative path for cleaner preview
-	relPath := strings.TrimPrefix(va.workdir, t.WS.Root)
+	relPath := va.workdir.Rel()
 	if relPath == "" {
 		relPath = "."
 	} else if strings.HasPrefix(relPath, "/") {
 		relPath = "." + relPath
 	}
-	return fmt.Sprintf("cd %s && %s", escapePath(relPath), va.command), nil
+	return fmt.Sprintf("cd %s && %s", relPath, va.command), nil
 }
 
 func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
@@ -75,11 +75,11 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	// Check if working directory exists
-	if info, err := os.Stat(va.workdir); err != nil {
+	if ok, err := t.WS.IsDir(va.workdir); err != nil {
 		return &ToolResult{
-			Error: fmt.Errorf("working directory does not exist: %s", va.workdir),
+			Error: fmt.Errorf("error determining working directory (%s): %w", va.workdir, err),
 		}
-	} else if !info.IsDir() {
+	} else if !ok {
 		return &ToolResult{
 			Error: fmt.Errorf("working directory is not a directory: %s", va.workdir),
 		}
@@ -90,7 +90,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, "sh", "-c", va.command)
-	cmd.Dir = va.workdir
+	cmd.Dir = va.workdir.Abs()
 
 	// Set minimal, safe environment
 	// TODO: make this extensible and configurable
@@ -114,7 +114,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	// Log all output
 	log.Debug().
 		Str("command", va.command).
-		Str("workdir", va.workdir).
+		Str("workdir", va.workdir.Abs()).
 		Bool("success", err == nil).
 		Msg("Command execution completed")
 	log.Debug().Str("command", va.command).Msg(output)
@@ -148,8 +148,8 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	content := fmt.Sprintf("Command completed successfully: %s", va.command)
-	if va.workdir != t.WS.Root {
-		content += fmt.Sprintf(" (in %s)", va.workdir)
+	if !t.WS.IsRoot(va.workdir) {
+		content += fmt.Sprintf(" (in %s)", va.workdir.Rel())
 	}
 
 	content += "\n\n" + output
@@ -171,16 +171,18 @@ func (t *RunCommandTool) validateAndNormalizeArgs(args *Args) (*runCommandArgs, 
 
 	workdir := args.String("workdir", "")
 
-	// Set up working directory (default to workspace root)
-	cmdWorkdir := workdir
-	if cmdWorkdir == "" {
-		cmdWorkdir = t.WS.Root
-	} else {
-		sanitized, err := t.WS.Sanitize(cmdWorkdir)
-		if err != nil {
-			return nil, fmt.Errorf("invalid working directory: %w", err)
+	cmdWorkdir, err := (func() (workspace.Path, error) {
+		if workdir == "" {
+			return t.WS.Root(), nil
 		}
-		cmdWorkdir = sanitized
+		p, err := t.WS.Resolve(workdir)
+		if err != nil {
+			return workspace.Path{}, fmt.Errorf("invalid working directory: %w", err)
+		}
+		return p, nil
+	})()
+	if err != nil {
+		return nil, err
 	}
 
 	return &runCommandArgs{
