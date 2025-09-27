@@ -12,7 +12,9 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// TODO: make configurable
 const mainSystemPrompt = "agent"
+const maxRounds = 100
 
 // Agent orchestrates tool-calling loops and manages conversation flow
 type Agent struct {
@@ -92,12 +94,12 @@ func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
 
 	if config == nil {
 		config = &Config{
-			MaxRounds: 10,
+			MaxRounds: maxRounds,
 			Timeout:   180 * time.Second,
 		}
 	}
 	if config.MaxRounds <= 0 {
-		config.MaxRounds = 10
+		config.MaxRounds = maxRounds
 	}
 	if config.Timeout == 0 {
 		config.Timeout = 180 * time.Second
