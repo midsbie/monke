@@ -91,7 +91,7 @@ func TestLoader_Get_and_MustGet(t *testing.T) {
 		// "agent" is a known embedded prompt
 		content, err := loader.Get("agent")
 		require.NoError(t, err)
-		assert.True(t, strings.HasPrefix(content, "<!-- Default system prompt for the Monke code agent -->"))
+		assert.True(t, strings.HasPrefix(content, "<!-- Default system prompt -->"))
 	})
 
 	t.Run("get non-existent prompt", func(t *testing.T) {
