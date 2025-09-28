@@ -1,14 +1,15 @@
 package ioline
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"unicode"
+
+	"golang.org/x/term"
 )
 
 const (
@@ -37,35 +38,64 @@ type Editor struct {
 	cols          int
 	lastRows      int
 	lastCursorRow int
-
-	startOnce sync.Once
-	reader    *Reader
-	keyCh     chan Key
-	errCh     chan error
 }
 
 func NewEditor(in io.Reader, out io.Writer) *Editor {
 	return &Editor{in: in, out: out}
 }
 
-// ReadLine reads a line with the configured keybindings and returns it
-// without the trailing newline. If the buffer is empty and the user hits
-// Ctrl-D, it returns io.EOF.
-func (e *Editor) ReadLine(prompt string) (string, error) {
+// ReadLine reads a line with the configured keybindings and returns it without the trailing
+// newline.  If the buffer is empty and the user hits Ctrl-D, it returns io.EOF.
+func (e *Editor) ReadLine(ctx context.Context, prompt string) (string, error) {
 	e.prompt = prompt
 	e.buf = e.buf[:0]
 	e.cursor, e.lastRows, e.lastCursorRow = 0, 0, 0
 
-	// Put terminal in raw mode if reading from a TTY.
-	if IsStdinTerminal() {
-		restore, err := EnableRawMode(int(os.Stdin.Fd()))
+	f, ok := e.in.(*os.File)
+	if !ok {
+		return "", ErrInvalidReader
+	} else if term.IsTerminal(int(f.Fd())) {
+		restore, err := EnableRawMode(int(f.Fd()))
 		if err != nil {
 			return "", err
 		}
-		defer restore()
+		defer func() { _ = restore() }()
 	}
 
-	e.startReader()
+	reader, err := NewReader(f)
+	if err != nil {
+		return "", err
+	}
+
+	// Per-call reader, channels, and shutdown.
+	keyCh := make(chan Key, 64)
+	errCh := make(chan error, 1)
+
+	// Derive a cancellable context to stop the goroutine and ReadKey.
+	ctx, cancel := context.WithCancel(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			k, err := reader.ReadKey(ctx) // MUST return on ctx.Done
+			if err != nil {
+				// propagate terminal EOF or cancellation
+				select {
+				case errCh <- err:
+				default:
+				}
+				return
+			}
+			keyCh <- k
+		}
+	}()
+
+	defer func() {
+		cancel()           // request stop
+		<-done             // join
+		_ = reader.Close() // close fds
+	}()
 
 	// Initial render
 	if err := e.render(); err != nil {
@@ -75,109 +105,94 @@ func (e *Editor) ReadLine(prompt string) (string, error) {
 	// Listen for terminal resize
 	winch := make(chan os.Signal, 4)
 	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
+	defer func() {
+		// A signal may still be delivered to winch after Stop returns; closing a channel
+		// used by signal.Notify can panic with “send on closed channel”.
+		signal.Stop(winch)
+		close(winch)
+	}()
 
 	for {
-		var k Key
 		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+
 		case <-winch:
 			if err := e.render(); err != nil {
 				return "", err
 			}
-			continue
-		case err := <-e.errCh:
-			if errors.Is(err, io.EOF) {
-				return "", io.EOF
-			}
-			return "", err
-		case k = <-e.keyCh:
-		}
 
-		switch {
-		case k.Alt:
-			switch k.Kind {
-			case KeyBackspace:
-				e.deleteWordBackward()
-			case KeyLeft:
-				e.moveWordBackward()
-			case KeyRight:
-				e.moveWordForward()
-			case KeyRune:
-				switch k.Rune {
-				case 'b', 'B':
+		case err := <-errCh:
+			return "", err
+
+		case k := <-keyCh:
+			switch {
+			case k.Alt:
+				switch k.Kind {
+				case KeyBackspace:
+					e.deleteWordBackward()
+				case KeyLeft:
 					e.moveWordBackward()
-				case 'f', 'F':
+				case KeyRight:
 					e.moveWordForward()
-				case 'd', 'D':
-					e.deleteWordForward()
-				}
-			}
-		case k.Ctrl:
-			switch k.Kind {
-			case KeyLeft:
-				e.moveWordBackward()
-			case KeyRight:
-				e.moveWordForward()
-			}
-		default:
-			switch k.Kind {
-			case KeyEnter:
-				return e.submit()
-			case KeyRune:
-				e.insertRune(k.Rune)
-			case KeyBackspace:
-				e.backspace()
-			case KeyDelete:
-				e.deleteAtCursor()
-			case KeyLeft:
-				e.moveBackward()
-			case KeyRight:
-				e.moveForward()
-			case KeyHome:
-				e.moveHome()
-			case KeyEnd:
-				e.moveEnd()
-			case KeyCtrlL:
-				e.clearScreen()
-			case KeyCtrlD:
-				if len(e.buf) < 1 {
-					return "", io.EOF
+				case KeyRune:
+					switch k.Rune {
+					case 'b', 'B':
+						e.moveWordBackward()
+					case 'f', 'F':
+						e.moveWordForward()
+					case 'd', 'D':
+						e.deleteWordForward()
+					}
 				}
 
-				e.deleteAtCursor()
-			case KeyCtrlK:
-				e.killToEnd()
-			case KeyCtrlU:
-				e.killToHome()
-			}
-		}
+			case k.Ctrl:
+				switch k.Kind {
+				case KeyLeft:
+					e.moveWordBackward()
+				case KeyRight:
+					e.moveWordForward()
+				}
 
-		if err := e.render(); err != nil {
-			return "", err
+			default:
+				switch k.Kind {
+				case KeyEnter:
+					s, err := e.submit()
+					return s, err
+				case KeyRune:
+					e.insertRune(k.Rune)
+				case KeyBackspace:
+					e.backspace()
+				case KeyDelete:
+					e.deleteAtCursor()
+				case KeyLeft:
+					e.moveBackward()
+				case KeyRight:
+					e.moveForward()
+				case KeyHome:
+					e.moveHome()
+				case KeyEnd:
+					e.moveEnd()
+				case KeyCtrlL:
+					e.clearScreen()
+				case KeyCtrlD:
+					if len(e.buf) < 1 {
+						return "", io.EOF
+					}
+
+					e.deleteAtCursor()
+				case KeyCtrlK:
+					e.killToEnd()
+				case KeyCtrlU:
+					e.killToHome()
+				}
+			}
+
+			if err := e.render(); err != nil {
+				return "", err
+			}
 		}
 	}
-}
-
-func (e *Editor) startReader() {
-	e.startOnce.Do(func() {
-		e.reader = NewReader(e.in)
-		e.keyCh = make(chan Key, 64)
-		e.errCh = make(chan error, 1)
-		go func() {
-			for {
-				k, err := e.reader.ReadKey()
-				if err != nil {
-					// propagate terminal EOF or other errors; let ReadLine handle exit
-					select {
-					case e.errCh <- err:
-					default:
-					}
-					return
-				}
-				e.keyCh <- k
-			}
-		}()
-	})
 }
 
 func (e *Editor) submit() (string, error) {

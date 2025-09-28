@@ -2,7 +2,14 @@ package ioline
 
 import (
 	"bufio"
-	"io"
+	"context"
+	"errors"
+	"math"
+	"os"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // KeyKind describes the semantic kind of a key event.
@@ -37,16 +44,40 @@ type Key struct {
 
 // Reader decodes bytes from r into Keys.
 type Reader struct {
-	br *bufio.Reader
+	br           *bufio.Reader
+	f            *os.File // nil if r is not *os.File
+	wakeR, wakeW *os.File // self-pipe for cancellation wakeup
+	closeOnce    sync.Once
 }
 
-func NewReader(r io.Reader) *Reader {
-	return &Reader{br: bufio.NewReader(r)}
+// NewReader wraps an io.Reader into a key-decoding Reader.
+//
+// If the reader is backed by *os.File (for example, stdin on a terminal), we record its file
+// descriptor and create a private pipe (wakeR/wakeW).  This self-pipe is used to interrupt blocking
+// reads: the read loop polls both the terminal fd and wakeR. When ctx.Done() is triggered, Close()
+// or cancellation writes a byte into wakeW, making wakeR readable and causing poll to return
+// immediately.
+//
+// Reader that are not a file are not supported at the moment.
+func NewReader(f *os.File) (*Reader, error) {
+	var wakeR, wakeW *os.File
+	if r, w, err := os.Pipe(); err != nil {
+		return nil, err
+	} else {
+		wakeR = r
+		wakeW = w
+	}
+
+	return &Reader{br: bufio.NewReader(f), f: f, wakeR: wakeR, wakeW: wakeW}, nil
 }
 
 // ReadKey reads and decodes the next key event.
-func (rd *Reader) ReadKey() (Key, error) {
-	b, err := rd.br.ReadByte()
+func (rd *Reader) ReadKey(ctx context.Context) (Key, error) {
+	if err := ctx.Err(); err != nil {
+		return Key{}, err
+	}
+
+	b, err := rd.readByte(ctx)
 	if err != nil {
 		return Key{}, err
 	}
@@ -68,20 +99,23 @@ func (rd *Reader) ReadKey() (Key, error) {
 
 	// ESC sequence (Alt or CSI)
 	case 0x1b:
-		// Peek next byte without blocking too long; if EOF, treat as Alt-ESC
-		next, err := rd.br.ReadByte()
+		next, err := rd.readByte(ctx)
 		if err != nil {
+			// Cancellation or EOF -> propagate; do not turn into bare ESC on cancel.
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return Key{}, err
+			}
 			// bare ESC
 			return Key{Kind: KeyRune, Rune: 0x1b}, nil
 		}
 
 		switch next {
 		case '[': // CSI sequence
-			return rd.readCSI()
+			return rd.readCSI(ctx)
 		case 'O': // xterm/home/end alternative
-			bb, err := rd.br.ReadByte()
+			bb, err := rd.readByte(ctx)
 			if err != nil {
-				return Key{Kind: KeyUnknown}, nil
+				return Key{}, err
 			}
 			switch bb {
 			case 'H':
@@ -135,7 +169,27 @@ func (rd *Reader) ReadKey() (Key, error) {
 	return Key{Kind: KeyRune, Rune: rune(b)}, nil
 }
 
-func (rd *Reader) readCSI() (Key, error) {
+// Close closes the Reader and releases both ends of the self-pipe.
+// Callers must ensure no ReadKey calls are in flight to avoid potential races: cancel contexts and
+// wait for ReadKey to return before calling Close.  Idempotent.
+func (rd *Reader) Close() error {
+	var err error
+	rd.closeOnce.Do(func() {
+		if rd.wakeW != nil {
+			_, _ = rd.wakeW.Write([]byte{1})
+			err = rd.wakeW.Close()
+		}
+
+		if rd.wakeR != nil {
+			if e := rd.wakeR.Close(); e != nil && err == nil {
+				err = e
+			}
+		}
+	})
+	return err
+}
+
+func (rd *Reader) readCSI(ctx context.Context) (Key, error) {
 	// Parse CSI sequences of the form:
 	//   ESC [ <params separated by ';'> <final>
 	// We care about arrows (A,B,C,D), home/end (H,F), and tilde-based (e.g., 3~ for Delete)
@@ -143,9 +197,9 @@ func (rd *Reader) readCSI() (Key, error) {
 	cur := 0
 	haveParam := false
 	for {
-		b, err := rd.br.ReadByte()
+		b, err := rd.readByte(ctx)
 		if err != nil {
-			return Key{Kind: KeyUnknown}, nil
+			return Key{}, err
 		}
 		if b >= '0' && b <= '9' {
 			cur = cur*10 + int(b-'0')
@@ -235,6 +289,118 @@ func (rd *Reader) readCSI() (Key, error) {
 		default:
 			// unknown final
 			return Key{Kind: KeyUnknown}, nil
+		}
+	}
+}
+
+// readByte blocks until a byte is available or ctx is canceled.
+func (rd *Reader) readByte(ctx context.Context) (byte, error) {
+	if rd.br.Buffered() > 0 {
+		return rd.br.ReadByte()
+	}
+
+	// waitReadable makes sure that rd.f and rd.wakeR are non-nil
+	if err := rd.waitReadable(ctx); err != nil {
+		return 0, err
+	}
+	return rd.br.ReadByte()
+}
+
+func (rd *Reader) waitReadable(ctx context.Context) error {
+	if rd.br.Buffered() > 0 {
+		return nil
+	}
+
+	if rd.f == nil || rd.wakeR == nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return ErrInvalidReader
+	}
+
+	fd := int(rd.f.Fd())
+	wfd := int(rd.wakeR.Fd())
+
+	stop := make(chan struct{}) // signal the helper to exit if we return first
+	done := make(chan struct{}) // helper signals completion
+
+	go func() {
+		defer close(done)
+		select {
+		case <-ctx.Done(): // context canceled: wake poll
+			if rd.wakeW != nil {
+				_, _ = rd.wakeW.Write([]byte{1})
+			}
+		case <-stop: // caller done: exit quietly
+		}
+	}()
+
+	defer func() {
+		close(stop)
+		<-done
+	}()
+
+	for {
+		timeout := -1
+		if dl, ok := ctx.Deadline(); ok {
+			ms := time.Until(dl) / time.Millisecond
+			if ms <= 0 {
+				return context.DeadlineExceeded
+			}
+			timeout = int(min(ms, math.MaxInt32))
+		}
+
+		fds := []unix.PollFd{
+			{Fd: int32(fd), Events: unix.POLLIN},
+			{Fd: int32(wfd), Events: unix.POLLIN},
+		}
+		n, err := unix.Poll(fds, timeout)
+		if err == unix.EINTR {
+			continue
+		} else if err != nil {
+			return err
+		}
+
+		// Timeout
+		if n == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		// Wake pipe fired; drain and return ctx error if canceled
+		if fds[1].Revents&(unix.POLLIN|unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
+			rd.drainWake()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		// Input fd fired
+		if fds[0].Revents&(unix.POLLIN|unix.POLLHUP) != 0 {
+			return nil
+		}
+		// Error on input fd
+		if fds[0].Revents&(unix.POLLERR|unix.POLLNVAL) != 0 {
+			return ErrPollInputError
+		}
+	}
+}
+
+func (rd *Reader) drainWake() {
+	if rd.wakeR == nil {
+		return
+	}
+
+	buf := make([]byte, 256)
+	for {
+		n, err := rd.wakeR.Read(buf)
+		if n == 0 || err != nil {
+			return
+		}
+		if n < len(buf) {
+			// likely drained
+			return
 		}
 	}
 }

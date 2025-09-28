@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -19,10 +20,10 @@ func main() {
 	}
 
 	log.Info().Msg("Starting ioline demo")
+	ctx := context.Background()
 	ed := ioline.NewEditor(os.Stdin, os.Stdout)
-
 	for {
-		line, err := ed.ReadLine("> ")
+		line, err := ed.ReadLine(ctx, "> ")
 		log.Debug().Err(err).Str("line", string(line)).Msg("line read")
 		if err != nil {
 			if err == io.EOF {

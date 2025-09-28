@@ -2,7 +2,6 @@ package ioline
 
 import (
 	"fmt"
-	"os"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -42,15 +41,6 @@ func EnableRawMode(fd int) (func() error, error) {
 		once.Do(func() { e = unix.IoctlSetTermios(fd, unix.TCSETS, oldState) })
 		return e
 	}, nil
-}
-
-// IsStdinTerminal reports whether stdin is a terminal.
-func IsStdinTerminal() bool {
-	fi, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
 // GetTerminalSize returns (cols, rows) for the TTY referenced by fd.
