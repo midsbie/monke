@@ -2,34 +2,10 @@ package console
 
 import (
 	"bufio"
-	"context"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
-
-func ReadLine(ctx context.Context, r *bufio.Reader) (string, error) {
-	type res struct {
-		s   string
-		err error
-	}
-
-	ch := make(chan res, 1)
-	go func() {
-		s, err := r.ReadString('\n')
-		ch <- res{s, err}
-	}()
-
-	select {
-	case <-ctx.Done():
-		// Abort the pending read; safe because we are exiting.
-		_ = os.Stdin.Close()
-		return "", context.Cause(ctx)
-	case r := <-ch:
-		return r.s, r.err
-	}
-}
 
 // PromptYesNo reads a single line from r and returns true only for explicit yes.
 // Accepts: "y", "Y", "yes", "YES", "Yes". Anything else => false.

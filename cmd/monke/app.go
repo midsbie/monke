@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"github.com/midsbie/monke/internal/sigmon"
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/workspace"
+	"github.com/midsbie/monke/pkg/ioline"
 )
 
 type Role string
@@ -102,16 +102,15 @@ func (app *App) run(ctx context.Context) error {
 		}
 	}()
 
-	reader := bufio.NewReader(os.Stdin)
+	ed := ioline.NewEditor(os.Stdin, os.Stdout)
 	eofArmed := false
 
 	for {
 		mon.Reset()
-		fmt.Print("> ")
 
 		var input strings.Builder
 		for {
-			line, err := console.ReadLine(ctx, reader)
+			line, err := ed.ReadLine(ctx, "> ")
 			switch {
 			case err == context.Canceled || errors.Is(err, ErrTerminated) || errors.Is(err, ErrQuit):
 				return err
