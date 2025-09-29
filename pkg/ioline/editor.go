@@ -54,12 +54,16 @@ func (e *Editor) ReadLine(ctx context.Context, prompt string) (string, error) {
 	f, ok := e.in.(*os.File)
 	if !ok {
 		return "", ErrInvalidReader
-	} else if term.IsTerminal(int(f.Fd())) {
-		restore, err := EnableRawMode(int(f.Fd()))
+	}
+
+	fd := int(f.Fd())
+	if term.IsTerminal(fd) {
+		olds, err := term.MakeRaw(fd)
 		if err != nil {
 			return "", err
 		}
-		defer func() { _ = restore() }()
+
+		defer func() { _ = term.Restore(fd, olds) }()
 	}
 
 	reader, err := NewReader(f)
