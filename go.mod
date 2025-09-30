@@ -11,6 +11,7 @@ require (
 	github.com/go-git/go-git/v5 v5.16.2
 	github.com/martinohmann/go-difflib v1.1.0
 	github.com/mattn/go-runewidth v0.0.15
+	github.com/midsbie/fdpoll v0.0.0-20250929144623-f26aa7f808c5
 	github.com/oklog/ulid/v2 v2.1.1
 	github.com/rs/zerolog v1.34.0
 	github.com/spf13/cobra v1.8.1
