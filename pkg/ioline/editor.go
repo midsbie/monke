@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"sync/atomic"
 	"syscall"
 	"unicode"
 
@@ -72,50 +71,25 @@ func (e *Editor) ReadLine(ctx context.Context, prompt string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer reader.Close()
 
 	// Initial render
 	if err := e.render(); err != nil {
 		return "", err
 	}
 
-	var (
-		errWinch = errors.New("terminal resized")
-		cancelV  atomic.Value
-	)
-
-	// Listen for terminal resize
-	winch := make(chan os.Signal, 1)
-	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
-
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-winch:
-				if v := cancelV.Load(); v != nil {
-					v.(context.CancelCauseFunc)(errWinch)
-				}
-			}
-		}
-	}()
-
 	for {
-		rctx, rcancel := context.WithCancelCause(ctx)
-		cancelV.Store(rcancel)
-
-		k, err := reader.ReadKey(rctx)
-		rcancel(nil) // idempotent
+		// Arm a context that cancels on SIGWINCH to interrupt the read.
+		sctx, stop := signal.NotifyContext(ctx, syscall.SIGWINCH)
+		k, err := reader.ReadKey(sctx)
+		stop()
 
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
-				if errors.Is(context.Cause(rctx), errWinch) {
-					if e := e.render(); e != nil {
-						return "", e
-					}
-					continue
+			if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				if e := e.render(); e != nil {
+					return "", e
 				}
+				continue
 			}
 
 			return "", err
