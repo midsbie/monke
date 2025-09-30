@@ -2,10 +2,12 @@ package ioline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"unicode"
 
@@ -71,130 +73,118 @@ func (e *Editor) ReadLine(ctx context.Context, prompt string) (string, error) {
 		return "", err
 	}
 
-	// Per-call reader, channels, and shutdown.
-	keyCh := make(chan Key, 64)
-	errCh := make(chan error, 1)
-
-	// Derive a cancellable context to stop the goroutine and ReadKey.
-	ctx, cancel := context.WithCancel(ctx)
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			k, err := reader.ReadKey(ctx) // MUST return on ctx.Done
-			if err != nil {
-				// propagate terminal EOF or cancellation
-				select {
-				case errCh <- err:
-				default:
-				}
-				return
-			}
-			keyCh <- k
-		}
-	}()
-
-	defer func() {
-		cancel()           // request stop
-		<-done             // join
-		_ = reader.Close() // close fds
-	}()
-
 	// Initial render
 	if err := e.render(); err != nil {
 		return "", err
 	}
 
+	var (
+		errWinch = errors.New("terminal resized")
+		cancelV  atomic.Value
+	)
+
 	// Listen for terminal resize
-	winch := make(chan os.Signal, 4)
+	winch := make(chan os.Signal, 1)
 	signal.Notify(winch, syscall.SIGWINCH)
-	defer func() {
-		// A signal may still be delivered to winch after Stop returns; closing a channel
-		// used by signal.Notify can panic with “send on closed channel”.
-		signal.Stop(winch)
-		close(winch)
+	defer signal.Stop(winch)
+
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-winch:
+				if v := cancelV.Load(); v != nil {
+					v.(context.CancelCauseFunc)(errWinch)
+				}
+			}
+		}
 	}()
 
 	for {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
+		rctx, rcancel := context.WithCancelCause(ctx)
+		cancelV.Store(rcancel)
 
-		case <-winch:
-			if err := e.render(); err != nil {
-				return "", err
+		k, err := reader.ReadKey(rctx)
+		rcancel(nil) // idempotent
+
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				if errors.Is(context.Cause(rctx), errWinch) {
+					if e := e.render(); e != nil {
+						return "", e
+					}
+					continue
+				}
 			}
 
-		case err := <-errCh:
 			return "", err
+		}
 
-		case k := <-keyCh:
-			switch {
-			case k.Alt:
-				switch k.Kind {
-				case KeyBackspace:
-					e.deleteWordBackward()
-				case KeyLeft:
+		switch {
+		case k.Alt:
+			switch k.Kind {
+			case KeyBackspace:
+				e.deleteWordBackward()
+			case KeyLeft:
+				e.moveWordBackward()
+			case KeyRight:
+				e.moveWordForward()
+			case KeyRune:
+				switch k.Rune {
+				case 'b', 'B':
 					e.moveWordBackward()
-				case KeyRight:
+				case 'f', 'F':
 					e.moveWordForward()
-				case KeyRune:
-					switch k.Rune {
-					case 'b', 'B':
-						e.moveWordBackward()
-					case 'f', 'F':
-						e.moveWordForward()
-					case 'd', 'D':
-						e.deleteWordForward()
-					}
-				}
-
-			case k.Ctrl:
-				switch k.Kind {
-				case KeyLeft:
-					e.moveWordBackward()
-				case KeyRight:
-					e.moveWordForward()
-				}
-
-			default:
-				switch k.Kind {
-				case KeyEnter:
-					s, err := e.submit()
-					return s, err
-				case KeyRune:
-					e.insertRune(k.Rune)
-				case KeyBackspace:
-					e.backspace()
-				case KeyDelete:
-					e.deleteAtCursor()
-				case KeyLeft:
-					e.moveBackward()
-				case KeyRight:
-					e.moveForward()
-				case KeyHome:
-					e.moveHome()
-				case KeyEnd:
-					e.moveEnd()
-				case KeyCtrlL:
-					e.clearScreen()
-				case KeyCtrlD:
-					if len(e.buf) < 1 {
-						return "", io.EOF
-					}
-
-					e.deleteAtCursor()
-				case KeyCtrlK:
-					e.killToEnd()
-				case KeyCtrlU:
-					e.killToHome()
+				case 'd', 'D':
+					e.deleteWordForward()
 				}
 			}
 
-			if err := e.render(); err != nil {
-				return "", err
+		case k.Ctrl:
+			switch k.Kind {
+			case KeyLeft:
+				e.moveWordBackward()
+			case KeyRight:
+				e.moveWordForward()
 			}
+
+		default:
+			switch k.Kind {
+			case KeyEnter:
+				s, err := e.submit()
+				return s, err
+			case KeyRune:
+				e.insertRune(k.Rune)
+			case KeyBackspace:
+				e.backspace()
+			case KeyDelete:
+				e.deleteAtCursor()
+			case KeyLeft:
+				e.moveBackward()
+			case KeyRight:
+				e.moveForward()
+			case KeyHome:
+				e.moveHome()
+			case KeyEnd:
+				e.moveEnd()
+			case KeyCtrlL:
+				e.clearScreen()
+			case KeyCtrlD:
+				if len(e.buf) < 1 {
+					return "", io.EOF
+				}
+
+				e.deleteAtCursor()
+			case KeyCtrlK:
+				e.killToEnd()
+			case KeyCtrlU:
+				e.killToHome()
+			}
+		}
+
+		if err := e.render(); err != nil {
+			return "", err
 		}
 	}
 }
