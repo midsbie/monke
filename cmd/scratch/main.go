@@ -48,5 +48,12 @@ func main() {
 	fmt.Printf("Preview:\n----------------\n%s\n", r)
 
 	rt := t.Run(context.Background(), a)
-	fmt.Printf("\nRun:\n----------------\n%s\n", rt.Content)
+	fmt.Printf("\nRun:\n----------------\n")
+	switch r := rt.(type) {
+	case tools.ToolSuccess:
+		fmt.Println(r.Content)
+	case tools.ToolFailure:
+		fmt.Println(r.Error(), r.PartialContent)
+	}
+	fmt.Println()
 }
