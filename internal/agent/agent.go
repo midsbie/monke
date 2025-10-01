@@ -68,6 +68,7 @@ type AuthorizationResult struct {
 type Event struct {
 	Kind         EventKind
 	At           time.Time       // event timestamp
+	Round        int             // current round (1-based); 0 if not applicable
 	Message      *schema.Message // for assistant/tool messages (raw, unwrapped)
 	ToolName     string
 	ToolProvider tools.ToolProvider         // when Kind == EventToolCallStart
@@ -144,13 +145,15 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 		defer close(waitCh)
 		defer cancel()
 
-		rounds := 0
-		for rounds < a.maxRounds {
-			dumpMessages(rounds+1, msgs)
+		round := 0
+		for round <= a.maxRounds {
+			round++
+			dumpMessages(round, msgs)
 
+			// Request a model completion for this round
 			resp, usage, err := a.modelClient.Generate(ctx, msgs, a.toolRegistry.ToolInfos())
 			if err != nil {
-				ch <- Event{Kind: EventError, At: time.Now(), Err: err}
+				ch <- evError(round, err)
 				finalErr = err
 				return
 			}
@@ -161,7 +164,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			use.Output += usage.Output
 
 			log.Debug().
-				Int("round", rounds+1).
+				Int("round", round).
 				Int("tokens.input", usage.Input).
 				Int("tokens.cached", usage.Cached).
 				Int("tokens.output", usage.Output).
@@ -170,23 +173,23 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 				Msg("Model response received")
 
 			// Emit assistant message with current round usage
-			ch <- Event{Kind: EventAssistantMessage, At: time.Now(), Message: resp, Usage: usage}
-			ch <- Event{Kind: EventUsageUpdate, At: time.Now(), Usage: use}
+			ch <- evAssistantMessage(round, resp, usage)
+			ch <- evUsageUpdate(round, use)
 
 			msgs = append(msgs, resp)
 
 			if !hasToolCalls(resp) {
 				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+				ch <- evTerminated(round, use)
 				return
 			}
 
 			// Execute tool calls with authorization
-			toolMsgs, shouldTerminate, cancelled := a.executeToolCallsWithAuth(ctx, ch, resp.ToolCalls)
+			toolMsgs, shouldTerminate, cancelled := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls)
 			if cancelled {
 				// Authorization was denied, terminate gracefully
 				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+				ch <- evTerminated(round, use)
 				return
 			}
 
@@ -195,15 +198,14 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 
 			if shouldTerminate {
 				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+				ch <- evTerminated(round, use)
 				return
 			}
-			rounds++
 		}
 
 		// Max rounds reached
 		finalResp = &Response{Status: StatusToolExecutionExceeded, Usage: use}
-		ch <- Event{Kind: EventTerminated, At: time.Now(), Usage: use}
+		ch <- evTerminated(round, use)
 	}()
 
 	return &Stream{
@@ -217,7 +219,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 }
 
 // executeToolCallsWithAuth processes tool calls with authorization from the client
-func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Event, toolCalls []schema.ToolCall) ([]*schema.Message, bool, bool) {
+func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall) ([]*schema.Message, bool, bool) {
 	log.Debug().Int("tool.calls", len(toolCalls)).Msg("Processing tool calls with authorization")
 
 	if len(toolCalls) == 0 {
@@ -241,14 +243,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 
 		// Send authorization request event
 		select {
-		case eventCh <- Event{
-			Kind:         EventToolCallStart,
-			At:           time.Now(),
-			ToolName:     toolCall.Function.Name,
-			ToolProvider: tp,
-			ToolArgs:     args,
-			AuthorizeCh:  authCh,
-		}:
+		case eventCh <- evToolCallStart(round, toolCall.Function.Name, tp, args, authCh):
 		case <-ctx.Done():
 			return resultMessages, shouldTerminate, true
 		}
@@ -287,13 +282,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 
 			// Send the tool result event for the denial
 			select {
-			case eventCh <- Event{
-				Kind:       EventToolResult,
-				At:         time.Now(),
-				Message:    resultMessage,
-				ToolName:   toolCall.Function.Name,
-				ToolOutput: denialText,
-			}:
+			case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, denialText):
 			case <-ctx.Done():
 			}
 
@@ -342,13 +331,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 			Msg("Tool result appended to transcript")
 
 		select {
-		case eventCh <- Event{
-			Kind:       EventToolResult,
-			At:         time.Now(),
-			Message:    resultMessage,
-			ToolName:   toolCall.Function.Name,
-			ToolOutput: resultMessage.Content,
-		}:
+		case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, resultMessage.Content):
 		case <-ctx.Done():
 			return resultMessages, shouldTerminate, true
 		}
@@ -384,4 +367,29 @@ func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, err
 // hasToolCalls checks if a message contains tool calls
 func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
+}
+
+// Standardized event constructors to ensure At and Round are always set
+func evAssistantMessage(round int, msg *schema.Message, usage modelclient.TokenUsage) Event {
+	return Event{Kind: EventAssistantMessage, At: time.Now(), Round: round, Message: msg, Usage: usage}
+}
+
+func evUsageUpdate(round int, usage modelclient.TokenUsage) Event {
+	return Event{Kind: EventUsageUpdate, At: time.Now(), Round: round, Usage: usage}
+}
+
+func evTerminated(round int, usage modelclient.TokenUsage) Event {
+	return Event{Kind: EventTerminated, At: time.Now(), Round: round, Usage: usage}
+}
+
+func evError(round int, err error) Event {
+	return Event{Kind: EventError, At: time.Now(), Round: round, Err: err}
+}
+
+func evToolCallStart(round int, name string, tp tools.ToolProvider, args *tools.Args, authCh chan<- AuthorizationResult) Event {
+	return Event{Kind: EventToolCallStart, At: time.Now(), Round: round, ToolName: name, ToolProvider: tp, ToolArgs: args, AuthorizeCh: authCh}
+}
+
+func evToolResult(round int, name string, message *schema.Message, output string) Event {
+	return Event{Kind: EventToolResult, At: time.Now(), Round: round, Message: message, ToolName: name, ToolOutput: output}
 }
