@@ -42,7 +42,7 @@ type App struct {
 	cancel       context.CancelCauseFunc
 }
 
-func (app *App) run(ctx context.Context) error {
+func (app *App) run(parent context.Context) error {
 	apiKey := os.Getenv("DEEPSEEK_API_KEY")
 	if apiKey == "" {
 		log.Error().Msg("DEEPSEEK_API_KEY environment variable is not set")
@@ -64,12 +64,8 @@ func (app *App) run(ctx context.Context) error {
 	}
 	log.Info().Str("workspace.root", ws.Root().Abs()).Msg("Workspace initialized")
 
-	modelName := (func() string {
-		if modelName != "" {
-			return modelName
-		}
-		return "deepseek-chat"
-	})()
+	// TODO: make configurable
+	modelName := "deepseek-chat"
 	modelClient, err := modelclient.NewDeepSeekClient(&config.ProviderConfig{
 		APIKey: apiKey,
 		Model:  modelName,
@@ -99,6 +95,10 @@ func (app *App) run(ctx context.Context) error {
 	fmt.Println("What would you like to do today?")
 	fmt.Println("Type /help for available commands or just start asking questions.")
 	fmt.Println()
+
+	ctx, cancel := context.WithCancelCause(parent)
+	app.cancel = cancel
+	defer cancel(nil)
 
 	mon := sigmon.NewSignalMonitor()
 	sigEvents := mon.Run(ctx)
@@ -253,51 +253,15 @@ eventLoop:
 				fmt.Println(m.Text())
 
 			case agent.EventToolCallStart:
-				var (
-					approved bool
-					perr     error
-				)
-				preview, perr := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
-				if perr == nil {
-					if ev.ToolProvider.IsInternal() {
-						approved = true
-						log.Info().Str("tool.name", ev.ToolName).
-							Msg("Internal tool call authorized automatically")
-					} else {
-						// Ask for explicit authorization before allowing tool execution to proceed.
-						// prov, args, err := app.
-						fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
-						log.Info().Str("tool.name", ev.ToolName).
-							Str("tool.human_name", ev.ToolProvider.HumanName()).
-							Msg("Tool requested; awaiting user authorization")
-						log.Debug().Str("tool.preview", preview).Msg("Tool preview")
-						approved, perr = console.PromptYesNo(
-							os.Stdin, os.Stdout,
-							fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
-					}
-				}
-
-				authResult := agent.AuthorizationResult{
-					Approved: approved && perr == nil,
-				}
-				switch {
-				case perr != nil:
-					authResult.Reason = fmt.Sprint("input error (%w)", perr)
-					fmt.Println("[Tool denied due to input error]")
-					log.Warn().Err(perr).Str("tool", ev.ToolName).Msg("Tool denied due to input error")
-				case !approved:
-					fmt.Println("[Tool denied by user]")
-					log.Info().Str("tool", ev.ToolName).Msg("Tool denied by user")
-				default:
-					fmt.Printf("[Tool authorized: %s]\n", ev.ToolName)
-					log.Info().Str("tool", ev.ToolName).Msg("Tool authorized by user")
-				}
-
+				authResult := app.authorizeToolCall(ctx, ev)
 				select {
 				case ev.AuthorizeCh <- authResult:
-					log.Debug().Str("tool", ev.ToolName).Bool("approved", authResult.Approved).Msg("Authorization result sent")
+					log.Debug().
+						Str("tool.name", ev.ToolName).
+						Msg("Authorization result sent")
 				case <-ctx.Done():
-					log.Info().Err(errant.Cause(ctx)).Msg("Context done before authorization could be sent")
+					log.Info().Err(errant.Cause(ctx)).
+						Msg("Context done before authorization could be sent")
 					return errant.Cause(ctx)
 				}
 
@@ -344,6 +308,61 @@ eventLoop:
 	}
 
 	return nil
+}
+
+func (app *App) authorizeToolCall(ctx context.Context, ev agent.Event) agent.AuthorizationResult {
+	preview, err := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
+	if err != nil {
+		fmt.Printf("[Tool denied due to preparation error: %s]\n%s\n", ev.ToolProvider.HumanName(), err.Error())
+		log.Warn().
+			Str("tool.name", ev.ToolName).
+			Err(err).
+			Msg("Tool denied due to preparation error")
+
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthDeniedPrepError,
+			Reason: "tool validation error",
+			Err:    err,
+		}
+	}
+
+	if ev.ToolProvider.IsInternal() {
+		fmt.Printf("[Tool authorized: %s]\n", ev.ToolProvider.HumanName())
+		log.Info().Str("tool.name", ev.ToolName).Msg("Internal tool call authorized")
+
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthInternalApproved,
+			Reason: "internal tool",
+		}
+	}
+
+	// Ask for explicit authorization before allowing tool execution to proceed.
+	fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
+	log.Info().Str("tool.name", ev.ToolName).
+		Msg("Tool requested; awaiting user authorization")
+	log.Debug().Str("tool.preview", preview).Msg("Tool preview")
+
+	approved, err := console.PromptYesNo(
+		os.Stdin, os.Stdout,
+		fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
+	if err != nil {
+		fmt.Printf("[Tool denied due to input error: %s]\n%s\n", ev.ToolProvider.HumanName(), err.Error())
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthDeniedPrepError,
+			Reason: "input error",
+			Err:    err,
+		}
+	}
+
+	if approved {
+		fmt.Printf("[Tool authorized: %s]\n", ev.ToolProvider.HumanName())
+		log.Info().Str("tool.name", ev.ToolName).Msg("Tool authorized by user")
+		return agent.AuthorizationResult{Status: agent.ToolAuthApproved}
+	}
+
+	fmt.Println("[Tool denied by user]")
+	log.Info().Str("tool.name", ev.ToolName).Msg("Tool denied by user")
+	return agent.AuthorizationResult{Status: agent.ToolAuthDeniedByUser}
 }
 
 func (app *App) handleCommand(command string) error {

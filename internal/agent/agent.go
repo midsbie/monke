@@ -58,12 +58,6 @@ const (
 	EventError                             // an error occurred; stream may end
 )
 
-// AuthorizationResult represents the result of a tool authorization request
-type AuthorizationResult struct {
-	Approved bool
-	Reason   string // optional reason for denial
-}
-
 // Event is the unit emitted over the stream
 type Event struct {
 	Kind         EventKind
@@ -186,15 +180,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			}
 
 			// Execute tool calls with authorization
-			toolMsgs, shouldTerminate, cancelled := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls)
-			if cancelled {
-				// Authorization was denied, terminate gracefully
-				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- evTerminated(round, use, StatusOK)
-				return
-			}
-
-			// Add tool messages to conversation
+			toolMsgs, shouldTerminate := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls)
 			msgs = append(msgs, toolMsgs...)
 
 			if shouldTerminate {
@@ -220,11 +206,12 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 }
 
 // executeToolCallsWithAuth processes tool calls with authorization from the client
-func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall) ([]*schema.Message, bool, bool) {
+func (a *Agent) executeToolCallsWithAuth(
+	ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall) ([]*schema.Message, bool) {
 	log.Debug().Int("tool.calls", len(toolCalls)).Msg("Processing tool calls with authorization")
 
 	if len(toolCalls) == 0 {
-		return nil, false, false
+		return nil, false
 	}
 
 	var resultMessages []*schema.Message
@@ -234,7 +221,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
 		if err != nil {
 			dumpToolCall(&toolCall, err, "Failed to prepare tool call")
-			return resultMessages, true, false
+			return resultMessages, true
 		}
 
 		dumpToolCall(&toolCall, "Prepared tool call")
@@ -246,7 +233,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 		select {
 		case eventCh <- evToolCallStart(round, toolCall.Function.Name, tp, args, authCh):
 		case <-ctx.Done():
-			return resultMessages, shouldTerminate, true
+			return resultMessages, shouldTerminate
 		}
 
 		log.Debug().
@@ -258,36 +245,31 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 		select {
 		case authResult = <-authCh:
 		case <-ctx.Done():
-			return resultMessages, shouldTerminate, true
+			return resultMessages, shouldTerminate
 		}
 
-		if !authResult.Approved {
-			denialText := fmt.Sprintf("Tool '%s' was denied by the user", toolCall.Function.Name)
-			if authResult.Reason != "" {
-				denialText += ": " + authResult.Reason
-			}
-
-			// App layer logs this at info; keep agent log at debug to avoid duplication.
+		switch authResult.Status {
+		case ToolAuthApproved:
+			// proceed
+		case ToolAuthInternalApproved:
+			// proceed
+		case ToolAuthDeniedByUser:
+			fallthrough
+		case ToolAuthDeniedPrepError:
 			log.Debug().
+				Err(authResult.Err).
 				Str("tool.name", toolCall.Function.Name).
-				Str("denial", denialText).
-				Msg("Tool authorization denied by user")
+				Str("reason", authResult.Reason).
+				Msg("Tool authorization denied")
 
-			resultMessage := &schema.Message{
-				Role:       schema.Tool,
-				Content:    denialText,
-				ToolCallID: toolCall.ID,
-				ToolName:   toolCall.Function.Name,
-			}
-			resultMessages = append(resultMessages, resultMessage)
+			return resultMessages, true
+		default:
+			log.Error().
+				Str("tool.name", toolCall.Function.Name).
+				Int("status", int(authResult.Status)).
+				Msg("Unknown tool authorization status")
 
-			// Send the tool result event for the denial
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, denialText):
-			case <-ctx.Done():
-			}
-
-			return resultMessages, shouldTerminate, true
+			return resultMessages, true
 		}
 
 		log.Debug().
@@ -334,7 +316,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 		select {
 		case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, resultMessage.Content):
 		case <-ctx.Done():
-			return resultMessages, shouldTerminate, true
+			return resultMessages, shouldTerminate
 		}
 
 		// Check if this tool result should terminate the reasoning chain
@@ -346,7 +328,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 		}
 	}
 
-	return resultMessages, shouldTerminate, false
+	return resultMessages, shouldTerminate
 }
 
 // resolveSystemPrompt resolves the system prompt from config
