@@ -118,6 +118,51 @@ func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
 	}, nil
 }
 
+// sanitizeTranscript ensures all assistant messages with tool_calls have corresponding tool result messages
+func sanitizeTranscript(msgs []*schema.Message) []*schema.Message {
+	// Track which tool call IDs we've seen tool results for
+	toolCallsSeen := make(map[string]bool)
+
+	// First pass: record all tool result messages
+	for _, msg := range msgs {
+		if msg.Role == schema.Tool && msg.ToolCallID != "" {
+			toolCallsSeen[msg.ToolCallID] = true
+		}
+	}
+
+	// Second pass: find assistant messages with unmatched tool calls
+	var fixups []*schema.Message
+	for i, msg := range msgs {
+		if msg.Role != schema.Assistant || len(msg.ToolCalls) <= 0 {
+			continue
+		}
+
+		// Check if the next messages contain all required tool results
+		for _, tc := range msg.ToolCalls {
+			if toolCallsSeen[tc.ID] {
+				continue
+			}
+
+			// Missing tool result - synthesize an error message
+			fixup := toolErrorMessage(tc, "incomplete_previous_turn", "tool call aborted")
+			fixups = append(fixups, fixup)
+			toolCallsSeen[tc.ID] = true
+
+			log.Warn().
+				Str("tool.name", tc.Function.Name).
+				Str("tool_call_id", tc.ID).
+				Int("msg_index", i).
+				Msg("Sanitizer added missing tool result message")
+		}
+	}
+
+	if len(fixups) > 0 {
+		msgs = append(msgs, fixups...)
+	}
+
+	return msgs
+}
+
 // StreamWithToolExecution starts a conversation with tool execution capabilities
 func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Message) (*Stream, error) {
 	sp, ok := a.systemPrompts[mainSystemPrompt]
@@ -126,6 +171,9 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 	} else if sp != "" {
 		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
 	}
+
+	// Sanitize transcript to ensure all tool calls have corresponding tool results
+	msgs = sanitizeTranscript(msgs)
 
 	ch := make(chan Event, 8)
 	use := modelclient.TokenUsage{}
@@ -145,8 +193,10 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			round++
 			dumpMessages(round, msgs)
 
-			// Request a model completion for this round
-			resp, usage, err := a.modelClient.Generate(ctx, msgs, a.toolRegistry.ToolInfos())
+			roundCtx, roundCancel := context.WithTimeout(ctx, a.timeout)
+			resp, usage, err := a.modelClient.Generate(roundCtx, msgs, a.toolRegistry.ToolInfos())
+			roundCancel()
+
 			if err != nil {
 				ch <- evError(round, err)
 				finalErr = err
@@ -221,7 +271,26 @@ func (a *Agent) executeToolCallsWithAuth(
 		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
 		if err != nil {
 			dumpToolCall(&toolCall, err, "Failed to prepare tool call")
-			return resultMessages, true
+
+			// Synthesize error tool message to maintain transcript invariant
+			msg := toolErrorMessage(toolCall, "prep_error", err.Error())
+			resultMessages = append(resultMessages, msg)
+
+			log.Info().
+				Str("tool.name", toolCall.Function.Name).
+				Str("tool_call_id", toolCall.ID).
+				Int("round", round).
+				Err(err).
+				Msg("Synthesized tool error message for preparation failure")
+
+			select {
+			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case <-ctx.Done():
+				return resultMessages, shouldTerminate
+			}
+
+			shouldTerminate = true
+			continue
 		}
 
 		dumpToolCall(&toolCall, "Prepared tool call")
@@ -249,81 +318,115 @@ func (a *Agent) executeToolCallsWithAuth(
 		}
 
 		switch authResult.Status {
-		case ToolAuthApproved:
-			// proceed
-		case ToolAuthInternalApproved:
-			// proceed
+		case ToolAuthApproved, ToolAuthInternalApproved:
+			// Execute the authorized tool
+			log.Debug().
+				Str("tool.name", toolCall.Function.Name).
+				Msg("Executing authorized tool")
+			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
+
+			var resultMessage *schema.Message
+			if result.Error == nil {
+				resultMessage = &schema.Message{
+					Role:       schema.Tool,
+					Content:    result.Content,
+					ToolCallID: toolCall.ID,
+					ToolName:   toolCall.Function.Name,
+				}
+				log.Debug().
+					Str("tool.name", toolCall.Function.Name).
+					Int("content.chars", len(result.Content)).
+					Msg("Tool executed successfully")
+			} else {
+				content := fmt.Sprintf("Tool execution error:\n%s", result.Content)
+				resultMessage = &schema.Message{
+					Role:       schema.Tool,
+					Content:    content,
+					ToolCallID: toolCall.ID,
+					ToolName:   toolCall.Function.Name,
+				}
+				log.Error().
+					Err(result.Error).
+					Str("tool.name", toolCall.Function.Name).
+					Msg("Tool execution failed")
+				shouldTerminate = true
+			}
+
+			resultMessages = append(resultMessages, resultMessage)
+			log.Debug().Str("tool.name", toolCall.Function.Name).
+				Int("content.chars", len(resultMessage.Content)).
+				Msg("Tool result appended to transcript")
+
+			select {
+			case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, resultMessage.Content):
+			case <-ctx.Done():
+				return resultMessages, shouldTerminate
+			}
+
+			// Check if this tool result should terminate the reasoning chain
+			if result.IsTerminating {
+				log.Debug().
+					Str("tool.name", toolCall.Function.Name).
+					Msg("Tool result indicates termination of reasoning chain")
+				shouldTerminate = true
+			}
+
 		case ToolAuthDeniedByUser:
-			fallthrough
-		case ToolAuthDeniedPrepError:
-			log.Debug().
-				Err(authResult.Err).
+			msg := toolErrorMessage(toolCall, "denied_by_user", authResult.Reason)
+			resultMessages = append(resultMessages, msg)
+
+			log.Info().
 				Str("tool.name", toolCall.Function.Name).
+				Str("tool_call_id", toolCall.ID).
+				Int("round", round).
 				Str("reason", authResult.Reason).
-				Msg("Tool authorization denied")
+				Msg("Synthesized tool error message for user denial")
 
-			return resultMessages, true
+			select {
+			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case <-ctx.Done():
+				return resultMessages, shouldTerminate
+			}
+
+			shouldTerminate = true
+
+		case ToolAuthDeniedPrepError:
+			msg := toolErrorMessage(toolCall, "input_error", authResult.Reason)
+			resultMessages = append(resultMessages, msg)
+
+			log.Info().
+				Str("tool.name", toolCall.Function.Name).
+				Str("tool_call_id", toolCall.ID).
+				Int("round", round).
+				Str("reason", authResult.Reason).
+				Err(authResult.Err).
+				Msg("Synthesized tool error message for input error")
+
+			select {
+			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case <-ctx.Done():
+				return resultMessages, shouldTerminate
+			}
+
+			shouldTerminate = true
+
 		default:
-			log.Error().
+			msg := toolErrorMessage(toolCall, "denied_unknown_status", "unknown tool authorization status")
+			resultMessages = append(resultMessages, msg)
+
+			log.Info().
 				Str("tool.name", toolCall.Function.Name).
+				Str("tool_call_id", toolCall.ID).
+				Int("round", round).
 				Int("status", int(authResult.Status)).
-				Msg("Unknown tool authorization status")
+				Msg("Synthesized tool error message for unknown status")
 
-			return resultMessages, true
-		}
-
-		log.Debug().
-			Str("tool.name", toolCall.Function.Name).
-			Msg("Executing authorized tool")
-		result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
-
-		var resultMessage *schema.Message
-		if result.Error == nil {
-			resultMessage = &schema.Message{
-				Role:       schema.Tool,
-				Content:    result.Content,
-				ToolCallID: toolCall.ID,
-				ToolName:   toolCall.Function.Name,
+			select {
+			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case <-ctx.Done():
+				return resultMessages, shouldTerminate
 			}
-			log.Debug().
-				Str("tool.name", toolCall.Function.Name).
-				Int("content.chars", len(result.Content)).
-				Msg("Tool executed successfully")
-		} else {
-			content := fmt.Sprintf("Tool execution error:\n%s",
-				result.Content)
-			resultMessage = &schema.Message{
-				Role:       schema.Tool,
-				Content:    content,
-				ToolCallID: toolCall.ID,
-				ToolName:   toolCall.Function.Name,
-			}
-			log.Error().
-				Err(result.Error).
-				Str("tool.name", toolCall.Function.Name).
-				Msg("Tool execution failed")
-			log.Debug().
-				Str("tool.name", toolCall.Function.Name).
-				Int("content.chars", len(content)).
-				Msg("Tool error content logged")
-		}
 
-		resultMessages = append(resultMessages, resultMessage)
-		log.Debug().Str("tool.name", toolCall.Function.Name).
-			Int("content.chars", len(resultMessage.Content)).
-			Msg("Tool result appended to transcript")
-
-		select {
-		case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, resultMessage.Content):
-		case <-ctx.Done():
-			return resultMessages, shouldTerminate
-		}
-
-		// Check if this tool result should terminate the reasoning chain
-		if result.IsTerminating {
-			log.Debug().
-				Str("tool.name", toolCall.Function.Name).
-				Msg("Tool result indicates termination of reasoning chain")
 			shouldTerminate = true
 		}
 	}
@@ -350,6 +453,16 @@ func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, err
 // hasToolCalls checks if a message contains tool calls
 func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
+}
+
+// toolErrorMessage creates a synthetic tool result message for denied/failed tool calls
+func toolErrorMessage(tc schema.ToolCall, code, reason string) *schema.Message {
+	return &schema.Message{
+		Role:       schema.Tool,
+		ToolCallID: tc.ID,
+		ToolName:   tc.Function.Name,
+		Content:    fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason),
+	}
 }
 
 // Standardized event constructors to ensure At and Round are always set

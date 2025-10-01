@@ -297,6 +297,7 @@ eventLoop:
 					status = "ok"
 				case agent.StatusToolExecutionExceeded:
 					status = "max_rounds_exceeded"
+					fmt.Println("\n[Agent stopped: max tool rounds exceeded]")
 				}
 				log.Info().Int("round", ev.Round).Str("status", status).Msg("Agent terminated")
 
