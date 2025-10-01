@@ -19,7 +19,8 @@ func NewDefaultRegistry(ws *workspace.Workspace) (*Registry, error) {
 	registry.Register(&RunCommandTool{WS: ws})
 
 	registry.Register(&RequestUserInputTool{})
-	registry.Register(&SignalDoneTool{})
+	// This tool may not be necesary
+	// registry.Register(&SignalDoneTool{})
 	registry.Register(&PlannerTool{})
 
 	return registry, nil
