@@ -35,14 +35,6 @@ type Config struct {
 	Timeout   time.Duration
 }
 
-// Status represents the final status of a conversation
-type Status int
-
-const (
-	StatusOK Status = iota
-	StatusToolExecutionExceeded
-)
-
 // Response contains the final result of a conversation
 type Response struct {
 	Status Status

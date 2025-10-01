@@ -301,16 +301,11 @@ eventLoop:
 					Int("tokens.output", e.Usage.Output).
 					Msg("Usage update")
 
-			case agent.EventTerminated:
-				status := "unknown"
-				switch ev.Status {
-				case agent.StatusOK:
-					status = "ok"
-				case agent.StatusToolExecutionExceeded:
-					status = "max_rounds_exceeded"
+			case agent.TerminatedEvent:
+				if e.Status == agent.StatusToolExecutionExceeded {
 					fmt.Println("\n[Agent stopped: max tool rounds exceeded]")
 				}
-				log.Info().Int("round", ev.Round).Str("status", status).Msg("Agent terminated")
+				log.Info().Int("round", e.Round).Str("status", e.Status.String()).Msg("Agent terminated")
 
 			case agent.ErrorEvent:
 				log.Error().Err(e.Err).Msg("Stream error")
