@@ -15,7 +15,8 @@ import (
 
 // TODO: make configurable
 const mainSystemPrompt = "agent"
-const maxRounds = 100
+const defaultMaxRounds = 100
+const defaultTimeout = 180 * time.Second
 
 // Agent orchestrates tool-calling loops and manages conversation flow
 // It is the single source of truth for conversation state
@@ -62,15 +63,16 @@ func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
 
 	if config == nil {
 		config = &Config{
-			MaxRounds: maxRounds,
-			Timeout:   180 * time.Second,
+			MaxRounds: defaultMaxRounds,
+			Timeout:   defaultTimeout,
 		}
 	}
+	// The following purposely not in an else block
 	if config.MaxRounds <= 0 {
-		config.MaxRounds = maxRounds
+		config.MaxRounds = defaultMaxRounds
 	}
 	if config.Timeout == 0 {
-		config.Timeout = 180 * time.Second
+		config.Timeout = defaultTimeout
 	}
 
 	sps := make(map[string]string)
