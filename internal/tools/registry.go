@@ -8,14 +8,34 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// ToolResult represents the output of a tool execution
-type ToolResult struct {
-	// Content is the main result content to return to the LLM
+// ToolResult is the interface returned by tool executions
+type ToolResult interface {
+	toolResult() // private marker method to seal the interface
+}
+
+// ToolSuccess represents a successful tool execution
+type ToolSuccess struct {
+	// Content is the result content to return to the LLM
 	Content string
-	// IsTerminating indicates whether this tool result should end the reasoning chain
+	// IsTerminating indicates whether this result should end the reasoning chain
 	IsTerminating bool
-	// Error indicates if the tool execution failed
-	Error error
+}
+
+func (ToolSuccess) toolResult() {}
+
+// ToolFailure represents a failed tool execution
+type ToolFailure struct {
+	// Err is the error that occurred during execution
+	Err error
+	// PartialContent may contain partial results before the error (optional)
+	PartialContent string
+}
+
+func (ToolFailure) toolResult() {}
+
+// Error returns the error from ToolFailure (implements error interface for convenience)
+func (f ToolFailure) Error() string {
+	return f.Err.Error()
 }
 
 // ToolProvider defines the interface that all tools must implement
@@ -36,7 +56,7 @@ type ToolProvider interface {
 
 	// Run executes the tool with the provided arguments
 	// args wraps the parsed JSON Arguments from the FunctionCall
-	Run(ctx context.Context, args *Args) *ToolResult
+	Run(ctx context.Context, args *Args) ToolResult
 }
 
 // Registry manages a collection of tool providers
@@ -95,10 +115,10 @@ func (r *Registry) PrepareToolCall(toolCall schema.ToolCall) (ToolProvider, *Arg
 }
 
 // ExecuteToolCall executes a single tool call and returns the result
-func (r *Registry) ExecuteToolCall(ctx context.Context, toolCall schema.ToolCall) *ToolResult {
+func (r *Registry) ExecuteToolCall(ctx context.Context, toolCall schema.ToolCall) ToolResult {
 	provider, args, err := r.PrepareToolCall(toolCall)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	return provider.Run(ctx, args)

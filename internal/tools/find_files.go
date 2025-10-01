@@ -76,22 +76,22 @@ func (t *FindFilesTool) Preview(ctx context.Context, args *Args) (string, error)
 }
 
 // Run executes the file finding operation
-func (t *FindFilesTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	cmd, _, err := t.buildCmd(ctx, va)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	// Execute find command
 	output, err := cmd.Output()
 	if err != nil {
-		return &ToolResult{
-			Error: fmt.Errorf("find command failed: %w", err),
+		return ToolFailure{
+			Err: fmt.Errorf("find command failed: %w", err),
 		}
 	}
 
@@ -110,8 +110,8 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) *ToolResult {
 	if va.pathRegex != "" {
 		regex, err := regexp.Compile(va.pathRegex)
 		if err != nil {
-			return &ToolResult{
-				Error: fmt.Errorf("invalid path regex: %w", err),
+			return ToolFailure{
+				Err: fmt.Errorf("invalid path regex: %w", err),
 			}
 		}
 
@@ -139,7 +139,7 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) *ToolResult {
 		finalResult = "No files found matching the criteria."
 	}
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       finalResult,
 		IsTerminating: false,
 	}

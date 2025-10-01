@@ -75,10 +75,10 @@ func (t *GrepRepoTool) Preview(ctx context.Context, args *Args) (string, error) 
 }
 
 // Run executes the repository grep operation
-func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *GrepRepoTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	// Try ripgrep first, fall back to grep
@@ -90,13 +90,13 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
 		cmdName = "rg"
 		cmd, _, err = t.buildRipgrepCommand(ctx, va)
 		if err != nil {
-			return &ToolResult{Error: fmt.Errorf("failed to build ripgrep command: %w", err)}
+			return ToolFailure{Err: fmt.Errorf("failed to build ripgrep command: %w", err)}
 		}
 	} else {
 		cmdName = "grep"
 		cmd, _, err = t.buildGrepCommand(ctx, va)
 		if err != nil {
-			return &ToolResult{Error: fmt.Errorf("failed to build grep command: %w", err)}
+			return ToolFailure{Err: fmt.Errorf("failed to build grep command: %w", err)}
 		}
 	}
 
@@ -106,13 +106,13 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
 	if err != nil {
 		// grep returns non-zero exit code when no matches found, which is not an error
 		if exitError, ok := err.(*exec.ExitError); ok && exitError.ExitCode() == 1 {
-			return &ToolResult{
+			return ToolSuccess{
 				Content:       "No matches found.",
 				IsTerminating: false,
 			}
 		}
-		return &ToolResult{
-			Error: fmt.Errorf("%s command failed: %w; stderr: %s",
+		return ToolFailure{
+			Err: fmt.Errorf("%s command failed: %w; stderr: %s",
 				cmdName, err, strings.TrimSpace(stderr.String())),
 		}
 	}
@@ -122,7 +122,7 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) *ToolResult {
 		result = "No matches found."
 	}
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       result,
 		IsTerminating: false,
 	}

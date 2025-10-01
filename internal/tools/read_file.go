@@ -69,22 +69,22 @@ func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) 
 	return fmt.Sprintf("sed -n '%d,%dp' %s", start, end, path), nil
 }
 
-func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *ReadFileTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	var data []byte
 	if va.line < 1 {
 		data, err = readCapped(va.path.Abs(), maxBytes)
 		if err != nil {
-			return &ToolResult{Error: fmt.Errorf("failed to read file: %w", err)}
+			return ToolFailure{Err: fmt.Errorf("failed to read file: %w", err)}
 		}
 	} else {
 		data, err = readLineWindow(va.path.Abs(), va.line, va.window)
 		if err != nil {
-			return &ToolResult{Error: err}
+			return ToolFailure{Err: err}
 		}
 
 		// Window output can still explode if window is large; cap anyway.
@@ -94,7 +94,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		} else {
 			data = trunc
 		}
-		return &ToolResult{Content: fence(va.path.Rel(), string(data)), IsTerminating: false}
+		return ToolSuccess{Content: fence(va.path.Rel(), string(data)), IsTerminating: false}
 	}
 
 	// Non-window read: already capped, but ensure valid UTF-8 termination note if needed
@@ -103,7 +103,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 		trunc = append(trunc, []byte(fmt.Sprintf("\n\n[output truncated to %d bytes]", maxBytes))...)
 	}
 
-	return &ToolResult{Content: fence(va.path.Rel(), string(trunc)), IsTerminating: false}
+	return ToolSuccess{Content: fence(va.path.Rel(), string(trunc)), IsTerminating: false}
 }
 
 func fence(path string, content string) string {

@@ -340,15 +340,30 @@ func (a *Agent) executeToolCallsWithAuth(
 			var schemaMsg *schema.Message
 
 			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
+			switch r := result.(type) {
+			case tools.ToolSuccess:
+				schemaMsg = a.appendToolMsg(toolCall, r.Content, r.IsTerminating)
 				log.Debug().
 					Str("tool.name", toolCall.Function.Name).
-					Int("content.chars", len(result.Content)).
+					Int("content.chars", len(r.Content)).
 					Msg("Tool executed successfully")
-			} else {
-				content := fmt.Sprintf("Tool execution error:\n%s", result.Content)
+
+				// Check if this tool result should terminate the reasoning chain
+				if r.IsTerminating {
+					log.Debug().
+						Str("tool.name", toolCall.Function.Name).
+						Msg("Tool result indicates termination of reasoning chain")
+					shouldTerminate = true
+				}
+
+			case tools.ToolFailure:
+				content := fmt.Sprintf("Tool execution error:\n%s", r.Err.Error())
+				if r.PartialContent != "" {
+					content = fmt.Sprintf("Tool execution error:\n%s\n\nPartial output:\n%s", r.Err.Error(), r.PartialContent)
+				}
 				schemaMsg = a.appendToolMsg(toolCall, content, false)
 				log.Error().
-					Err(result.Error).
+					Err(r.Err).
 					Str("tool.name", toolCall.Function.Name).
 					Msg("Tool execution failed")
 			}

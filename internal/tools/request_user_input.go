@@ -41,10 +41,10 @@ func (t *RequestUserInputTool) Preview(ctx context.Context, args *Args) (string,
 }
 
 // Run executes the user input request operation
-func (t *RequestUserInputTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *RequestUserInputTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	// Build the result content
@@ -60,7 +60,7 @@ func (t *RequestUserInputTool) Run(ctx context.Context, args *Args) *ToolResult 
 		result.WriteString(fmt.Sprintf("\nRationale: %s", va.why))
 	}
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       result.String(),
 		IsTerminating: true, // User input requests terminate reasoning
 	}

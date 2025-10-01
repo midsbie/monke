@@ -63,35 +63,35 @@ func (t *CreateFileTool) Preview(ctx context.Context, args *Args) (string, error
 	return computeDiff(va.path, "", va.newString)
 }
 
-func (t *CreateFileTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *CreateFileTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	_, exists, err := readFileText(va.path)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	rel := va.path.Rel()
 	if exists {
-		return &ToolResult{Error: fmt.Errorf("file already exists: %s", rel)}
+		return ToolFailure{Err: fmt.Errorf("file already exists: %s", rel)}
 	} else if len(va.newString) > maxWriteSize {
-		return &ToolResult{Error: fmt.Errorf(
+		return ToolFailure{Err: fmt.Errorf(
 			"content too large: %d bytes (max: %d)", len(va.newString), maxWriteSize)}
 	} else if err := t.WS.MkdirParents(va.path); err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	} else if err := os.WriteFile(va.path.Abs(), []byte(va.newString), 0o644); err != nil {
-		return &ToolResult{Error: fmt.Errorf("failed to write new file: %w", err)}
+		return ToolFailure{Err: fmt.Errorf("failed to write new file: %w", err)}
 	}
 
 	diff, err := computeDiff(va.path, "", va.newString)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       fmt.Sprintf("Created new file: %s\n\n%s", rel, diff),
 		IsTerminating: false,
 	}

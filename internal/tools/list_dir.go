@@ -62,10 +62,10 @@ func (t *ListDirTool) Preview(ctx context.Context, args *Args) (string, error) {
 	return fmt.Sprintf("ls %s %s", flags, va.workdir.Rel()), nil
 }
 
-func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *ListDirTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	root := t.WS.Root().Abs()
@@ -93,13 +93,13 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 	if !va.recursive {
 		entries, err := os.ReadDir(wd)
 		if err != nil {
-			return &ToolResult{Error: fmt.Errorf("failed to read directory: %w", err)}
+			return ToolFailure{Err: fmt.Errorf("failed to read directory: %w", err)}
 		}
 
 		for _, de := range entries {
 			select {
 			case <-ctx.Done():
-				return &ToolResult{Error: ctx.Err()}
+				return ToolFailure{Err: ctx.Err()}
 			default:
 			}
 
@@ -153,11 +153,11 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) *ToolResult {
 		})
 
 		if err != nil && err.Error() != "truncate" {
-			return &ToolResult{Error: fmt.Errorf("failed to walk directory: %w", err)}
+			return ToolFailure{Err: fmt.Errorf("failed to walk directory: %w", err)}
 		}
 	}
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       strings.TrimRight(b.String(), "\n"),
 		IsTerminating: false,
 	}

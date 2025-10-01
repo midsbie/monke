@@ -79,48 +79,48 @@ func (t *EditFileTool) Preview(ctx context.Context, args *Args) (string, error) 
 	return computeDiff(va.path, current, proposed)
 }
 
-func (t *EditFileTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *EditFileTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	current, exists, err := readFileText(va.path)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	rel := va.path.Rel()
 	if !exists {
-		return &ToolResult{Error: fmt.Errorf("file not found for edit: %s", rel)}
+		return ToolFailure{Err: fmt.Errorf("file not found for edit: %s", rel)}
 	}
 
 	occ := strings.Count(current, va.oldString)
 	if occ == 0 {
-		return &ToolResult{Error: fmt.Errorf("old_string not found in %s", rel)}
+		return ToolFailure{Err: fmt.Errorf("old_string not found in %s", rel)}
 	} else if occ > 1 {
-		return &ToolResult{Error: fmt.Errorf(
+		return ToolFailure{Err: fmt.Errorf(
 			"old_string matches %d occurrences in %s; edit requires a unique match", occ, rel)}
 	}
 
 	proposed := strings.Replace(current, va.oldString, va.newString, 1)
 	if proposed == current {
-		return &ToolResult{Error: fmt.Errorf("no changes to apply for %s", rel)}
+		return ToolFailure{Err: fmt.Errorf("no changes to apply for %s", rel)}
 	} else if len(proposed) > maxWriteSize {
-		return &ToolResult{Error: fmt.Errorf(
+		return ToolFailure{Err: fmt.Errorf(
 			"resulting file too large: %d bytes (max: %d)", len(proposed), maxWriteSize)}
 	} else if err := t.WS.MkdirParents(va.path); err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	} else if err := os.WriteFile(va.path.Abs(), []byte(proposed), 0o644); err != nil {
-		return &ToolResult{Error: fmt.Errorf("failed to write updated file: %w", err)}
+		return ToolFailure{Err: fmt.Errorf("failed to write updated file: %w", err)}
 	}
 
 	diff, err := computeDiff(va.path, current, proposed)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       fmt.Sprintf("Modified file: %s (1 replacement)\n\n%s", rel, diff),
 		IsTerminating: false,
 	}

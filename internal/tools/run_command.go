@@ -68,20 +68,20 @@ func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error
 	return fmt.Sprintf("cd %s && %s", relPath, va.command), nil
 }
 
-func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	// Check if working directory exists
 	if ok, err := t.WS.IsDir(va.workdir); err != nil {
-		return &ToolResult{
-			Error: fmt.Errorf("error determining working directory (%s): %w", va.workdir, err),
+		return ToolFailure{
+			Err: fmt.Errorf("error determining working directory (%s): %w", va.workdir, err),
 		}
 	} else if !ok {
-		return &ToolResult{
-			Error: fmt.Errorf("working directory is not a directory: %s", va.workdir),
+		return ToolFailure{
+			Err: fmt.Errorf("working directory is not a directory: %s", va.workdir),
 		}
 	}
 
@@ -124,9 +124,9 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		if cmdCtx.Err() == context.DeadlineExceeded {
 			content := fmt.Sprintf("Command timed out after %d seconds.\n\n%s",
 				defaultTimeoutSec, output)
-			return &ToolResult{
-				Content: content,
-				Error:   fmt.Errorf("command timed out"),
+			return ToolFailure{
+				Err:            fmt.Errorf("command timed out"),
+				PartialContent: content,
 			}
 		}
 
@@ -134,16 +134,16 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 		if exitError, ok := err.(*exec.ExitError); ok {
 			content := fmt.Sprintf("Command failed with exit code %d.\n\n%s",
 				exitError.ExitCode(), output)
-			return &ToolResult{
-				Content: content,
-				Error:   fmt.Errorf("command failed with exit code %d", exitError.ExitCode()),
+			return ToolFailure{
+				Err:            fmt.Errorf("command failed with exit code %d", exitError.ExitCode()),
+				PartialContent: content,
 			}
 		}
 
 		content := fmt.Sprintf("Failed to execute command: %v\n\n%s", err, output)
-		return &ToolResult{
-			Content: content,
-			Error:   fmt.Errorf("failed to execute command: %w", err),
+		return ToolFailure{
+			Err:            fmt.Errorf("failed to execute command: %w", err),
+			PartialContent: content,
 		}
 	}
 
@@ -153,7 +153,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	content += "\n\n" + output
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       content,
 		IsTerminating: false,
 	}

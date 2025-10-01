@@ -65,10 +65,10 @@ func (t *PlannerTool) Preview(ctx context.Context, args *Args) (string, error) {
 	return "", nil
 }
 
-func (t *PlannerTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *PlannerTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	var b strings.Builder
@@ -83,7 +83,7 @@ func (t *PlannerTool) Run(ctx context.Context, args *Args) *ToolResult {
 		b.WriteString(fmt.Sprintf("- %s %s\n", marker, item.description))
 	}
 
-	return &ToolResult{Content: b.String(), IsTerminating: false}
+	return ToolSuccess{Content: b.String(), IsTerminating: false}
 }
 
 type todoItem struct {

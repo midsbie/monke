@@ -37,15 +37,15 @@ func (t *SignalDoneTool) Preview(ctx context.Context, args *Args) (string, error
 }
 
 // Run executes the done signaling operation
-func (t *SignalDoneTool) Run(ctx context.Context, args *Args) *ToolResult {
+func (t *SignalDoneTool) Run(ctx context.Context, args *Args) ToolResult {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return &ToolResult{Error: err}
+		return ToolFailure{Err: err}
 	}
 
 	result := fmt.Sprintf("Task completed: %s", va.summary)
 
-	return &ToolResult{
+	return ToolSuccess{
 		Content:       result,
 		IsTerminating: true, // This tool terminates reasoning
 	}
