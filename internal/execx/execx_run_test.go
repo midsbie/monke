@@ -114,6 +114,20 @@ func TestHelperProcess(t *testing.T) {
 		time.Sleep(60 * time.Second)
 		os.Exit(0)
 
+	case "empty":
+		// produces no output
+		os.Exit(0)
+
+	case "unicode":
+		// unicode <text> - prints unicode text
+		fmt.Print(strings.Join(cmdArgs[1:], " "))
+		os.Exit(0)
+
+	case "notfound":
+		// tries to exec a non-existent command
+		_ = exec.Command("/nonexistent/command").Run()
+		os.Exit(1)
+
 	default:
 		fmt.Fprintln(os.Stderr, "unknown helper command:", cmdArgs[0])
 		os.Exit(3)
@@ -309,6 +323,309 @@ func TestRun_WorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestRun_InvalidSpec_EmptyProg(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := Run(ctx, Spec{})
+	if err == nil || !strings.Contains(err.Error(), "empty Prog") {
+		t.Fatalf("expected invalid spec error; got %v", err)
+	}
+}
+
+func TestRun_EmptyOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("empty")
+	spec.Mode = Combine
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if res.Combined != "" {
+		t.Fatalf("expected empty output; got %q", res.Combined)
+	}
+}
+
+func TestRun_Split_EmptyStreams(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("empty")
+	spec.Mode = Split
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if res.Stdout != "" || res.Stderr != "" {
+		t.Fatalf("expected empty streams; got stdout=%q stderr=%q", res.Stdout, res.Stderr)
+	}
+}
+
+func TestRun_Unicode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	unicode := "Hello 世界 🌍 Слава Україні!"
+	spec := launchHelper("unicode", unicode)
+	spec.Mode = Combine
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if res.Combined != unicode {
+		t.Fatalf("unicode mismatch: want %q got %q", unicode, res.Combined)
+	}
+}
+
+func TestRun_Split_OnlyStdout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("stdout", "100")
+	spec.Mode = Split
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if len(res.Stdout) != 100 {
+		t.Fatalf("expected 100 bytes on stdout; got %d", len(res.Stdout))
+	}
+	if res.Stderr != "" {
+		t.Fatalf("expected empty stderr; got %d bytes", len(res.Stderr))
+	}
+}
+
+func TestRun_Split_OnlyStderr(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("stderr", "100")
+	spec.Mode = Split
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if len(res.Stderr) != 100 {
+		t.Fatalf("expected 100 bytes on stderr; got %d", len(res.Stderr))
+	}
+	if res.Stdout != "" {
+		t.Fatalf("expected empty stdout; got %d bytes", len(res.Stdout))
+	}
+}
+
+func TestRun_Truncation_BoundaryExact(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("stdout", "1000")
+	spec.Mode = Combine
+	spec.MaxCaptureBytes = 1000
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	// At exact boundary, copyWithLimit will read exactly MaxCaptureBytes and then try to read more.
+	// Since it read exactly max bytes, it will mark as truncated. This is expected behavior.
+	if len(res.Combined) != 1000+len(ErrPrefixTruncated) {
+		t.Fatalf("expected 1000 bytes + truncation suffix; got %d", len(res.Combined))
+	}
+}
+
+func TestRun_Truncation_BothStreams_Split(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("interleave", "100")
+	spec.Mode = Split
+	spec.MaxCaptureBytes = 50
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if !strings.HasSuffix(res.Stdout, ErrPrefixTruncated) {
+		t.Fatalf("expected stdout truncation; got %q", tail(res.Stdout, 40))
+	}
+	if !strings.HasSuffix(res.Stderr, ErrPrefixTruncated) {
+		t.Fatalf("expected stderr truncation; got %q", tail(res.Stderr, 40))
+	}
+}
+
+func TestRun_EnvInheritance_Nil(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Set a unique env var in current process that child should inherit
+	testEnvKey := "EXECX_TEST_INHERIT_" + strconv.Itoa(int(time.Now().UnixNano()))
+	os.Setenv(testEnvKey, "inherited_value")
+	os.Setenv("GO_WANT_HELPER_PROCESS", "1") // needed for helper to run
+	defer func() {
+		os.Unsetenv(testEnvKey)
+		os.Unsetenv("GO_WANT_HELPER_PROCESS")
+	}()
+
+	// Don't use launchHelper since it sets Env explicitly
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatalf("failed to get executable: %v", err)
+	}
+	spec := Spec{
+		Prog: self,
+		Args: []string{"-test.run=TestHelperProcess", "--", "printenv"},
+		Env:  nil, // should inherit from parent
+		Mode: Combine,
+	}
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	// Should see our test env var
+	if !strings.Contains(res.Combined, testEnvKey+"=inherited_value") {
+		t.Fatalf("env should inherit; missing %s in output", testEnvKey)
+	}
+}
+
+func TestRun_InvalidDir(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("echo", "test")
+	spec.Dir = "/nonexistent/directory/path"
+	_, err := Run(ctx, spec)
+	if err == nil {
+		t.Fatalf("expected error for invalid directory")
+	}
+}
+
+func TestRun_ContextCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	spec := launchHelper("sleepms", "60000")
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+
+	res, err := Run(ctx, spec)
+	if err == nil {
+		t.Fatalf("expected error on context cancellation")
+	}
+	// Context cancellation results in process being killed, which manifests as signal
+	if res.ExitCode == 0 {
+		t.Fatalf("expected non-zero exit code on cancellation; got %d", res.ExitCode)
+	}
+}
+
+func TestRun_InvalidMode_DefaultsToCombine(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("echo", "test")
+	spec.Mode = Mode(999) // invalid mode
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	// Should default to Combine and populate Combined field
+	if res.Combined == "" {
+		t.Fatalf("expected Combined to be populated with invalid mode")
+	}
+	if res.Stdout != "" || res.Stderr != "" {
+		t.Fatalf("expected Split fields to be empty with invalid mode")
+	}
+}
+
+func TestRun_CommandStringFormatting(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("echo", "arg1", "arg2", "arg3")
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if !strings.Contains(res.Command, "arg1") {
+		t.Fatalf("Command string should contain args; got %q", res.Command)
+	}
+}
+
+func TestRun_DurationConsistency(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("sleepms", "50")
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	calculatedDuration := res.FinishedAt.Sub(res.StartedAt)
+	if res.Duration != calculatedDuration {
+		t.Fatalf("Duration mismatch: Duration=%v, calculated=%v", res.Duration, calculatedDuration)
+	}
+	if res.Duration < 50*time.Millisecond {
+		t.Fatalf("Duration too short: %v", res.Duration)
+	}
+}
+
+func TestRun_ConcurrentExecution(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	const concurrency = 10
+	results := make(chan error, concurrency)
+
+	for i := 0; i < concurrency; i++ {
+		go func(n int) {
+			spec := launchHelper("echo", fmt.Sprintf("test-%d", n))
+			_, err := Run(ctx, spec)
+			results <- err
+		}(i)
+	}
+
+	for i := 0; i < concurrency; i++ {
+		if err := <-results; err != nil {
+			t.Fatalf("concurrent run %d failed: %v", i, err)
+		}
+	}
+}
+
+func TestRun_MaxCaptureBytesZero_UsesDefault(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("stdout", "100")
+	spec.MaxCaptureBytes = 0 // should use default
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if len(res.Combined) != 100 {
+		t.Fatalf("expected 100 bytes; got %d", len(res.Combined))
+	}
+}
+
+func TestRun_Split_BothStreamsLarge(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	spec := launchHelper("interleave", "200")
+	spec.Mode = Split
+	res, err := Run(ctx, spec)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	// Each stream should have 200 lines
+	outLines := strings.Count(res.Stdout, "\n")
+	errLines := strings.Count(res.Stderr, "\n")
+	if outLines != 200 {
+		t.Fatalf("expected 200 stdout lines; got %d", outLines)
+	}
+	if errLines != 200 {
+		t.Fatalf("expected 200 stderr lines; got %d", errLines)
+	}
+}
+
 func TestRunShell_WrapsScriptAndCommandString_UnixOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("RunShell disabled on Windows")
@@ -334,13 +651,62 @@ func TestRunShell_WrapsScriptAndCommandString_UnixOnly(t *testing.T) {
 	}
 }
 
-func TestRun_InvalidSpec_EmptyProg(t *testing.T) {
+func TestRunShell_MultilineScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("RunShell disabled on Windows")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err := Run(ctx, Spec{})
-	if err == nil || !strings.Contains(err.Error(), "empty Prog") {
-		t.Fatalf("expected invalid spec error; got %v", err)
+	script := `
+		x=10
+		y=20
+		echo -n $((x + y))
+	`
+	res, err := RunShell(ctx, script, nil)
+	if err != nil {
+		t.Fatalf("RunShell error: %v", err)
+	}
+	if !strings.Contains(res.Combined, "30") {
+		t.Fatalf("unexpected output: %q", res.Combined)
+	}
+}
+
+func TestRunShell_OptFunction(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("RunShell disabled on Windows")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	script := "echo -n test"
+	res, err := RunShell(ctx, script, func(s *Spec) {
+		s.Mode = Split
+		s.MaxCaptureBytes = 100
+	})
+	if err != nil {
+		t.Fatalf("RunShell error: %v", err)
+	}
+	// Mode was changed to Split, so Stdout should be populated
+	if res.Stdout != "test" {
+		t.Fatalf("expected stdout='test'; got %q", res.Stdout)
+	}
+}
+
+func TestRunShell_ErrorInScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("RunShell disabled on Windows")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	script := "exit 42"
+	res, err := RunShell(ctx, script, nil)
+	if err == nil {
+		t.Fatalf("expected error from failing script")
+	}
+	if res.ExitCode != 42 {
+		t.Fatalf("expected exit code 42; got %d", res.ExitCode)
 	}
 }
 
