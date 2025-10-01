@@ -163,6 +163,62 @@ func (e *Editor) ReadLine(ctx context.Context, prompt string) (string, error) {
 	}
 }
 
+// Clear erases the previously rendered prompt and buffer from the terminal and resets the cursor to
+// the beginning of the cleared block.  It does not stop or coordinate with an active ReadLine loop;
+// if Clear is invoked while ReadLine is running, the editor may immediately redraw and overwrite
+// the cleared region, possibly corrupting the cursor position.  Callers should cancel or complete
+// any ReadLine operation before invoking Clear.
+func (e *Editor) Clear() error {
+	// Recompute size each render so resizes are applied promptly.
+	e.ensureSize()
+
+	// Ensure sane defaults
+	if e.lastRows <= 0 {
+		e.lastRows = 1
+	}
+	if e.lastCursorRow < 0 {
+		e.lastCursorRow = 0
+	}
+
+	// Move to beginning of current row
+	if _, err := fmt.Fprint(e.out, carriageReturn); err != nil {
+		return err
+	}
+
+	// Move up to the top of the previously rendered block
+	if e.lastCursorRow > 0 {
+		if _, err := fmt.Fprintf(e.out, cursorUpFmt, e.lastCursorRow); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprint(e.out, carriageReturn); err != nil {
+			return err
+		}
+	}
+
+	// Clear the previous block from top to bottom without scrolling
+	for i := 0; i < e.lastRows; i++ {
+		if _, err := fmt.Fprint(e.out, clearLine); err != nil {
+			return err
+		}
+		if i < e.lastRows-1 {
+			if _, err := fmt.Fprint(e.out, cursorDownAndCR); err != nil {
+				return err
+			}
+		}
+	}
+	// Return to the top of the block
+	if e.lastRows > 1 {
+		if _, err := fmt.Fprintf(e.out, cursorUpFmt, e.lastRows-1); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprint(e.out, carriageReturn); err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func (e *Editor) submit() (string, error) {
 	// Ensure the newline lands after the entire rendered block.
 	e.cursor = len(e.buf)
@@ -312,50 +368,7 @@ func isWord(r rune) bool {
 
 // TODO: implement incremental rendering to reduce flicker
 func (e *Editor) render() error {
-	// Recompute size each render so resizes are applied promptly.
-	e.ensureSize()
-
-	// Ensure sane defaults
-	if e.lastRows <= 0 {
-		e.lastRows = 1
-	}
-	if e.lastCursorRow < 0 {
-		e.lastCursorRow = 0
-	}
-
-	// Move to beginning of current row
-	if _, err := fmt.Fprint(e.out, carriageReturn); err != nil {
-		return err
-	}
-
-	// Move up to the top of the previously rendered block
-	if e.lastCursorRow > 0 {
-		if _, err := fmt.Fprintf(e.out, cursorUpFmt, e.lastCursorRow); err != nil {
-			return err
-		}
-		if _, err := fmt.Fprint(e.out, carriageReturn); err != nil {
-			return err
-		}
-	}
-
-	// Clear the previous block from top to bottom without scrolling
-	for i := 0; i < e.lastRows; i++ {
-		if _, err := fmt.Fprint(e.out, clearLine); err != nil {
-			return err
-		}
-		if i < e.lastRows-1 {
-			if _, err := fmt.Fprint(e.out, cursorDownAndCR); err != nil {
-				return err
-			}
-		}
-	}
-	// Return to the top of the block
-	if e.lastRows > 1 {
-		if _, err := fmt.Fprintf(e.out, cursorUpFmt, e.lastRows-1); err != nil {
-			return err
-		}
-	}
-	if _, err := fmt.Fprint(e.out, carriageReturn); err != nil {
+	if err := e.Clear(); err != nil {
 		return err
 	}
 
