@@ -14,7 +14,8 @@ import (
 
 var _ ToolProvider = (*EditFileTool)(nil)
 
-// EditFileTool now performs safe literal edits instead of shelling out to `patch`.
+// EditFileTool performs safe literal edits on existing files.
+// It rejects attempts to edit files that do not exist.
 type EditFileTool struct{ WS *workspace.Workspace }
 
 type editArgs struct {
@@ -27,16 +28,16 @@ func (t *EditFileTool) ToolInfo() *schema.ToolInfo {
 	return makeToolInfo(
 		"EDIT_FILE",
 		`
-Create or edit a file by applying an exact literal replacement.
+Edit a file by applying an exact literal replacement.
 
 Behavior:
-- If old_string is omitted or empty, a new file is created with new_string; fails if file already
-  exists.
-- Otherwise, exactly one occurrence of old_string in the target file is replaced with new_string`,
+- Exactly one occurrence of old_string in the target file is replaced with new_string.
+- Fails if file does not exist.
+- Fails if old_string is empty or not found.`,
 		map[string]*schema.ParameterInfo{
-			"path":       str("Workspace-relative path to the file to modify/create", true),
-			"old_string": str("Exact literal text to replace. Empty ONLY when creating a new file.", false),
-			"new_string": str("Exact literal replacement text or full file content when creating", true),
+			"path":       str("Workspace-relative path to the file to modify", true),
+			"old_string": str("MUST be the exact literal text to replace, including all whitespace, indentation, newlines, and surrounding code", true),
+			"new_string": str("Exact literal replacement text", true),
 		},
 		nil,
 	)
@@ -58,30 +59,21 @@ func (t *EditFileTool) Preview(ctx context.Context, args *Args) (string, error) 
 	}
 
 	rel := va.path.Rel()
-	if va.oldString == "" {
-		if exists {
-			return "", fmt.Errorf("attempted to create file that already exists: %s", rel)
-		}
-	} else if !exists {
+	if !exists {
 		return "", fmt.Errorf("file not found for edit: %s", rel)
 	}
 
-	var proposed string
-	if !exists {
-		proposed = va.newString
-	} else {
-		occ := strings.Count(current, va.oldString)
-		if occ == 0 {
-			return "", fmt.Errorf("old_string not found in %s", rel)
-		} else if occ > 1 {
-			return "", fmt.Errorf(
-				"old_string matches %d occurrences in %s; edit requires a unique match", occ, rel)
-		}
+	occ := strings.Count(current, va.oldString)
+	if occ == 0 {
+		return "", fmt.Errorf("old_string not found in %s", rel)
+	} else if occ > 1 {
+		return "", fmt.Errorf(
+			"old_string matches %d occurrences in %s; edit requires a unique match", occ, rel)
+	}
 
-		proposed = strings.Replace(current, va.oldString, va.newString, 1)
-		if proposed == current {
-			return "", fmt.Errorf("no changes to apply for %s", rel)
-		}
+	proposed := strings.Replace(current, va.oldString, va.newString, 1)
+	if proposed == current {
+		return "", fmt.Errorf("no changes to apply for %s", rel)
 	}
 
 	return computeDiff(va.path, current, proposed)
@@ -99,29 +91,6 @@ func (t *EditFileTool) Run(ctx context.Context, args *Args) *ToolResult {
 	}
 
 	rel := va.path.Rel()
-	if va.oldString == "" {
-		if exists {
-			return &ToolResult{Error: fmt.Errorf("attempted to create file that already exists: %s", rel)}
-		} else if len(va.newString) > maxWriteSize {
-			return &ToolResult{Error: fmt.Errorf(
-				"new_string too large: %d bytes (max: %d)", len(va.newString), maxWriteSize)}
-		} else if err := t.WS.MkdirParents(va.path); err != nil {
-			return &ToolResult{Error: err}
-		} else if err := os.WriteFile(va.path.Abs(), []byte(va.newString), 0o644); err != nil {
-			return &ToolResult{Error: fmt.Errorf("failed to write new file: %w", err)}
-		}
-
-		diff, err := computeDiff(va.path, "", va.newString)
-		if err != nil {
-			return &ToolResult{Error: err}
-		}
-
-		return &ToolResult{
-			Content:       fmt.Sprintf("Created new file: %s\n\n%s", rel, diff),
-			IsTerminating: false,
-		}
-	}
-
 	if !exists {
 		return &ToolResult{Error: fmt.Errorf("file not found for edit: %s", rel)}
 	}
@@ -171,24 +140,17 @@ func (t *EditFileTool) validateAndNormalizeArgs(args *Args) (*editArgs, error) {
 		return nil, fmt.Errorf("path must be workspace-relative, not absolute")
 	}
 
-	oldString := args.String("old_string", "")
-	var path workspace.Path
-	if oldString == "" {
-		// allow non-existent targets; only disallow existing dirs
-		path, err = t.WS.Resolve(filePath)
-		if err != nil {
-			return nil, err
-		}
+	// must be an existing file
+	path, err := resolveFile(t.WS, filePath)
+	if err != nil {
+		return nil, err
+	}
 
-		if ok, err := t.WS.IsDir(path); err == nil && ok {
-			return nil, fmt.Errorf("path is a directory: %s", path.Rel())
-		}
-	} else {
-		// must be an existing file
-		path, err = resolveFile(t.WS, filePath)
-		if err != nil {
-			return nil, err
-		}
+	oldString, err := args.RequiredString("old_string")
+	if err != nil {
+		return nil, err
+	} else if strings.TrimSpace(oldString) == "" {
+		return nil, fmt.Errorf("old_string cannot be empty")
 	}
 
 	newString, err := args.RequiredString("new_string")
