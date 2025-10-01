@@ -403,9 +403,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Err(err).
 				Msg("Synthesized tool error message for preparation failure")
 
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
 			}
 
@@ -443,9 +441,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				log.Error().Err(appendErr).Msg("Failed to append auth error tool message")
 			}
 
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
 			}
 
@@ -455,9 +451,7 @@ func (a *Agent) executeToolCallsWithAuth(
 
 		switch authResult.Status {
 		case ToolAuthApproved, ToolAuthInternalApproved:
-			select {
-			case eventCh <- evToolCallStart(round, toolCall.Function.Name, preview):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolCallStart(round, toolCall.Function.Name, preview)) {
 				return shouldTerminate
 			}
 
@@ -526,9 +520,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Int("content.chars", len(schemaMsg.Content)).
 				Msg("Tool result appended to transcript")
 
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
 			}
 
@@ -565,9 +557,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Str("reason", authResult.Reason).
 				Msg("Synthesized tool error message for user denial")
 
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
 			}
 
@@ -599,9 +589,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Err(authResult.Err).
 				Msg("Synthesized tool error message for input error")
 
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
 			}
 
@@ -632,9 +620,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Int("status", int(authResult.Status)).
 				Msg("Synthesized tool error message for unknown status")
 
-			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
-			case <-ctx.Done():
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
 			}
 
@@ -664,6 +650,16 @@ func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, err
 // hasToolCalls checks if a message contains tool calls
 func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
+}
+
+// sendEvent returns true if the context is done (caller should abort), false otherwise
+func sendEvent(ctx context.Context, ch chan<- Event, ev Event) bool {
+	select {
+	case ch <- ev:
+		return false
+	case <-ctx.Done():
+		return true
+	}
 }
 
 // toolErrorMessage creates a synthetic tool result message for denied/failed tool calls
