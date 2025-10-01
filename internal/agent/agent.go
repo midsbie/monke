@@ -49,34 +49,6 @@ type Response struct {
 	Usage  modelclient.TokenUsage
 }
 
-// EventKind enumerates all stream events
-type EventKind int
-
-const (
-	EventAssistantMessage EventKind = iota // full assistant turn from the model
-	EventToolCallStart                     // about to execute a tool call
-	EventToolResult                        // tool result available
-	EventUsageUpdate                       // cumulative token usage update
-	EventTerminated                        // reasoning chain terminated normally
-	EventError                             // an error occurred; stream may end
-)
-
-// Event is the unit emitted over the stream
-type Event struct {
-	Kind         EventKind
-	At           time.Time       // event timestamp
-	Round        int             // current round (1-based); 0 if not applicable
-	Message      *schema.Message // for assistant/tool messages (raw, unwrapped)
-	ToolName     string
-	ToolProvider tools.ToolProvider         // when Kind == EventToolCallStart
-	ToolArgs     *tools.Args                // when Kind == EventToolCallStart
-	ToolOutput   string                     // when Kind == EventToolResult (truncated or full)
-	Usage        modelclient.TokenUsage     // cumulative; filled on updates and final
-	Err          error                      // when Kind == EventError
-	AuthorizeCh  chan<- AuthorizationResult // channel to send authorization result on EventToolCallStart
-	Status       Status                     // when Kind == EventTerminated
-}
-
 // Stream handle allowing consumers to range over events and wait for a final summary
 type Stream struct {
 	C      <-chan Event
@@ -652,16 +624,6 @@ func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
 }
 
-// sendEvent returns true if the context is done (caller should abort), false otherwise
-func sendEvent(ctx context.Context, ch chan<- Event, ev Event) bool {
-	select {
-	case ch <- ev:
-		return false
-	case <-ctx.Done():
-		return true
-	}
-}
-
 // toolErrorMessage creates a synthetic tool result message for denied/failed tool calls
 func toolErrorMessage(tc schema.ToolCall, code, reason string) *schema.Message {
 	return &schema.Message{
@@ -670,29 +632,4 @@ func toolErrorMessage(tc schema.ToolCall, code, reason string) *schema.Message {
 		ToolName:   tc.Function.Name,
 		Content:    fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason),
 	}
-}
-
-// Standardized event constructors to ensure At and Round are always set
-func evAssistantMessage(round int, msg *schema.Message, usage modelclient.TokenUsage) Event {
-	return Event{Kind: EventAssistantMessage, At: time.Now(), Round: round, Message: msg, Usage: usage}
-}
-
-func evUsageUpdate(round int, usage modelclient.TokenUsage) Event {
-	return Event{Kind: EventUsageUpdate, At: time.Now(), Round: round, Usage: usage}
-}
-
-func evTerminated(round int, usage modelclient.TokenUsage, status Status) Event {
-	return Event{Kind: EventTerminated, At: time.Now(), Round: round, Usage: usage, Status: status}
-}
-
-func evError(round int, err error) Event {
-	return Event{Kind: EventError, At: time.Now(), Round: round, Err: err}
-}
-
-func evToolCallStart(round int, name string, preview string) Event {
-	return Event{Kind: EventToolCallStart, At: time.Now(), Round: round, ToolName: name, ToolOutput: preview}
-}
-
-func evToolResult(round int, name string, message *schema.Message, output string) Event {
-	return Event{Kind: EventToolResult, At: time.Now(), Round: round, Message: message, ToolName: name, ToolOutput: output}
 }

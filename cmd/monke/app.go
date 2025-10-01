@@ -273,28 +273,32 @@ eventLoop:
 				break eventLoop
 			}
 
-			switch ev.Kind {
-			case agent.EventAssistantMessage:
-				log.Info().Int("tokens.input", ev.Usage.Input).
-					Int("tokens.output", ev.Usage.Output).
-					Int("tokens.cached", ev.Usage.Cached).
+			switch e := ev.(type) {
+			case agent.AssistantMessageEvent:
+				log.Info().Int("tokens.input", e.Usage.Input).
+					Int("tokens.output", e.Usage.Output).
+					Int("tokens.cached", e.Usage.Cached).
 					Msg("Assistant message received")
 				// Extract text content from the message
-				if ev.Message != nil {
-					fmt.Println(modelclient.TextFromMessage(ev.Message))
+				if e.Message != nil {
+					fmt.Println(modelclient.TextFromMessage(e.Message))
 				}
 
-			case agent.EventToolResult:
-				fmt.Println(ev.ToolOutput)
-				fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
-				log.Info().Str("tool", ev.ToolName).Msg("Tool execution finished")
+			case agent.ToolCallStartEvent:
+				// Tool call start is handled internally by the agent now
+				log.Debug().Str("tool", e.Name).Msg("Tool call started")
 
-			case agent.EventUsageUpdate:
+			case agent.ToolResultEvent:
+				fmt.Println(e.Output)
+				fmt.Printf("\n[Tool ended: %s]\n", e.Name)
+				log.Info().Str("tool", e.Name).Msg("Tool execution finished")
+
+			case agent.UsageUpdateEvent:
 				fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",
-					ev.Usage.Input, ev.Usage.Cached, ev.Usage.Output)
-				log.Debug().Int("tokens.input", ev.Usage.Input).
-					Int("tokens.cached", ev.Usage.Cached).
-					Int("tokens.output", ev.Usage.Output).
+					e.Usage.Input, e.Usage.Cached, e.Usage.Output)
+				log.Debug().Int("tokens.input", e.Usage.Input).
+					Int("tokens.cached", e.Usage.Cached).
+					Int("tokens.output", e.Usage.Output).
 					Msg("Usage update")
 
 			case agent.EventTerminated:
@@ -308,9 +312,9 @@ eventLoop:
 				}
 				log.Info().Int("round", ev.Round).Str("status", status).Msg("Agent terminated")
 
-			case agent.EventError:
-				log.Error().Err(ev.Err).Msg("Stream error")
-				return fmt.Errorf("stream error: %w", ev.Err)
+			case agent.ErrorEvent:
+				log.Error().Err(e.Err).Msg("Stream error")
+				return fmt.Errorf("stream error: %w", e.Err)
 			}
 		}
 	}
