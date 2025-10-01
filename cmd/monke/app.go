@@ -261,14 +261,14 @@ eventLoop:
 				if perr == nil {
 					if ev.ToolProvider.IsInternal() {
 						approved = true
-						log.Info().Str("tool", ev.ToolName).
+						log.Info().Str("tool.name", ev.ToolName).
 							Msg("Internal tool call authorized automatically")
 					} else {
 						// Ask for explicit authorization before allowing tool execution to proceed.
 						// prov, args, err := app.
 						fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
-						log.Info().Str("tool", ev.ToolName).
-							Str("human", ev.ToolProvider.HumanName()).
+						log.Info().Str("tool.name", ev.ToolName).
+							Str("tool.human_name", ev.ToolProvider.HumanName()).
 							Msg("Tool requested; awaiting user authorization")
 						log.Debug().Str("tool.preview", preview).Msg("Tool preview")
 						approved, perr = console.PromptYesNo(
