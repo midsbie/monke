@@ -165,7 +165,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 				Int("tokens.input", usage.Input).
 				Int("tokens.cached", usage.Cached).
 				Int("tokens.output", usage.Output).
-				Str("content", resp.Content).
+				Int("content.chars", len(resp.Content)).
+				Int("tool.calls", len(resp.ToolCalls)).
 				Msg("Model response received")
 
 			// Emit assistant message with current round usage
@@ -270,7 +271,8 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 				denialText += ": " + authResult.Reason
 			}
 
-			log.Info().
+			// App layer logs this at info; keep agent log at debug to avoid duplication.
+			log.Debug().
 				Str("tool.name", toolCall.Function.Name).
 				Str("denial", denialText).
 				Msg("Tool authorization denied by user")
@@ -313,6 +315,7 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 			}
 			log.Debug().
 				Str("tool.name", toolCall.Function.Name).
+				Int("content.chars", len(result.Content)).
 				Msg("Tool executed successfully")
 		} else {
 			content := fmt.Sprintf("Tool execution error:\n%s",
@@ -329,11 +332,14 @@ func (a *Agent) executeToolCallsWithAuth(ctx context.Context, eventCh chan<- Eve
 				Msg("Tool execution failed")
 			log.Debug().
 				Str("tool.name", toolCall.Function.Name).
-				Msg(content)
+				Int("content.chars", len(content)).
+				Msg("Tool error content logged")
 		}
 
 		resultMessages = append(resultMessages, resultMessage)
-		log.Debug().Msg(result.Content) // also log the tool output content
+		log.Debug().Str("tool.name", toolCall.Function.Name).
+			Int("content.chars", len(resultMessage.Content)).
+			Msg("Tool result appended to transcript")
 
 		select {
 		case eventCh <- Event{

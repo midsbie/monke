@@ -21,6 +21,7 @@ import (
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/ioline"
+	"github.com/rs/zerolog/log"
 )
 
 type Role string
@@ -44,35 +45,45 @@ type App struct {
 func (app *App) run(ctx context.Context) error {
 	apiKey := os.Getenv("DEEPSEEK_API_KEY")
 	if apiKey == "" {
+		log.Error().Msg("DEEPSEEK_API_KEY environment variable is not set")
 		return fmt.Errorf("DEEPSEEK_API_KEY environment variable is not set")
 	}
 
 	promptsDir := os.Getenv("MONKE_PROMPTS_DIR")
 	app.promptLoader = prompts.NewLoader(promptsDir)
+	if promptsDir != "" {
+		log.Info().Str("prompts.dir", promptsDir).Msg("Using custom prompts directory")
+	} else {
+		log.Info().Msg("Using embedded prompts only (MONKE_PROMPTS_DIR not set)")
+	}
 
 	// Workspace sandbox: use the CWD at startup as the workspace root (MVP decision)
 	ws, err := workspace.NewFromCWD()
 	if err != nil {
 		return fmt.Errorf("failed to initialize workspace: %w", err)
 	}
+	log.Info().Str("workspace.root", ws.Root().Abs()).Msg("Workspace initialized")
 
+	modelName := (func() string {
+		if modelName != "" {
+			return modelName
+		}
+		return "deepseek-chat"
+	})()
 	modelClient, err := modelclient.NewDeepSeekClient(&config.ProviderConfig{
 		APIKey: apiKey,
-		Model: (func() string {
-			if modelName != "" {
-				return modelName
-			}
-			return "deepseek-chat"
-		})(),
+		Model:  modelName,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create model client: %w", err)
 	}
+	log.Info().Str("model", modelName).Msg("Model client created")
 
 	toolRegistry, err := tools.NewDefaultRegistry(ws)
 	if err != nil {
 		return fmt.Errorf("failed to create tool registry: %w", err)
 	}
+	log.Info().Int("tools.count", len(toolRegistry.ToolInfos())).Msg("Tool registry initialized")
 
 	agcfg := &agent.Config{
 		MaxRounds: maxToolRounds,
@@ -80,6 +91,7 @@ func (app *App) run(ctx context.Context) error {
 	if app.agent, err = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, agcfg); err != nil {
 		return fmt.Errorf("failed to create agent: %w", err)
 	}
+	log.Info().Int("agent.max_rounds", maxToolRounds).Msg("Agent created")
 
 	fmt.Println("Welcome to Monke - Your Code Agent!")
 	fmt.Println("Connected to DeepSeek! Ready to help with your code.")
@@ -90,13 +102,16 @@ func (app *App) run(ctx context.Context) error {
 
 	mon := sigmon.NewSignalMonitor()
 	sigEvents := mon.Run(ctx)
+	log.Info().Msg("Signal monitor started")
 
 	go func() {
 		for e := range sigEvents {
 			switch e {
 			case sigmon.FirstInterrupt:
 				fmt.Println("\n(Hit ^C again to quit)")
+				log.Warn().Msg("First interrupt received; waiting for confirmation")
 			case sigmon.Terminate:
+				log.Warn().Msg("Termination signal received; cancelling context")
 				app.cancel(ErrTerminated)
 			}
 		}
@@ -113,6 +128,7 @@ func (app *App) run(ctx context.Context) error {
 			line, err := ed.ReadLine(ctx, "> ")
 			switch {
 			case err == context.Canceled || errors.Is(err, ErrTerminated) || errors.Is(err, ErrQuit):
+				log.Info().Err(err).Msg("Context cancelled; exiting input loop")
 				return err
 
 			case err == io.EOF:
@@ -121,6 +137,7 @@ func (app *App) run(ctx context.Context) error {
 				// Submit if user typed something then hit ^D
 				if len(trimmed) > 0 {
 					input.WriteString(trimmed)
+					log.Debug().Msg("EOF after input; submitting line")
 					break
 				}
 
@@ -128,13 +145,16 @@ func (app *App) run(ctx context.Context) error {
 				if !eofArmed {
 					eofArmed = true
 					fmt.Println("\n(Hit ^D again to quit)")
+					log.Warn().Msg("EOF received; armed for quit on next EOF")
 					continue
 				}
 
+				log.Warn().Msg("Second EOF received; terminating")
 				app.cancel(ErrTerminated)
 				return context.Cause(ctx)
 
 			case err != nil:
+				log.Error().Err(err).Msg("Read error from editor")
 				return fmt.Errorf("read error: %w", err)
 			}
 
@@ -145,6 +165,7 @@ func (app *App) run(ctx context.Context) error {
 				input.WriteString(strings.TrimSuffix(line, "\\"))
 				input.WriteString("\n")
 				fmt.Print("... ")
+				log.Debug().Msg("Continuing multi-line input")
 				continue
 			}
 
@@ -154,6 +175,7 @@ func (app *App) run(ctx context.Context) error {
 
 		select {
 		case <-ctx.Done():
+			log.Info().Err(errant.Cause(ctx)).Msg("Context done while waiting after input; exiting")
 			return errant.Cause(ctx)
 
 		default:
@@ -161,13 +183,16 @@ func (app *App) run(ctx context.Context) error {
 
 			userInput := strings.TrimSpace(input.String())
 			if userInput == "" {
+				log.Debug().Msg("Empty input; prompting again")
 				continue
 			}
 
 			if err := app.handleInput(ctx, userInput); err != nil {
 				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				log.Error().Err(err).Msg("Error handling input")
 			}
 			if err := ctx.Err(); err != nil {
+				log.Info().Err(context.Cause(ctx)).Msg("Exiting after context error post input handling")
 				return context.Cause(ctx)
 			}
 		}
@@ -176,15 +201,18 @@ func (app *App) run(ctx context.Context) error {
 
 func (app *App) handleInput(ctx context.Context, input string) error {
 	if strings.HasPrefix(input, "/") {
+		log.Info().Str("command", input).Msg("Handling command input")
 		return app.handleCommand(input)
 	}
 
 	user := chat.NewUserMessage(chat.GenerateTurnID(), input, time.Now())
 	app.transcript.Append(user)
+	log.Info().Msg("User message appended; starting agent stream")
 
 	msgs := app.transcript.Context()
 	stream, err := app.agent.StreamWithToolExecution(ctx, msgs)
 	if err != nil {
+		log.Error().Err(err).Msg("Failed to start agent stream")
 		return fmt.Errorf("agent error: %w", err)
 	}
 
@@ -192,6 +220,7 @@ func (app *App) handleInput(ctx context.Context, input string) error {
 	defer func() {
 		stream.Cancel()
 		_, _ = stream.Wait()
+		log.Debug().Msg("Stream cancelled and waited")
 	}()
 
 eventLoop:
@@ -202,6 +231,7 @@ eventLoop:
 
 		case ev, ok := <-stream.C:
 			if !ok {
+				log.Info().Msg("Agent stream closed")
 				break eventLoop
 			}
 
@@ -216,6 +246,10 @@ eventLoop:
 					},
 				}
 				app.transcript.Append(m)
+				log.Info().Int("tokens.input", ev.Usage.Input).
+					Int("tokens.output", ev.Usage.Output).
+					Int("tokens.cached", ev.Usage.Cached).
+					Msg("Assistant message received")
 				fmt.Println(m.Text())
 
 			case agent.EventToolCallStart:
@@ -227,10 +261,16 @@ eventLoop:
 				if perr == nil {
 					if ev.ToolProvider.IsInternal() {
 						approved = true
+						log.Info().Str("tool", ev.ToolName).
+							Msg("Internal tool call authorized automatically")
 					} else {
 						// Ask for explicit authorization before allowing tool execution to proceed.
 						// prov, args, err := app.
 						fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
+						log.Info().Str("tool", ev.ToolName).
+							Str("human", ev.ToolProvider.HumanName()).
+							Msg("Tool requested; awaiting user authorization")
+						log.Debug().Str("tool.preview", preview).Msg("Tool preview")
 						approved, perr = console.PromptYesNo(
 							os.Stdin, os.Stdout,
 							fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
@@ -244,15 +284,20 @@ eventLoop:
 				case perr != nil:
 					authResult.Reason = fmt.Sprint("input error (%w)", perr)
 					fmt.Println("[Tool denied due to input error]")
+					log.Warn().Err(perr).Str("tool", ev.ToolName).Msg("Tool denied due to input error")
 				case !approved:
 					fmt.Println("[Tool denied by user]")
+					log.Info().Str("tool", ev.ToolName).Msg("Tool denied by user")
 				default:
 					fmt.Printf("[Tool authorized: %s]\n", ev.ToolName)
+					log.Info().Str("tool", ev.ToolName).Msg("Tool authorized by user")
 				}
 
 				select {
 				case ev.AuthorizeCh <- authResult:
+					log.Debug().Str("tool", ev.ToolName).Bool("approved", authResult.Approved).Msg("Authorization result sent")
 				case <-ctx.Done():
+					log.Info().Err(errant.Cause(ctx)).Msg("Context done before authorization could be sent")
 					return errant.Cause(ctx)
 				}
 
@@ -271,15 +316,22 @@ eventLoop:
 				app.transcript.Append(tool)
 				fmt.Println(ev.ToolOutput)
 				fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
+				log.Info().Str("tool", ev.ToolName).Msg("Tool execution finished")
 
 			case agent.EventUsageUpdate:
 				fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",
 					ev.Usage.Input, ev.Usage.Cached, ev.Usage.Output)
+				log.Debug().Int("tokens.input", ev.Usage.Input).
+					Int("tokens.cached", ev.Usage.Cached).
+					Int("tokens.output", ev.Usage.Output).
+					Msg("Usage update")
 
 			case agent.EventTerminated:
 				// do nothing: final response comes from Wait()
+				log.Info().Msg("Agent signaled normal termination")
 
 			case agent.EventError:
+				log.Error().Err(ev.Err).Msg("Stream error")
 				return fmt.Errorf("stream error: %w", ev.Err)
 			}
 		}
@@ -298,35 +350,43 @@ func (app *App) handleCommand(command string) error {
 
 	switch cmd {
 	case "/help":
+		log.Info().Msg("Showing help")
 		app.showHelp()
 		return nil
 	case "/clear", "/new", "/reset":
 		app.clearHistory()
 		fmt.Println("Context cleared.")
+		log.Info().Msg("Conversation context cleared")
 		return nil
 	case "/quit", "/q", "/exit":
+		log.Info().Msg("Quit requested by user")
 		app.cancel(ErrQuit)
 		return nil
 	case "/history":
+		log.Info().Int("messages", len(app.transcript.Messages)).Msg("Showing history")
 		app.showHistory()
 		return nil
 	case "/stats":
+		log.Info().Msg("Showing stats")
 		app.showStats()
 		return nil
 	case "/prompts":
 		if len(parts) == 1 {
+			log.Info().Msg("Listing prompts")
 			app.listPrompts()
 			return nil
 		}
 
 		switch parts[1] {
 		case "reload":
+			log.Info().Msg("Reloading prompts")
 			app.reloadPrompts()
 			return nil
 		}
 	}
 
 	fmt.Printf("Unknown command: %s\nType /help for available commands.\n", cmd)
+	log.Warn().Str("command", cmd).Msg("Unknown command")
 	return nil
 }
 
@@ -417,11 +477,13 @@ func (app *App) listPrompts() {
 	prompts, err := app.promptLoader.List()
 	if err != nil {
 		fmt.Printf("Error listing prompts: %v\n", err)
+		log.Error().Err(err).Msg("Failed to list prompts")
 		return
 	}
 
 	if len(prompts) == 0 {
 		fmt.Println("No prompts available.")
+		log.Info().Msg("No prompts available to list")
 		return
 	}
 
@@ -452,4 +514,5 @@ func (app *App) listPrompts() {
 func (app *App) reloadPrompts() {
 	app.promptLoader.Reload()
 	fmt.Println("Prompts reloaded from files.")
+	log.Info().Msg("Prompts reloaded from files")
 }
