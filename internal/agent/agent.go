@@ -276,10 +276,6 @@ func (a *Agent) executeToolCallsWithAuth(
 	ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall, auth Authorizer) bool {
 	log.Debug().Int("tool.calls", len(toolCalls)).Msg("Processing tool calls with authorization")
 
-	if len(toolCalls) == 0 {
-		return false
-	}
-
 	shouldTerminate := false
 	for _, toolCall := range toolCalls {
 		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
