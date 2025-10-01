@@ -129,18 +129,7 @@ func (a *Agent) validateAndRepair() {
 			}
 
 			// Missing tool result - synthesize an error message
-			schemaMsg := toolErrorMessage(tc, "incomplete_previous_turn", "tool call aborted")
-			fixup := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: schemaMsg,
-				Meta: chat.Meta{
-					CreatedAt: time.Now(),
-					Tool: &chat.ToolMeta{
-						ToolCallID:  tc.ID,
-						Terminating: false,
-					},
-				},
-			}
+			fixup := makeToolErrorMsg(tc, "incomplete_previous_turn", "tool call aborted")
 			fixups = append(fixups, fixup)
 			toolCallsSeen[tc.ID] = true
 
@@ -344,23 +333,7 @@ func (a *Agent) executeToolCallsWithAuth(
 		if err != nil {
 			dumpToolCall(&toolCall, err, "Failed to prepare tool call")
 
-			// Synthesize error tool message to maintain transcript invariant
-			schemaMsg := toolErrorMessage(toolCall, "prep_error", err.Error())
-			toolMsg := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: schemaMsg,
-				Meta: chat.Meta{
-					CreatedAt: time.Now(),
-					Tool: &chat.ToolMeta{
-						ToolCallID:  toolCall.ID,
-						Terminating: false,
-					},
-				},
-			}
-
-			if appendErr := a.store.Append(toolMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append prep error tool message")
-			}
+			schemaMsg := a.appendToolError(toolCall, "prep_error", err.Error())
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -390,22 +363,7 @@ func (a *Agent) executeToolCallsWithAuth(
 		if err != nil {
 			log.Error().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Authorization failed")
 
-			schemaMsg := toolErrorMessage(toolCall, "auth_error", err.Error())
-			toolMsg := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: schemaMsg,
-				Meta: chat.Meta{
-					CreatedAt: time.Now(),
-					Tool: &chat.ToolMeta{
-						ToolCallID:  toolCall.ID,
-						Terminating: false,
-					},
-				},
-			}
-
-			if appendErr := a.store.Append(toolMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append auth error tool message")
-			}
+			schemaMsg := a.appendToolError(toolCall, "auth_error", err.Error())
 
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
 				return shouldTerminate
@@ -428,58 +386,21 @@ func (a *Agent) executeToolCallsWithAuth(
 			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 
 			var schemaMsg *schema.Message
-			var toolMsg *chat.Message
 
 			if result.Error == nil {
-				schemaMsg = &schema.Message{
-					Role:       schema.Tool,
-					Content:    result.Content,
-					ToolCallID: toolCall.ID,
-					ToolName:   toolCall.Function.Name,
-				}
-				toolMsg = &chat.Message{
-					ID:   chat.GenerateTurnID(),
-					Data: schemaMsg,
-					Meta: chat.Meta{
-						CreatedAt: time.Now(),
-						Tool: &chat.ToolMeta{
-							ToolCallID:  toolCall.ID,
-							Terminating: result.IsTerminating,
-						},
-					},
-				}
+				schemaMsg = a.appendToolMsg(toolCall, result.Content, result.IsTerminating)
 				log.Debug().
 					Str("tool.name", toolCall.Function.Name).
 					Int("content.chars", len(result.Content)).
 					Msg("Tool executed successfully")
 			} else {
 				content := fmt.Sprintf("Tool execution error:\n%s", result.Content)
-				schemaMsg = &schema.Message{
-					Role:       schema.Tool,
-					Content:    content,
-					ToolCallID: toolCall.ID,
-					ToolName:   toolCall.Function.Name,
-				}
-				toolMsg = &chat.Message{
-					ID:   chat.GenerateTurnID(),
-					Data: schemaMsg,
-					Meta: chat.Meta{
-						CreatedAt: time.Now(),
-						Tool: &chat.ToolMeta{
-							ToolCallID:  toolCall.ID,
-							Terminating: false,
-						},
-					},
-				}
+				schemaMsg = a.appendToolMsg(toolCall, content, false)
 				log.Error().
 					Err(result.Error).
 					Str("tool.name", toolCall.Function.Name).
 					Msg("Tool execution failed")
 				shouldTerminate = true
-			}
-
-			if appendErr := a.store.Append(toolMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append tool result message")
 			}
 
 			log.Debug().Str("tool.name", toolCall.Function.Name).
@@ -499,22 +420,7 @@ func (a *Agent) executeToolCallsWithAuth(
 			}
 
 		case ToolAuthDeniedByUser:
-			schemaMsg := toolErrorMessage(toolCall, "denied_by_user", authResult.Reason)
-			toolMsg := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: schemaMsg,
-				Meta: chat.Meta{
-					CreatedAt: time.Now(),
-					Tool: &chat.ToolMeta{
-						ToolCallID:  toolCall.ID,
-						Terminating: false,
-					},
-				},
-			}
-
-			if appendErr := a.store.Append(toolMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append denied tool message")
-			}
+			schemaMsg := a.appendToolError(toolCall, "denied_by_user", authResult.Reason)
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -530,22 +436,7 @@ func (a *Agent) executeToolCallsWithAuth(
 			shouldTerminate = true
 
 		case ToolAuthDeniedPrepError:
-			schemaMsg := toolErrorMessage(toolCall, "input_error", authResult.Reason)
-			toolMsg := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: schemaMsg,
-				Meta: chat.Meta{
-					CreatedAt: time.Now(),
-					Tool: &chat.ToolMeta{
-						ToolCallID:  toolCall.ID,
-						Terminating: false,
-					},
-				},
-			}
-
-			if appendErr := a.store.Append(toolMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append prep error tool message")
-			}
+			schemaMsg := a.appendToolError(toolCall, "input_error", authResult.Reason)
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -562,22 +453,7 @@ func (a *Agent) executeToolCallsWithAuth(
 			shouldTerminate = true
 
 		default:
-			schemaMsg := toolErrorMessage(toolCall, "denied_unknown_status", "unknown tool authorization status")
-			toolMsg := &chat.Message{
-				ID:   chat.GenerateTurnID(),
-				Data: schemaMsg,
-				Meta: chat.Meta{
-					CreatedAt: time.Now(),
-					Tool: &chat.ToolMeta{
-						ToolCallID:  toolCall.ID,
-						Terminating: false,
-					},
-				},
-			}
-
-			if appendErr := a.store.Append(toolMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append unknown status tool message")
-			}
+			schemaMsg := a.appendToolError(toolCall, "denied_unknown_status", "unknown tool authorization status")
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -618,12 +494,42 @@ func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
 }
 
-// toolErrorMessage creates a synthetic tool result message for denied/failed tool calls
-func toolErrorMessage(tc schema.ToolCall, code, reason string) *schema.Message {
-	return &schema.Message{
+// appendToolMsg appends a tool message to the store and returns the schema message
+func (a *Agent) appendToolMsg(tc schema.ToolCall, content string, terminating bool) *schema.Message {
+	toolMsg := makeToolMsg(tc, content, terminating)
+	if err := a.store.Append(toolMsg); err != nil {
+		log.Error().Err(err).Msg("Failed to append tool message")
+	}
+	return toolMsg.Data
+}
+
+// appendToolError appends a tool error message to the store and returns the schema message
+func (a *Agent) appendToolError(tc schema.ToolCall, code, reason string) *schema.Message {
+	return a.appendToolMsg(tc, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
+}
+
+// makeToolMsg creates a chat.Message for a tool result without appending it to the store
+func makeToolMsg(tc schema.ToolCall, content string, terminating bool) *chat.Message {
+	schemaMsg := &schema.Message{
 		Role:       schema.Tool,
+		Content:    content,
 		ToolCallID: tc.ID,
 		ToolName:   tc.Function.Name,
-		Content:    fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason),
 	}
+	return &chat.Message{
+		ID:   chat.GenerateTurnID(),
+		Data: schemaMsg,
+		Meta: chat.Meta{
+			CreatedAt: time.Now(),
+			Tool: &chat.ToolMeta{
+				ToolCallID:  tc.ID,
+				Terminating: terminating,
+			},
+		},
+	}
+}
+
+// makeToolErrorMsg creates a chat.Message for a tool error without appending it to the store
+func makeToolErrorMsg(tc schema.ToolCall, code, reason string) *chat.Message {
+	return makeToolMsg(tc, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
 }
