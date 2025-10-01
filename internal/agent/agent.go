@@ -247,9 +247,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			}
 
 			// Execute tool calls with authorization
-			shouldTerminate := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls, auth)
-
-			if shouldTerminate {
+			bail := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls, auth)
+			if bail {
 				finalResp = &Response{Status: StatusOK, Usage: use}
 				ch <- evTerminated(round, use, StatusOK)
 				return
@@ -282,13 +281,10 @@ func (a *Agent) executeToolCallsWithAuth(
 	}
 
 	shouldTerminate := false
-
 	for _, toolCall := range toolCalls {
 		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
 		if err != nil {
 			dumpToolCall(&toolCall, err, "Failed to prepare tool call")
-
-			schemaMsg := a.appendToolError(toolCall, "prep_error", err.Error())
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -297,11 +293,13 @@ func (a *Agent) executeToolCallsWithAuth(
 				Err(err).
 				Msg("Synthesized tool error message for preparation failure")
 
+			schemaMsg := a.appendToolError(toolCall, "prep_error", err.Error())
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
-				return shouldTerminate
+				return true
 			}
 
-			shouldTerminate = true
+			// Not bailing out here to allow next tool call to be executed.  Error was
+			// recorded and LLM is expected to determine next steps.
 			continue
 		}
 
@@ -319,31 +317,29 @@ func (a *Agent) executeToolCallsWithAuth(
 			log.Error().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Authorization failed")
 
 			schemaMsg := a.appendToolError(toolCall, "auth_error", err.Error())
-
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
-				return shouldTerminate
+				return true
 			}
 
-			shouldTerminate = true
+			// Not bailing out here to allow next tool call to be executed.  Error was
+			// recorded and LLM is expected to determine next steps.
 			continue
 		}
 
 		switch authResult.Status {
 		case ToolAuthApproved, ToolAuthInternalApproved:
 			if sendEvent(ctx, eventCh, evToolCallStart(round, toolCall.Function.Name, preview)) {
-				return shouldTerminate
+				return true
 			}
 
 			// Execute the authorized tool
 			log.Debug().
 				Str("tool.name", toolCall.Function.Name).
 				Msg("Executing authorized tool")
-			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 
 			var schemaMsg *schema.Message
 
-			if result.Error == nil {
-				schemaMsg = a.appendToolMsg(toolCall, result.Content, result.IsTerminating)
+			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 				log.Debug().
 					Str("tool.name", toolCall.Function.Name).
 					Int("content.chars", len(result.Content)).
@@ -355,7 +351,6 @@ func (a *Agent) executeToolCallsWithAuth(
 					Err(result.Error).
 					Str("tool.name", toolCall.Function.Name).
 					Msg("Tool execution failed")
-				shouldTerminate = true
 			}
 
 			log.Debug().Str("tool.name", toolCall.Function.Name).
@@ -363,15 +358,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Tool result appended to transcript")
 
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
-				return shouldTerminate
-			}
-
-			// Check if this tool result should terminate the reasoning chain
-			if result.IsTerminating {
-				log.Debug().
-					Str("tool.name", toolCall.Function.Name).
-					Msg("Tool result indicates termination of reasoning chain")
-				shouldTerminate = true
+				return true
 			}
 
 		case ToolAuthDeniedByUser:
@@ -385,10 +372,8 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for user denial")
 
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
-				return shouldTerminate
+				return true
 			}
-
-			shouldTerminate = true
 
 		case ToolAuthDeniedPrepError:
 			schemaMsg := a.appendToolError(toolCall, "input_error", authResult.Reason)
@@ -402,10 +387,8 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for input error")
 
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
-				return shouldTerminate
+				return true
 			}
-
-			shouldTerminate = true
 
 		default:
 			schemaMsg := a.appendToolError(toolCall, "denied_unknown_status", "unknown tool authorization status")
@@ -418,10 +401,8 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for unknown status")
 
 			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content)) {
-				return shouldTerminate
+				return true
 			}
-
-			shouldTerminate = true
 		}
 	}
 
