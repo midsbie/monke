@@ -3,12 +3,12 @@ package tools
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
+	"github.com/midsbie/monke/pkg/execx"
 	"github.com/rs/zerolog/log"
 )
 
@@ -59,14 +59,10 @@ func (t *FindFilesTool) Preview(ctx context.Context, args *Args) (string, error)
 		return "", err
 	}
 
-	cmd, _, err := t.buildCmd(ctx, va)
+	_, shell, err := t.buildSpec(va)
 	if err != nil {
 		return "", err
 	}
-
-	// Build the shell command representation
-	cmdArgs := cmd.Args[1:] // Skip "find" command name
-	shell := "find " + strings.Join(cmdArgs, " ")
 
 	if va.pathRegex != "" {
 		shell += fmt.Sprintf(" | grep -E %s", escapePath(va.pathRegex))
@@ -82,21 +78,22 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 		return ToolFailure{Err: err}
 	}
 
-	cmd, _, err := t.buildCmd(ctx, va)
+	spec, _, err := t.buildSpec(va)
 	if err != nil {
 		return ToolFailure{Err: err}
 	}
 
 	// Execute find command
-	output, err := cmd.Output()
+	result, err := execx.Run(ctx, spec)
 	if err != nil {
 		return ToolFailure{
-			Err: fmt.Errorf("find command failed: %w", err),
+			Err:            fmt.Errorf("find command failed: %w", err),
+			PartialContent: result.Combined,
 		}
 	}
 
-	result := string(output)
-	lines := strings.Split(strings.TrimSpace(result), "\n")
+	output := result.Combined
+	lines := strings.Split(strings.TrimSpace(output), "\n")
 
 	// Filter empty lines
 	var filteredLines []string
@@ -185,7 +182,7 @@ func (t *FindFilesTool) validateAndNormalizeArgs(args *Args) (*findFilesArgs, er
 	}, nil
 }
 
-func (t *FindFilesTool) buildCmd(ctx context.Context, va *findFilesArgs) (*exec.Cmd, string, error) {
+func (t *FindFilesTool) buildSpec(va *findFilesArgs) (execx.Spec, string, error) {
 	// Build find command
 	findArgs := []string{va.workdir.Abs()}
 
@@ -207,6 +204,10 @@ func (t *FindFilesTool) buildCmd(ctx context.Context, va *findFilesArgs) (*exec.
 	}
 
 	shell := "find " + strings.Join(findArgs, " ")
-	cmd := exec.CommandContext(ctx, "find", findArgs...)
-	return cmd, shell, nil
+	spec := execx.Spec{
+		Prog: "find",
+		Args: findArgs,
+		Mode: execx.Combine,
+	}
+	return spec, shell, nil
 }

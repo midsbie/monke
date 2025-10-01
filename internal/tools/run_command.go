@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
+	"github.com/midsbie/monke/pkg/execx"
 	"github.com/rs/zerolog/log"
 )
 
@@ -89,12 +89,9 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 	cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(defaultTimeoutSec)*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(cmdCtx, "sh", "-c", va.command)
-	cmd.Dir = va.workdir.Abs()
-
 	// Set minimal, safe environment
 	// TODO: make this extensible and configurable
-	cmd.Env = []string{
+	env := []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + os.Getenv("HOME"),
 		"USER=" + os.Getenv("USER"),
@@ -104,9 +101,13 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		"LC_ALL=en_US.UTF-8",
 	}
 
-	// Execute the command
-	bout, err := cmd.CombinedOutput()
-	output := string(bout)
+	// Execute the command using execx
+	result, err := execx.RunShell(cmdCtx, va.command, func(s *execx.Spec) {
+		s.Dir = va.workdir.Abs()
+		s.Env = env
+	})
+
+	output := result.Combined
 	if output == "" {
 		output = "No output produced."
 	}
@@ -116,12 +117,14 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		Str("command", va.command).
 		Str("workdir", va.workdir.Abs()).
 		Bool("success", err == nil).
+		Int("exit_code", result.ExitCode).
+		Dur("duration", result.Duration).
 		Msg("Command execution completed")
 	log.Debug().Str("command", va.command).Msg(output)
 
 	if err != nil {
 		// Check for timeout
-		if cmdCtx.Err() == context.DeadlineExceeded {
+		if result.TimedOut {
 			content := fmt.Sprintf("Command timed out after %d seconds.\n\n%s",
 				defaultTimeoutSec, output)
 			return ToolFailure{
@@ -131,11 +134,11 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		}
 
 		// For non-zero exit codes, include output but also return error
-		if exitError, ok := err.(*exec.ExitError); ok {
+		if result.ExitCode != 0 && result.ExitCode != -1 {
 			content := fmt.Sprintf("Command failed with exit code %d.\n\n%s",
-				exitError.ExitCode(), output)
+				result.ExitCode, output)
 			return ToolFailure{
-				Err:            fmt.Errorf("command failed with exit code %d", exitError.ExitCode()),
+				Err:            fmt.Errorf("command failed with exit code %d", result.ExitCode),
 				PartialContent: content,
 			}
 		}

@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
+	"github.com/midsbie/monke/pkg/execx"
 )
 
 // TODO: make configurable
@@ -58,19 +58,20 @@ func (t *GrepRepoTool) Preview(ctx context.Context, args *Args) (string, error) 
 	}
 
 	// Check if rg (ripgrep) is available
-	var shell string
+	var spec execx.Spec
 	if _, err := exec.LookPath("rg"); err == nil {
-		_, shell, err = t.buildRipgrepCommand(ctx, va)
+		spec, err = t.buildRipgrepSpec(va)
 		if err != nil {
 			return "", err
 		}
 	} else {
-		_, shell, err = t.buildGrepCommand(ctx, va)
+		spec, err = t.buildGrepSpec(va)
 		if err != nil {
 			return "", err
 		}
 	}
 
+	shell := spec.Prog + strings.Join(spec.Args, " ")
 	return shell, nil
 }
 
@@ -82,48 +83,46 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) ToolResult {
 	}
 
 	// Try ripgrep first, fall back to grep
-	var cmd *exec.Cmd
+	var spec execx.Spec
 	var cmdName string
 
 	// Check if rg (ripgrep) is available
 	if _, err := exec.LookPath("rg"); err == nil {
 		cmdName = "rg"
-		cmd, _, err = t.buildRipgrepCommand(ctx, va)
+		spec, err = t.buildRipgrepSpec(va)
 		if err != nil {
 			return ToolFailure{Err: fmt.Errorf("failed to build ripgrep command: %w", err)}
 		}
 	} else {
 		cmdName = "grep"
-		cmd, _, err = t.buildGrepCommand(ctx, va)
+		spec, err = t.buildGrepSpec(va)
 		if err != nil {
 			return ToolFailure{Err: fmt.Errorf("failed to build grep command: %w", err)}
 		}
 	}
 
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
+	result, err := execx.Run(ctx, spec)
 	if err != nil {
-		// grep returns non-zero exit code when no matches found, which is not an error
-		if exitError, ok := err.(*exec.ExitError); ok && exitError.ExitCode() == 1 {
+		// grep returns exit code 1 when no matches found, which is not an error
+		if result.ExitCode == 1 {
 			return ToolSuccess{
 				Content:       "No matches found.",
 				IsTerminating: false,
 			}
 		}
 		return ToolFailure{
-			Err: fmt.Errorf("%s command failed: %w; stderr: %s",
-				cmdName, err, strings.TrimSpace(stderr.String())),
+			Err:            fmt.Errorf("%s command failed: %w", cmdName, err),
+			PartialContent: result.Combined,
 		}
 	}
 
-	result := string(output)
-	if strings.TrimSpace(result) == "" {
-		result = "No matches found."
+	output := strings.TrimSpace(result.Combined)
+	if output == "" {
+		output = "No matches found."
 	}
 
 	return ToolSuccess{
-		Content:       result,
+		Content:       output,
 		IsTerminating: false,
 	}
 }
@@ -157,9 +156,8 @@ func (t *GrepRepoTool) validateAndNormalizeArgs(args *Args) (*grepRepoArgs, erro
 	}, nil
 }
 
-// buildRipgrepCommand builds a ripgrep (rg) command
-func (t *GrepRepoTool) buildRipgrepCommand(
-	ctx context.Context, va *grepRepoArgs) (*exec.Cmd, string, error) {
+// buildRipgrepSpec builds a ripgrep (rg) command spec
+func (t *GrepRepoTool) buildRipgrepSpec(va *grepRepoArgs) (execx.Spec, error) {
 	args := []string{"-n", "--color", "never"} // line numbers, no color
 
 	if !va.caseSensitive {
@@ -179,14 +177,16 @@ func (t *GrepRepoTool) buildRipgrepCommand(
 
 	args = append(args, "--", va.pattern, va.workdir.Abs())
 
-	shell := "rg " + strings.Join(args, " ")
-	cmd := exec.CommandContext(ctx, "rg", args...)
-	return cmd, shell, nil
+	spec := execx.Spec{
+		Prog: "rg",
+		Args: args,
+		Mode: execx.Combine,
+	}
+	return spec, nil
 }
 
-// buildGrepCommand builds a traditional grep command
-func (t *GrepRepoTool) buildGrepCommand(
-	ctx context.Context, va *grepRepoArgs) (*exec.Cmd, string, error) {
+// buildGrepSpec builds a traditional grep command spec
+func (t *GrepRepoTool) buildGrepSpec(va *grepRepoArgs) (execx.Spec, error) {
 	args := []string{"-rnH"} // recursive, line numbers, always print filename
 
 	if !va.caseSensitive {
@@ -207,7 +207,10 @@ func (t *GrepRepoTool) buildGrepCommand(
 	// Use -e to ensure patterns starting with '-' are not parsed as flags
 	args = append(args, "-e", va.pattern, "--", va.workdir.Abs())
 
-	shell := "grep " + strings.Join(args, " ")
-	cmd := exec.CommandContext(ctx, "grep", args...)
-	return cmd, shell, nil
+	spec := execx.Spec{
+		Prog: "grep",
+		Args: args,
+		Mode: execx.Combine,
+	}
+	return spec, nil
 }
