@@ -327,8 +327,14 @@ eventLoop:
 					Msg("Usage update")
 
 			case agent.EventTerminated:
-				// do nothing: final response comes from Wait()
-				log.Info().Msg("Agent signaled normal termination")
+				status := "unknown"
+				switch ev.Status {
+				case agent.StatusOK:
+					status = "ok"
+				case agent.StatusToolExecutionExceeded:
+					status = "max_rounds_exceeded"
+				}
+				log.Info().Int("round", ev.Round).Str("status", status).Msg("Agent terminated")
 
 			case agent.EventError:
 				log.Error().Err(ev.Err).Msg("Stream error")

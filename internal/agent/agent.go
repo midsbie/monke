@@ -77,6 +77,7 @@ type Event struct {
 	Usage        modelclient.TokenUsage     // cumulative; filled on updates and final
 	Err          error                      // when Kind == EventError
 	AuthorizeCh  chan<- AuthorizationResult // channel to send authorization result on EventToolCallStart
+	Status       Status                     // when Kind == EventTerminated
 }
 
 // Stream handle allowing consumers to range over events and wait for a final summary
@@ -180,7 +181,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 
 			if !hasToolCalls(resp) {
 				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- evTerminated(round, use)
+				ch <- evTerminated(round, use, StatusOK)
 				return
 			}
 
@@ -189,7 +190,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			if cancelled {
 				// Authorization was denied, terminate gracefully
 				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- evTerminated(round, use)
+				ch <- evTerminated(round, use, StatusOK)
 				return
 			}
 
@@ -198,14 +199,14 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 
 			if shouldTerminate {
 				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- evTerminated(round, use)
+				ch <- evTerminated(round, use, StatusOK)
 				return
 			}
 		}
 
 		// Max rounds reached
 		finalResp = &Response{Status: StatusToolExecutionExceeded, Usage: use}
-		ch <- evTerminated(round, use)
+		ch <- evTerminated(round, use, StatusToolExecutionExceeded)
 	}()
 
 	return &Stream{
@@ -378,8 +379,8 @@ func evUsageUpdate(round int, usage modelclient.TokenUsage) Event {
 	return Event{Kind: EventUsageUpdate, At: time.Now(), Round: round, Usage: usage}
 }
 
-func evTerminated(round int, usage modelclient.TokenUsage) Event {
-	return Event{Kind: EventTerminated, At: time.Now(), Round: round, Usage: usage}
+func evTerminated(round int, usage modelclient.TokenUsage, status Status) Event {
+	return Event{Kind: EventTerminated, At: time.Now(), Round: round, Usage: usage, Status: status}
 }
 
 func evError(round int, err error) Event {
