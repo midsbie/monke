@@ -148,51 +148,6 @@ func (a *Agent) validateAndRepair() {
 	}
 }
 
-// sanitizeTranscript ensures all assistant messages with tool_calls have corresponding tool result messages
-func sanitizeTranscript(msgs []*schema.Message) []*schema.Message {
-	// Track which tool call IDs we've seen tool results for
-	toolCallsSeen := make(map[string]bool)
-
-	// First pass: record all tool result messages
-	for _, msg := range msgs {
-		if msg.Role == schema.Tool && msg.ToolCallID != "" {
-			toolCallsSeen[msg.ToolCallID] = true
-		}
-	}
-
-	// Second pass: find assistant messages with unmatched tool calls
-	var fixups []*schema.Message
-	for i, msg := range msgs {
-		if msg.Role != schema.Assistant || len(msg.ToolCalls) <= 0 {
-			continue
-		}
-
-		// Check if the next messages contain all required tool results
-		for _, tc := range msg.ToolCalls {
-			if toolCallsSeen[tc.ID] {
-				continue
-			}
-
-			// Missing tool result - synthesize an error message
-			fixup := toolErrorMessage(tc, "incomplete_previous_turn", "tool call aborted")
-			fixups = append(fixups, fixup)
-			toolCallsSeen[tc.ID] = true
-
-			log.Warn().
-				Str("tool.name", tc.Function.Name).
-				Str("tool_call_id", tc.ID).
-				Int("msg_index", i).
-				Msg("Sanitizer added missing tool result message")
-		}
-	}
-
-	if len(fixups) > 0 {
-		msgs = append(msgs, fixups...)
-	}
-
-	return msgs
-}
-
 // StreamWithToolExecution starts a conversation turn with tool execution capabilities
 // It appends the user message, validates/repairs the transcript, and begins the agent loop
 func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, auth Authorizer) (*Stream, error) {
