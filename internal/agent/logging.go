@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/utf8util"
 	"github.com/rs/zerolog/log"
 )
 
@@ -24,13 +25,18 @@ func dumpMessage(m *schema.Message) {
 			Msg(fmt.Sprintf("System prompt (%d chars)", len(m.Content)))
 
 	case schema.User:
-		fallthrough
+		log.Debug().
+			Str("role", string(m.Role)).
+			Str("name", m.Name).
+			Msg(utf8util.Ellipsis(m.Content, 160))
+		return
 
 	case schema.Assistant:
 		log.Debug().
 			Str("role", string(m.Role)).
 			Str("name", m.Name).
-			Msg(m.Content)
+			Int("tool.calls", len(m.ToolCalls)).
+			Msg(utf8util.Ellipsis(m.Content, 160))
 	}
 
 	switch m.Role {
@@ -48,7 +54,7 @@ func dumpMessage(m *schema.Message) {
 			Str("role", string(m.Role)).
 			Str("name", m.Name).
 			Str("tool.name", m.ToolName).
-			Msg(m.Content)
+			Msg(utf8util.Ellipsis(m.Content, 200))
 
 	}
 }
@@ -70,6 +76,6 @@ func dumpToolCall(t *schema.ToolCall, opts ...any) {
 		Str("tool.id", t.ID).
 		Str("tool.type", t.Type).
 		Str("tool.name", t.Function.Name).
-		Str("tool.arguments", t.Function.Arguments).
+		Str("tool.arguments", utf8util.Ellipsis(t.Function.Arguments, 200)).
 		Msg(msg)
 }
