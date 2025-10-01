@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/chat"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/tools"
@@ -17,10 +18,12 @@ const mainSystemPrompt = "agent"
 const maxRounds = 100
 
 // Agent orchestrates tool-calling loops and manages conversation flow
+// It is the single source of truth for conversation state
 type Agent struct {
 	modelClient   modelclient.ModelClient
 	toolRegistry  *tools.Registry
 	promptLoader  *prompts.Loader
+	store         chat.TranscriptStore
 	maxRounds     int
 	timeout       time.Duration
 	systemPrompts map[string]string
@@ -85,8 +88,13 @@ func (s *Stream) Cancel()                  { s.cancel() }
 func (s *Stream) Wait() (*Response, error) { return s.wait() }
 
 // NewAgent creates a new agent with the given dependencies
-func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry, promptLoader *prompts.Loader, config *Config) (*Agent, error) {
+func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
+	promptLoader *prompts.Loader, store chat.TranscriptStore, config *Config) (*Agent, error) {
 	log.Debug().Msg("Creating new agent")
+
+	if store == nil {
+		return nil, fmt.Errorf("transcript store cannot be nil")
+	}
 
 	if config == nil {
 		config = &Config{
@@ -112,10 +120,77 @@ func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
 		modelClient:   modelClient,
 		toolRegistry:  toolRegistry,
 		promptLoader:  promptLoader,
+		store:         store,
 		maxRounds:     config.MaxRounds,
 		timeout:       config.Timeout,
 		systemPrompts: sps,
 	}, nil
+}
+
+// ClearTranscript resets the conversation history
+func (a *Agent) ClearTranscript() error {
+	log.Info().Msg("Clearing transcript")
+	return a.store.Reset()
+}
+
+// validateAndRepair ensures transcript invariants before model calls
+// Scans for assistant messages with tool_calls that lack matching tool results
+// and synthesizes error tool messages for any missing tool_call_ids
+func (a *Agent) validateAndRepair() {
+	msgs := a.store.Context()
+
+	// Track which tool call IDs have corresponding tool results
+	toolCallsSeen := make(map[string]bool)
+
+	// First pass: record all tool result messages
+	for _, msg := range msgs {
+		if msg.Role == schema.Tool && msg.ToolCallID != "" {
+			toolCallsSeen[msg.ToolCallID] = true
+		}
+	}
+
+	// Second pass: find assistant messages with unmatched tool calls
+	var fixups []*chat.Message
+	for i, msg := range msgs {
+		if msg.Role != schema.Assistant || len(msg.ToolCalls) <= 0 {
+			continue
+		}
+
+		// Check for missing tool results
+		for _, tc := range msg.ToolCalls {
+			if toolCallsSeen[tc.ID] {
+				continue
+			}
+
+			// Missing tool result - synthesize an error message
+			schemaMsg := toolErrorMessage(tc, "incomplete_previous_turn", "tool call aborted")
+			fixup := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: schemaMsg,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Tool: &chat.ToolMeta{
+						ToolCallID:  tc.ID,
+						Terminating: false,
+					},
+				},
+			}
+			fixups = append(fixups, fixup)
+			toolCallsSeen[tc.ID] = true
+
+			log.Warn().
+				Str("tool.name", tc.Function.Name).
+				Str("tool_call_id", tc.ID).
+				Int("msg_index", i).
+				Msg("Validator repaired missing tool result message")
+		}
+	}
+
+	if len(fixups) > 0 {
+		if err := a.store.Append(fixups...); err != nil {
+			log.Error().Err(err).Msg("Failed to append repair fixups to store")
+		}
+	}
 }
 
 // sanitizeTranscript ensures all assistant messages with tool_calls have corresponding tool result messages
@@ -163,17 +238,30 @@ func sanitizeTranscript(msgs []*schema.Message) []*schema.Message {
 	return msgs
 }
 
-// StreamWithToolExecution starts a conversation with tool execution capabilities
-func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Message) (*Stream, error) {
+// StreamWithToolExecution starts a conversation turn with tool execution capabilities
+// It appends the user message, validates/repairs the transcript, and begins the agent loop
+func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, auth Authorizer) (*Stream, error) {
+	// Append user message to transcript
+	userMsg := chat.NewUserMessage(chat.GenerateTurnID(), userText, time.Now())
+	if err := a.store.Append(userMsg); err != nil {
+		return nil, fmt.Errorf("failed to append user message: %w", err)
+	}
+
+	log.Info().Str("user_msg_id", string(userMsg.ID)).Msg("User message appended to transcript")
+
+	// Validate and repair transcript to ensure invariants
+	a.validateAndRepair()
+
+	// Build message context with system prompt
 	sp, ok := a.systemPrompts[mainSystemPrompt]
 	if !ok {
 		return nil, fmt.Errorf("no system prompt configured for agent")
-	} else if sp != "" {
-		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
 	}
 
-	// Sanitize transcript to ensure all tool calls have corresponding tool results
-	msgs = sanitizeTranscript(msgs)
+	msgs := a.store.Context()
+	if sp != "" {
+		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
+	}
 
 	ch := make(chan Event, 8)
 	use := modelclient.TokenUsage{}
@@ -188,9 +276,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 		defer close(waitCh)
 		defer cancel()
 
-		round := 0
-		for round <= a.maxRounds {
-			round++
+		round := 1
+		for ; round <= a.maxRounds; round++ {
 			dumpMessages(round, msgs)
 
 			roundCtx, roundCancel := context.WithTimeout(ctx, a.timeout)
@@ -221,7 +308,27 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			ch <- evAssistantMessage(round, resp, usage)
 			ch <- evUsageUpdate(round, use)
 
-			msgs = append(msgs, resp)
+			// Append assistant message to transcript store
+			assistantMsg := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: resp,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Usage:     &usage,
+				},
+			}
+			if appendErr := a.store.Append(assistantMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append assistant message")
+				ch <- evError(round, appendErr)
+				finalErr = appendErr
+				return
+			}
+
+			// Refresh message context from store
+			msgs = a.store.Context()
+			if sp != "" {
+				msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
+			}
 
 			if !hasToolCalls(resp) {
 				finalResp = &Response{Status: StatusOK, Usage: use}
@@ -230,8 +337,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 			}
 
 			// Execute tool calls with authorization
-			toolMsgs, shouldTerminate := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls)
-			msgs = append(msgs, toolMsgs...)
+			shouldTerminate := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls, auth)
 
 			if shouldTerminate {
 				finalResp = &Response{Status: StatusOK, Usage: use}
@@ -256,15 +362,15 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, msgs []*schema.Mess
 }
 
 // executeToolCallsWithAuth processes tool calls with authorization from the client
+// Returns whether the reasoning chain should terminate
 func (a *Agent) executeToolCallsWithAuth(
-	ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall) ([]*schema.Message, bool) {
+	ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall, auth Authorizer) bool {
 	log.Debug().Int("tool.calls", len(toolCalls)).Msg("Processing tool calls with authorization")
 
 	if len(toolCalls) == 0 {
-		return nil, false
+		return false
 	}
 
-	var resultMessages []*schema.Message
 	shouldTerminate := false
 
 	for _, toolCall := range toolCalls {
@@ -273,8 +379,22 @@ func (a *Agent) executeToolCallsWithAuth(
 			dumpToolCall(&toolCall, err, "Failed to prepare tool call")
 
 			// Synthesize error tool message to maintain transcript invariant
-			msg := toolErrorMessage(toolCall, "prep_error", err.Error())
-			resultMessages = append(resultMessages, msg)
+			schemaMsg := toolErrorMessage(toolCall, "prep_error", err.Error())
+			toolMsg := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: schemaMsg,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Tool: &chat.ToolMeta{
+						ToolCallID:  toolCall.ID,
+						Terminating: false,
+					},
+				},
+			}
+
+			if appendErr := a.store.Append(toolMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append prep error tool message")
+			}
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -284,9 +404,9 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for preparation failure")
 
 			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
 			case <-ctx.Done():
-				return resultMessages, shouldTerminate
+				return shouldTerminate
 			}
 
 			shouldTerminate = true
@@ -295,43 +415,78 @@ func (a *Agent) executeToolCallsWithAuth(
 
 		dumpToolCall(&toolCall, "Prepared tool call")
 
-		// Request authorization for this tool call
-		authCh := make(chan AuthorizationResult, 1)
-
-		// Send authorization request event
-		select {
-		case eventCh <- evToolCallStart(round, toolCall.Function.Name, tp, args, authCh):
-		case <-ctx.Done():
-			return resultMessages, shouldTerminate
+		// Request authorization using the Authorizer interface
+		preview, err := tp.Preview(ctx, args)
+		if err != nil {
+			log.Warn().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Preview generation failed")
+			preview = fmt.Sprintf("Preview unavailable: %v", err)
 		}
 
-		log.Debug().
-			Str("tool.name", toolCall.Function.Name).
-			Msg("Requesting tool authorization")
+		authResult, err := auth.Authorize(ctx, tp.HumanName(), preview, tp.IsInternal())
+		if err != nil {
+			log.Error().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Authorization failed")
 
-		// Wait for authorization result
-		var authResult AuthorizationResult
-		select {
-		case authResult = <-authCh:
-		case <-ctx.Done():
-			return resultMessages, shouldTerminate
+			schemaMsg := toolErrorMessage(toolCall, "auth_error", err.Error())
+			toolMsg := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: schemaMsg,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Tool: &chat.ToolMeta{
+						ToolCallID:  toolCall.ID,
+						Terminating: false,
+					},
+				},
+			}
+
+			if appendErr := a.store.Append(toolMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append auth error tool message")
+			}
+
+			select {
+			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
+			case <-ctx.Done():
+				return shouldTerminate
+			}
+
+			shouldTerminate = true
+			continue
 		}
 
 		switch authResult.Status {
 		case ToolAuthApproved, ToolAuthInternalApproved:
+			select {
+			case eventCh <- evToolCallStart(round, toolCall.Function.Name, preview):
+			case <-ctx.Done():
+				return shouldTerminate
+			}
+
 			// Execute the authorized tool
 			log.Debug().
 				Str("tool.name", toolCall.Function.Name).
 				Msg("Executing authorized tool")
 			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
 
-			var resultMessage *schema.Message
+			var schemaMsg *schema.Message
+			var toolMsg *chat.Message
+
 			if result.Error == nil {
-				resultMessage = &schema.Message{
+				schemaMsg = &schema.Message{
 					Role:       schema.Tool,
 					Content:    result.Content,
 					ToolCallID: toolCall.ID,
 					ToolName:   toolCall.Function.Name,
+				}
+				toolMsg = &chat.Message{
+					ID:   chat.GenerateTurnID(),
+					Data: schemaMsg,
+					Meta: chat.Meta{
+						CreatedAt: time.Now(),
+						Tool: &chat.ToolMeta{
+							ToolCallID:  toolCall.ID,
+							Terminating: result.IsTerminating,
+						},
+					},
 				}
 				log.Debug().
 					Str("tool.name", toolCall.Function.Name).
@@ -339,11 +494,22 @@ func (a *Agent) executeToolCallsWithAuth(
 					Msg("Tool executed successfully")
 			} else {
 				content := fmt.Sprintf("Tool execution error:\n%s", result.Content)
-				resultMessage = &schema.Message{
+				schemaMsg = &schema.Message{
 					Role:       schema.Tool,
 					Content:    content,
 					ToolCallID: toolCall.ID,
 					ToolName:   toolCall.Function.Name,
+				}
+				toolMsg = &chat.Message{
+					ID:   chat.GenerateTurnID(),
+					Data: schemaMsg,
+					Meta: chat.Meta{
+						CreatedAt: time.Now(),
+						Tool: &chat.ToolMeta{
+							ToolCallID:  toolCall.ID,
+							Terminating: false,
+						},
+					},
 				}
 				log.Error().
 					Err(result.Error).
@@ -352,15 +518,18 @@ func (a *Agent) executeToolCallsWithAuth(
 				shouldTerminate = true
 			}
 
-			resultMessages = append(resultMessages, resultMessage)
+			if appendErr := a.store.Append(toolMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append tool result message")
+			}
+
 			log.Debug().Str("tool.name", toolCall.Function.Name).
-				Int("content.chars", len(resultMessage.Content)).
+				Int("content.chars", len(schemaMsg.Content)).
 				Msg("Tool result appended to transcript")
 
 			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, resultMessage, resultMessage.Content):
+			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
 			case <-ctx.Done():
-				return resultMessages, shouldTerminate
+				return shouldTerminate
 			}
 
 			// Check if this tool result should terminate the reasoning chain
@@ -372,8 +541,22 @@ func (a *Agent) executeToolCallsWithAuth(
 			}
 
 		case ToolAuthDeniedByUser:
-			msg := toolErrorMessage(toolCall, "denied_by_user", authResult.Reason)
-			resultMessages = append(resultMessages, msg)
+			schemaMsg := toolErrorMessage(toolCall, "denied_by_user", authResult.Reason)
+			toolMsg := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: schemaMsg,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Tool: &chat.ToolMeta{
+						ToolCallID:  toolCall.ID,
+						Terminating: false,
+					},
+				},
+			}
+
+			if appendErr := a.store.Append(toolMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append denied tool message")
+			}
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -383,16 +566,30 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for user denial")
 
 			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
 			case <-ctx.Done():
-				return resultMessages, shouldTerminate
+				return shouldTerminate
 			}
 
 			shouldTerminate = true
 
 		case ToolAuthDeniedPrepError:
-			msg := toolErrorMessage(toolCall, "input_error", authResult.Reason)
-			resultMessages = append(resultMessages, msg)
+			schemaMsg := toolErrorMessage(toolCall, "input_error", authResult.Reason)
+			toolMsg := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: schemaMsg,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Tool: &chat.ToolMeta{
+						ToolCallID:  toolCall.ID,
+						Terminating: false,
+					},
+				},
+			}
+
+			if appendErr := a.store.Append(toolMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append prep error tool message")
+			}
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -403,16 +600,30 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for input error")
 
 			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
 			case <-ctx.Done():
-				return resultMessages, shouldTerminate
+				return shouldTerminate
 			}
 
 			shouldTerminate = true
 
 		default:
-			msg := toolErrorMessage(toolCall, "denied_unknown_status", "unknown tool authorization status")
-			resultMessages = append(resultMessages, msg)
+			schemaMsg := toolErrorMessage(toolCall, "denied_unknown_status", "unknown tool authorization status")
+			toolMsg := &chat.Message{
+				ID:   chat.GenerateTurnID(),
+				Data: schemaMsg,
+				Meta: chat.Meta{
+					CreatedAt: time.Now(),
+					Tool: &chat.ToolMeta{
+						ToolCallID:  toolCall.ID,
+						Terminating: false,
+					},
+				},
+			}
+
+			if appendErr := a.store.Append(toolMsg); appendErr != nil {
+				log.Error().Err(appendErr).Msg("Failed to append unknown status tool message")
+			}
 
 			log.Info().
 				Str("tool.name", toolCall.Function.Name).
@@ -422,16 +633,16 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for unknown status")
 
 			select {
-			case eventCh <- evToolResult(round, toolCall.Function.Name, msg, msg.Content):
+			case eventCh <- evToolResult(round, toolCall.Function.Name, schemaMsg, schemaMsg.Content):
 			case <-ctx.Done():
-				return resultMessages, shouldTerminate
+				return shouldTerminate
 			}
 
 			shouldTerminate = true
 		}
 	}
 
-	return resultMessages, shouldTerminate
+	return shouldTerminate
 }
 
 // resolveSystemPrompt resolves the system prompt from config
@@ -482,8 +693,8 @@ func evError(round int, err error) Event {
 	return Event{Kind: EventError, At: time.Now(), Round: round, Err: err}
 }
 
-func evToolCallStart(round int, name string, tp tools.ToolProvider, args *tools.Args, authCh chan<- AuthorizationResult) Event {
-	return Event{Kind: EventToolCallStart, At: time.Now(), Round: round, ToolName: name, ToolProvider: tp, ToolArgs: args, AuthorizeCh: authCh}
+func evToolCallStart(round int, name string, preview string) Event {
+	return Event{Kind: EventToolCallStart, At: time.Now(), Round: round, ToolName: name, ToolOutput: preview}
 }
 
 func evToolResult(round int, name string, message *schema.Message, output string) Event {

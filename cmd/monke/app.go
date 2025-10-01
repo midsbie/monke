@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/agent"
@@ -35,10 +34,10 @@ var ErrQuit = errors.New("quit requested")
 var ErrTerminated = errors.New("terminated")
 
 type App struct {
-	transcript   chat.Transcript
 	sigCount     int
 	agent        *agent.Agent
 	promptLoader *prompts.Loader
+	store        chat.TranscriptStore
 	cancel       context.CancelCauseFunc
 }
 
@@ -81,10 +80,14 @@ func (app *App) run(parent context.Context) error {
 	}
 	log.Info().Int("tools.count", len(toolRegistry.ToolInfos())).Msg("Tool registry initialized")
 
+	// Create transcript store
+	app.store = chat.NewInMemoryStore()
+	log.Info().Msg("Transcript store initialized")
+
 	agcfg := &agent.Config{
 		MaxRounds: maxAgentRounds,
 	}
-	if app.agent, err = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, agcfg); err != nil {
+	if app.agent, err = agent.NewAgent(modelClient, toolRegistry, app.promptLoader, app.store, agcfg); err != nil {
 		return fmt.Errorf("failed to create agent: %w", err)
 	}
 	log.Info().Int("agent.max_rounds", maxAgentRounds).Msg("Agent created")
@@ -199,18 +202,53 @@ func (app *App) run(parent context.Context) error {
 	}
 }
 
+func (app *App) Authorize(ctx context.Context, name, preview string, internal bool) (agent.AuthorizationResult, error) {
+	if internal {
+		fmt.Printf("[Tool authorized: %s]\n", name)
+		log.Info().Str("tool.name", name).Msg("Internal tool call authorized")
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthInternalApproved,
+			Reason: "internal tool",
+		}, nil
+	}
+
+	// Ask for explicit authorization before allowing tool execution to proceed
+	fmt.Printf("\nTool requested: %s\n%s\n", name, preview)
+	log.Info().Str("tool.name", name).Msg("Tool requested; awaiting user authorization")
+	log.Debug().Str("tool.preview", preview).Msg("Tool preview")
+
+	approved, err := console.PromptYesNo(
+		os.Stdin, os.Stdout,
+		fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", name))
+	if err != nil {
+		fmt.Printf("[Tool denied due to input error: %s]\n%s\n", name, err.Error())
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthDeniedPrepError,
+			Reason: "input error",
+			Err:    err,
+		}, nil
+	}
+
+	if approved {
+		fmt.Printf("[Tool authorized: %s]\n", name)
+		log.Info().Str("tool.name", name).Msg("Tool authorized by user")
+		return agent.AuthorizationResult{Status: agent.ToolAuthApproved}, nil
+	}
+
+	fmt.Println("[Tool denied by user]")
+	log.Info().Str("tool.name", name).Msg("Tool denied by user")
+	return agent.AuthorizationResult{Status: agent.ToolAuthDeniedByUser}, nil
+}
+
 func (app *App) handleInput(ctx context.Context, input string) error {
 	if strings.HasPrefix(input, "/") {
 		log.Info().Str("command", input).Msg("Handling command input")
 		return app.handleCommand(input)
 	}
 
-	user := chat.NewUserMessage(chat.GenerateTurnID(), input, time.Now())
-	app.transcript.Append(user)
-	log.Info().Msg("User message appended; starting agent stream")
+	log.Info().Msg("Starting agent stream with user input")
 
-	msgs := app.transcript.Context()
-	stream, err := app.agent.StreamWithToolExecution(ctx, msgs)
+	stream, err := app.agent.StreamWithToolExecution(ctx, input, app)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to start agent stream")
 		return fmt.Errorf("agent error: %w", err)
@@ -237,47 +275,16 @@ eventLoop:
 
 			switch ev.Kind {
 			case agent.EventAssistantMessage:
-				m := &chat.Message{
-					ID:   chat.GenerateTurnID(),
-					Data: ev.Message,
-					Meta: chat.Meta{
-						CreatedAt: ev.At,
-						Usage:     &ev.Usage,
-					},
-				}
-				app.transcript.Append(m)
 				log.Info().Int("tokens.input", ev.Usage.Input).
 					Int("tokens.output", ev.Usage.Output).
 					Int("tokens.cached", ev.Usage.Cached).
 					Msg("Assistant message received")
-				fmt.Println(m.Text())
-
-			case agent.EventToolCallStart:
-				authResult := app.authorizeToolCall(ctx, ev)
-				select {
-				case ev.AuthorizeCh <- authResult:
-					log.Debug().
-						Str("tool.name", ev.ToolName).
-						Msg("Authorization result sent")
-				case <-ctx.Done():
-					log.Info().Err(errant.Cause(ctx)).
-						Msg("Context done before authorization could be sent")
-					return errant.Cause(ctx)
+				// Extract text content from the message
+				if ev.Message != nil {
+					fmt.Println(modelclient.TextFromMessage(ev.Message))
 				}
 
 			case agent.EventToolResult:
-				tool := &chat.Message{
-					ID:   chat.GenerateTurnID(),
-					Data: ev.Message,
-					Meta: chat.Meta{
-						CreatedAt: ev.At,
-						Tool: &chat.ToolMeta{
-							ToolCallID:  ev.Message.ToolCallID,
-							Terminating: false, // termination will be signaled by EventTerminated
-						},
-					},
-				}
-				app.transcript.Append(tool)
 				fmt.Println(ev.ToolOutput)
 				fmt.Printf("\n[Tool ended: %s]\n", ev.ToolName)
 				log.Info().Str("tool", ev.ToolName).Msg("Tool execution finished")
@@ -311,61 +318,6 @@ eventLoop:
 	return nil
 }
 
-func (app *App) authorizeToolCall(ctx context.Context, ev agent.Event) agent.AuthorizationResult {
-	preview, err := ev.ToolProvider.Preview(ctx, ev.ToolArgs)
-	if err != nil {
-		fmt.Printf("[Tool denied due to preparation error: %s]\n%s\n", ev.ToolProvider.HumanName(), err.Error())
-		log.Warn().
-			Str("tool.name", ev.ToolName).
-			Err(err).
-			Msg("Tool denied due to preparation error")
-
-		return agent.AuthorizationResult{
-			Status: agent.ToolAuthDeniedPrepError,
-			Reason: "tool validation error",
-			Err:    err,
-		}
-	}
-
-	if ev.ToolProvider.IsInternal() {
-		fmt.Printf("[Tool authorized: %s]\n", ev.ToolProvider.HumanName())
-		log.Info().Str("tool.name", ev.ToolName).Msg("Internal tool call authorized")
-
-		return agent.AuthorizationResult{
-			Status: agent.ToolAuthInternalApproved,
-			Reason: "internal tool",
-		}
-	}
-
-	// Ask for explicit authorization before allowing tool execution to proceed.
-	fmt.Printf("\nTool requested: %s\n%s\n", ev.ToolProvider.HumanName(), preview)
-	log.Info().Str("tool.name", ev.ToolName).
-		Msg("Tool requested; awaiting user authorization")
-	log.Debug().Str("tool.preview", preview).Msg("Tool preview")
-
-	approved, err := console.PromptYesNo(
-		os.Stdin, os.Stdout,
-		fmt.Sprintf("Allow tool '%s' to run? [y/N]: ", ev.ToolProvider.HumanName()))
-	if err != nil {
-		fmt.Printf("[Tool denied due to input error: %s]\n%s\n", ev.ToolProvider.HumanName(), err.Error())
-		return agent.AuthorizationResult{
-			Status: agent.ToolAuthDeniedPrepError,
-			Reason: "input error",
-			Err:    err,
-		}
-	}
-
-	if approved {
-		fmt.Printf("[Tool authorized: %s]\n", ev.ToolProvider.HumanName())
-		log.Info().Str("tool.name", ev.ToolName).Msg("Tool authorized by user")
-		return agent.AuthorizationResult{Status: agent.ToolAuthApproved}
-	}
-
-	fmt.Println("[Tool denied by user]")
-	log.Info().Str("tool.name", ev.ToolName).Msg("Tool denied by user")
-	return agent.AuthorizationResult{Status: agent.ToolAuthDeniedByUser}
-}
-
 func (app *App) handleCommand(command string) error {
 	parts := strings.Fields(command)
 	if len(parts) == 0 {
@@ -380,7 +332,11 @@ func (app *App) handleCommand(command string) error {
 		app.showHelp()
 		return nil
 	case "/clear", "/new", "/reset":
-		app.clearHistory()
+		if err := app.agent.ClearTranscript(); err != nil {
+			fmt.Printf("Error clearing transcript: %v\n", err)
+			log.Error().Err(err).Msg("Failed to clear transcript")
+			return err
+		}
 		fmt.Println("Context cleared.")
 		log.Info().Msg("Conversation context cleared")
 		return nil
@@ -389,7 +345,7 @@ func (app *App) handleCommand(command string) error {
 		app.cancel(ErrQuit)
 		return nil
 	case "/history":
-		log.Info().Int("messages", len(app.transcript.Messages)).Msg("Showing history")
+		log.Info().Int("messages", len(app.store.Messages())).Msg("Showing history")
 		app.showHistory()
 		return nil
 	case "/stats":
@@ -430,12 +386,9 @@ func (app *App) showHelp() {
 	fmt.Println("Regular input: Just type your questions or requests")
 }
 
-func (app *App) clearHistory() {
-	app.transcript = chat.Transcript{}
-}
-
 func (app *App) showHistory() {
-	if app.transcript.Empty() {
+	m := app.store.Messages()
+	if len(m) == 0 {
 		fmt.Println("No conversation history yet.")
 		return
 	}
@@ -443,7 +396,7 @@ func (app *App) showHistory() {
 	fmt.Println("Conversation History:")
 	fmt.Println(strings.Repeat("-", 50))
 
-	for i, msg := range app.transcript.Messages {
+	for i, msg := range m {
 		prefix := (func() string {
 			switch msg.Data.Role {
 			case schema.User:
@@ -467,7 +420,8 @@ func (app *App) showHistory() {
 }
 
 func (app *App) showStats() {
-	if app.transcript.Empty() {
+	m := app.store.Messages()
+	if len(m) == 0 {
 		fmt.Println("No statistics yet.")
 		return
 	}
@@ -476,7 +430,7 @@ func (app *App) showStats() {
 	assistantMessages := 0
 	toolsInvoked := 0
 
-	for _, msg := range app.transcript.Messages {
+	for _, msg := range m {
 		switch msg.Data.Role {
 		case schema.User:
 			userMessages++
@@ -489,14 +443,12 @@ func (app *App) showStats() {
 		}
 	}
 
+	usage := app.store.TotalUsage()
 	fmt.Printf("Usage Statistics:\n")
 	fmt.Printf("  Messages: %d total (%d user, %d assistant, %d tools)\n",
-		len(app.transcript.Messages), userMessages, assistantMessages, toolsInvoked)
+		len(m), userMessages, assistantMessages, toolsInvoked)
 	fmt.Printf("  Tokens: %d in, %d out, %d total (%d cached)\n",
-		app.transcript.TotalUsage.Input,
-		app.transcript.TotalUsage.Output,
-		app.transcript.TotalUsage.Input+app.transcript.TotalUsage.Output,
-		app.transcript.TotalUsage.Cached)
+		usage.Input, usage.Output, usage.Input+usage.Output, usage.Cached)
 }
 
 func (app *App) listPrompts() {
