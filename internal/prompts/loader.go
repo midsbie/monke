@@ -86,7 +86,7 @@ func (l *Loader) List() ([]PromptInfo, error) {
 				seen[prompt.Name] = true
 			}
 		} else {
-			log.Debug().Err(err).Str("dir", l.promptsDir).Msg("failed to list custom prompts")
+			log.Debug().Err(err).Str("dir", l.promptsDir).Msg("Failed to list custom prompts")
 		}
 	}
 
@@ -98,7 +98,7 @@ func (l *Loader) List() ([]PromptInfo, error) {
 			}
 		}
 	} else {
-		log.Warn().Err(err).Msg("failed to list embedded prompts")
+		log.Warn().Err(err).Msg("Failed to list embedded prompts")
 	}
 
 	return prompts, nil

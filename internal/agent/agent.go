@@ -357,11 +357,11 @@ func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, err
 
 	prompt, err := promptLoader.Get(name)
 	if err != nil {
-		log.Error().Err(err).Str("name", name).Msg("failed to load system prompt")
+		log.Error().Err(err).Str("name", name).Msg("Failed to load system prompt")
 		return "", fmt.Errorf("failed to load system prompt: %w", err)
 	}
 
-	log.Info().Str("name", name).Msg("system prompt loaded")
+	log.Info().Str("name", name).Msg("System prompt loaded")
 	return prompt, nil
 }
 
