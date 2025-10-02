@@ -11,11 +11,14 @@ import (
 var _ ToolProvider = (*RequestUserInputTool)(nil)
 
 // RequestUserInputTool implements user interaction functionality
-type RequestUserInputTool struct{}
+type RequestUserInputTool struct {
+	toolInfo *schema.ToolInfo
+}
 
-// ToolInfo returns the schema information for the REQUEST_USER_INPUT tool
-func (t *RequestUserInputTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("REQUEST_USER_INPUT", `
+// NewRequestUserInputTool creates a new RequestUserInputTool with cached schema
+func NewRequestUserInputTool() *RequestUserInputTool {
+	return &RequestUserInputTool{
+		toolInfo: makeToolInfo("REQUEST_USER_INPUT", `
 Ask the smallest set of targeted questions to unblock progress.
 
 Use this tool if:
@@ -25,17 +28,20 @@ Use this tool if:
 Avoid this tool if:
 - can proceed by inspecting the codebase/tools without user input.
 `,
-		map[string]*schema.ParameterInfo{
-			"questions": strArray("Array of specific questions to ask the user", true),
-			"why":       str("Brief explanation of why these questions are needed", false),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"questions": strArray("Array of specific questions to ask the user", true),
+				"why":       str("Brief explanation of why these questions are needed", false),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *RequestUserInputTool) IsInternal() bool  { return true }
-func (t *RequestUserInputTool) IsSafe() bool      { return true }
-func (t *RequestUserInputTool) HumanName() string { return "Request user input" }
+func (t *RequestUserInputTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *RequestUserInputTool) Name() string               { return t.toolInfo.Name }
+func (t *RequestUserInputTool) HumanName() string          { return "Request user input" }
+func (t *RequestUserInputTool) IsInternal() bool           { return true }
+func (t *RequestUserInputTool) IsSafe() bool               { return true }
 
 func (t *RequestUserInputTool) Preview(ctx context.Context, args *Args) (string, error) {
 	return "", nil
@@ -61,9 +67,13 @@ func (t *RequestUserInputTool) Run(ctx context.Context, args *Args) ToolResult {
 		result.WriteString(fmt.Sprintf("\nRationale: %s", va.why))
 	}
 
+	summary := fmt.Sprintf("Requested user input (%d questions)", len(va.questions))
+
 	return ToolSuccess{
 		Content:       result.String(),
 		IsTerminating: true, // User input requests terminate reasoning
+		Summary:       summary,
+		Metrics:       map[string]int{"questions": len(va.questions)},
 	}
 }
 

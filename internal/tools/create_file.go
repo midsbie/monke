@@ -15,34 +15,43 @@ var _ ToolProvider = (*CreateFileTool)(nil)
 
 // CreateFileTool creates new files with the given content.
 // It fails if the file already exists.
-type CreateFileTool struct{ WS *workspace.Workspace }
+type CreateFileTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type createArgs struct {
 	path      workspace.Path
 	newString string
 }
 
-func (t *CreateFileTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo(
-		"CREATE_FILE",
-		`
+// NewCreateFileTool creates a new CreateFileTool with cached schema
+func NewCreateFileTool(ws *workspace.Workspace) *CreateFileTool {
+	return &CreateFileTool{
+		WS: ws,
+		toolInfo: makeToolInfo(
+			"CREATE_FILE",
+			`
 Create a new file with the given content.
 
 Behavior:
 - Creates a new file with specified content.
 - Fails if file already exists.
 - Creates parent directories if needed.`,
-		map[string]*schema.ParameterInfo{
-			"path":    str("Workspace-relative path to the file to create", true),
-			"content": str("Exact literal content for the new file", true),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"path":    str("Workspace-relative path to the file to create", true),
+				"content": str("Exact literal content for the new file", true),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *CreateFileTool) IsInternal() bool  { return false }
-func (t *CreateFileTool) IsSafe() bool      { return false }
-func (t *CreateFileTool) HumanName() string { return "Create file" }
+func (t *CreateFileTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *CreateFileTool) Name() string               { return t.toolInfo.Name }
+func (t *CreateFileTool) HumanName() string          { return "Create file" }
+func (t *CreateFileTool) IsInternal() bool           { return false }
+func (t *CreateFileTool) IsSafe() bool               { return false }
 
 // Preview computes and returns the diff that would result from running the tool.
 func (t *CreateFileTool) Preview(ctx context.Context, args *Args) (string, error) {
@@ -92,9 +101,14 @@ func (t *CreateFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		return ToolFailure{Err: err}
 	}
 
+	lines := len(strings.Split(va.newString, "\n"))
+	summary := fmt.Sprintf("Created %s (%d lines)", rel, lines)
+
 	return ToolSuccess{
 		Content:       fmt.Sprintf("Created new file: %s\n\n%s", rel, diff),
 		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"lines": lines},
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/cloudwego/eino/schema"
 	utf8util "github.com/midsbie/monke/internal/utf8util"
@@ -18,7 +19,10 @@ const maxBytes = 32 * 1024
 
 var _ ToolProvider = (*ReadFileTool)(nil)
 
-type ReadFileTool struct{ WS *workspace.Workspace }
+type ReadFileTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type readFileArgs struct {
 	path   workspace.Path
@@ -26,10 +30,13 @@ type readFileArgs struct {
 	window int
 }
 
-func (t *ReadFileTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo(
-		"READ_FILE",
-		`
+// NewReadFileTool creates a new ReadFileTool with cached schema
+func NewReadFileTool(ws *workspace.Workspace) *ReadFileTool {
+	return &ReadFileTool{
+		WS: ws,
+		toolInfo: makeToolInfo(
+			"READ_FILE",
+			`
 Read file contents, optionally returning a small line window around a 1-based line.
 
 You should use this tool when you have a specific path and need the file contents or a narrow
@@ -38,18 +45,21 @@ snippet.
 Avoid this tool if:
 - you've already seen the file contents or you've recently edited it with EDIT_FILE.
 - you don't know the file path: use FIND_FILES/GREP_REPO first.`,
-		map[string]*schema.ParameterInfo{
-			"path":   str("The path to the file to read", true),
-			"line":   integer("1-based line number to center a window around; 0 or omit to read from start (capped)", false),
-			"window": integer("Number of lines to include before and after `line` (symmetric). Requires line > 0.", false),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"path":   str("The path to the file to read", true),
+				"line":   integer("1-based line number to center a window around; 0 or omit to read from start (capped)", false),
+				"window": integer("Number of lines to include before and after `line` (symmetric). Requires line > 0.", false),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *ReadFileTool) IsInternal() bool  { return false }
-func (t *ReadFileTool) IsSafe() bool      { return true }
-func (t *ReadFileTool) HumanName() string { return "Read file" }
+func (t *ReadFileTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *ReadFileTool) Name() string               { return t.toolInfo.Name }
+func (t *ReadFileTool) HumanName() string          { return "Read file" }
+func (t *ReadFileTool) IsInternal() bool           { return false }
+func (t *ReadFileTool) IsSafe() bool               { return true }
 
 func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
@@ -95,7 +105,19 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		} else {
 			data = trunc
 		}
-		return ToolSuccess{Content: fence(va.path.Rel(), string(data)), IsTerminating: false}
+
+		lines := len(strings.Split(string(data), "\n"))
+		summary := fmt.Sprintf("Read %d lines from %s (window around line %d)", lines, va.path.Rel(), va.line)
+		if wasTrunc {
+			summary = fmt.Sprintf("Read %s (window, truncated)", va.path.Rel())
+		}
+
+		return ToolSuccess{
+			Content:       fence(va.path.Rel(), string(data)),
+			IsTerminating: false,
+			Summary:       summary,
+			Metrics:       map[string]int{"lines": lines},
+		}
 	}
 
 	// Non-window read: already capped, but ensure valid UTF-8 termination note if needed
@@ -104,7 +126,18 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		trunc = append(trunc, []byte(fmt.Sprintf("\n\n[output truncated to %d bytes]", maxBytes))...)
 	}
 
-	return ToolSuccess{Content: fence(va.path.Rel(), string(trunc)), IsTerminating: false}
+	lines := len(strings.Split(string(trunc), "\n"))
+	summary := fmt.Sprintf("Read %d lines from %s", lines, va.path.Rel())
+	if wasTrunc {
+		summary = fmt.Sprintf("Read %s (truncated)", va.path.Rel())
+	}
+
+	return ToolSuccess{
+		Content:       fence(va.path.Rel(), string(trunc)),
+		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"lines": lines},
+	}
 }
 
 func fence(path string, content string) string {

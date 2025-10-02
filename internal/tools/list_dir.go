@@ -19,16 +19,21 @@ const maxEntries = 1000
 var _ ToolProvider = (*ListDirTool)(nil)
 
 // ListDirTool implements directory listing functionality
-type ListDirTool struct{ WS *workspace.Workspace }
+type ListDirTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type listDirArgs struct {
 	workdir   workspace.Path
 	recursive bool
 }
 
-// ToolInfo returns the schema information for the LIST_DIR tool
-func (t *ListDirTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("LIST_DIR", `
+// NewListDirTool creates a new ListDirTool with cached schema
+func NewListDirTool(ws *workspace.Workspace) *ListDirTool {
+	return &ListDirTool{
+		WS: ws,
+		toolInfo: makeToolInfo("LIST_DIR", `
 Enumerate directory contents (optionally recursive) inside workspace.
 
 Use this tool when:
@@ -38,17 +43,20 @@ Use this tool when:
 Avoid this tool when:
 - already know exact paths
 - need content or text search`,
-		map[string]*schema.ParameterInfo{
-			"path":      str("The directory to search in; omit for workspace root", false),
-			"recursive": boolean("Recurse into subdirectories", false),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"path":      str("The directory to search in; omit for workspace root", false),
+				"recursive": boolean("Recurse into subdirectories", false),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *ListDirTool) IsInternal() bool  { return false }
-func (t *ListDirTool) IsSafe() bool      { return true }
-func (t *ListDirTool) HumanName() string { return "List directory" }
+func (t *ListDirTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *ListDirTool) Name() string               { return t.toolInfo.Name }
+func (t *ListDirTool) HumanName() string          { return "List directory" }
+func (t *ListDirTool) IsInternal() bool           { return false }
+func (t *ListDirTool) IsSafe() bool               { return true }
 
 func (t *ListDirTool) Preview(ctx context.Context, args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
@@ -158,9 +166,16 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) ToolResult {
 		}
 	}
 
+	summary := fmt.Sprintf("Listed %d entries", written)
+	if trunc {
+		summary = fmt.Sprintf("Listed %d entries (truncated)", maxEntries)
+	}
+
 	return ToolSuccess{
 		Content:       strings.TrimRight(b.String(), "\n"),
 		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"entries": written},
 	}
 }
 

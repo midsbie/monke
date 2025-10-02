@@ -286,19 +286,44 @@ eventLoop:
 					Int("tokens.output", e.Usage.Output).
 					Int("tokens.cached", e.Usage.Cached).
 					Msg("Assistant message received")
-				// Extract text content from the message
+
 				if e.Message != nil {
 					fmt.Println(modelclient.TextFromMessage(e.Message))
 				}
 
 			case agent.ToolCallStartEvent:
-				// Tool call start is handled internally by the agent now
-				log.Debug().Str("tool", e.Name).Msg("Tool call started")
+				nm := e.Tool.HumanName()
+				if e.Preview != "" {
+					fmt.Printf("• %s: %s\n", nm, e.Preview)
+				} else {
+					fmt.Printf("• %s\n", nm)
+				}
+
+				log.Debug().Str("tool", nm).Msg("Tool call started")
 
 			case agent.ToolResultEvent:
-				fmt.Println(e.Output)
-				fmt.Printf("\n[Tool ended: %s]\n", e.Name)
-				log.Info().Str("tool", e.Name).Msg("Tool execution finished")
+				nm := e.Tool.HumanName()
+				log.Info().Str("tool", nm).Msg("Tool execution finished")
+
+				if e.Summary == "" {
+					fmt.Printf("  [Tool ended: %s]\n", nm)
+					break
+				}
+
+				metricsStr := ""
+				if len(e.Metrics) > 0 {
+					for k, v := range e.Metrics {
+						if metricsStr != "" {
+							metricsStr += ", "
+						}
+						metricsStr += fmt.Sprintf("%d %s", v, k)
+					}
+
+					metricsStr = "(" + metricsStr + ")"
+				}
+
+				durationMs := e.Duration.Milliseconds()
+				fmt.Printf("  %s %s [%dms]\n", e.Summary, metricsStr, durationMs)
 
 			case agent.UsageUpdateEvent:
 				fmt.Printf("\n[Usage: in=%d (cached=%d), out=%d]\n",

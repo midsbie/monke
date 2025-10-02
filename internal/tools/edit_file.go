@@ -16,7 +16,10 @@ var _ ToolProvider = (*EditFileTool)(nil)
 
 // EditFileTool performs safe literal edits on existing files.
 // It rejects attempts to edit files that do not exist.
-type EditFileTool struct{ WS *workspace.Workspace }
+type EditFileTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type editArgs struct {
 	path      workspace.Path
@@ -24,28 +27,34 @@ type editArgs struct {
 	newString string
 }
 
-func (t *EditFileTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo(
-		"EDIT_FILE",
-		`
+// NewEditFileTool creates a new EditFileTool with cached schema
+func NewEditFileTool(ws *workspace.Workspace) *EditFileTool {
+	return &EditFileTool{
+		WS: ws,
+		toolInfo: makeToolInfo(
+			"EDIT_FILE",
+			`
 Edit a file by applying an exact literal replacement.
 
 Behavior:
 - Exactly one occurrence of old_string in the target file is replaced with new_string.
 - Fails if file does not exist.
 - Fails if old_string is empty or not found.`,
-		map[string]*schema.ParameterInfo{
-			"path":       str("Workspace-relative path to the file to modify", true),
-			"old_string": str("MUST be the exact literal text to replace, including all whitespace, indentation, newlines, and surrounding code", true),
-			"new_string": str("Exact literal replacement text", true),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"path":       str("Workspace-relative path to the file to modify", true),
+				"old_string": str("MUST be the exact literal text to replace, including all whitespace, indentation, newlines, and surrounding code", true),
+				"new_string": str("Exact literal replacement text", true),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *EditFileTool) IsInternal() bool  { return false }
-func (t *EditFileTool) IsSafe() bool      { return false }
-func (t *EditFileTool) HumanName() string { return "Edit file" }
+func (t *EditFileTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *EditFileTool) Name() string               { return t.toolInfo.Name }
+func (t *EditFileTool) HumanName() string          { return "Edit file" }
+func (t *EditFileTool) IsInternal() bool           { return false }
+func (t *EditFileTool) IsSafe() bool               { return false }
 
 // Preview computes and returns the diff that would result from running the tool.
 func (t *EditFileTool) Preview(ctx context.Context, args *Args) (string, error) {
@@ -121,9 +130,16 @@ func (t *EditFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		return ToolFailure{Err: err}
 	}
 
+	oldLines := len(strings.Split(current, "\n"))
+	newLines := len(strings.Split(proposed, "\n"))
+	delta := newLines - oldLines
+	summary := fmt.Sprintf("Modified %s (%d lines, %+d)", rel, newLines, delta)
+
 	return ToolSuccess{
 		Content:       fmt.Sprintf("Modified file: %s (1 replacement)\n\n%s", rel, diff),
 		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"lines": newLines, "delta": delta},
 	}
 }
 

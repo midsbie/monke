@@ -19,6 +19,10 @@ type ToolSuccess struct {
 	Content string
 	// IsTerminating indicates whether this result should end the reasoning chain
 	IsTerminating bool
+	// Summary is a short, human-facing single-line status
+	Summary string
+	// Metrics are small numeric facts for UI (e.g., "hits", "lines", "entries")
+	Metrics map[string]int
 }
 
 func (ToolSuccess) toolResult() {}
@@ -29,6 +33,8 @@ type ToolFailure struct {
 	Err error
 	// PartialContent may contain partial results before the error (optional)
 	PartialContent string
+	// Summary short reason for the failure (one line)
+	Summary string
 }
 
 func (ToolFailure) toolResult() {}
@@ -43,15 +49,18 @@ type ToolProvider interface {
 	// ToolInfo returns the schema information for this tool
 	ToolInfo() *schema.ToolInfo
 
+	// Name returns the unique name of the tool (e.g., "LIST_DIR")
+	Name() string
+
+	// Short, user-facing name (e.g., "List directory").
+	HumanName() string
+
 	// IsInternal indicates whether this is an internal tool.
 	// Internal tools do not require explicit user authorization to run.
 	IsInternal() bool
 
 	// IsSafe indicates whether this tool is safe to run in non-sandboxed environments.
 	IsSafe() bool
-
-	// Short, user-facing name (e.g., "List directory").
-	HumanName() string
 
 	// Preview generates a dry-run description for the provided args.
 	// Must not have side effects. May validate args and return an error.

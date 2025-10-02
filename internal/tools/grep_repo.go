@@ -17,7 +17,10 @@ const maxMatches = 1000
 var _ ToolProvider = (*GrepRepoTool)(nil)
 
 // GrepRepoTool implements repository text searching functionality
-type GrepRepoTool struct{ WS *workspace.Workspace }
+type GrepRepoTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type grepRepoArgs struct {
 	workdir       workspace.Path
@@ -26,9 +29,11 @@ type grepRepoArgs struct {
 	globs         []string
 }
 
-// ToolInfo returns the schema information for the GREP_REPO tool
-func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("GREP_REPO", `
+// NewGrepRepoTool creates a new GrepRepoTool with cached schema
+func NewGrepRepoTool(ws *workspace.Workspace) *GrepRepoTool {
+	return &GrepRepoTool{
+		WS: ws,
+		toolInfo: makeToolInfo("GREP_REPO", `
 Fast text search across repo using rg (fallback to grep).
 
 Use this tool when:
@@ -38,19 +43,22 @@ Avoid this tool when:
 - searching purely by filename/path.
 - reading large file contents wholesale: prefer READ_FILE.
 `,
-		map[string]*schema.ParameterInfo{
-			"root":           str("The directory to search in; defaults to workspace root", false),
-			"pattern":        str("The regular expression pattern to search for in file contents", true),
-			"case_sensitive": boolean("Enable case sensitive search", false),
-			"globs":          strArray("Array of glob patterns to filter files", false),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"root":           str("The directory to search in; defaults to workspace root", false),
+				"pattern":        str("The regular expression pattern to search for in file contents", true),
+				"case_sensitive": boolean("Enable case sensitive search", false),
+				"globs":          strArray("Array of glob patterns to filter files", false),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *GrepRepoTool) IsInternal() bool  { return false }
-func (t *GrepRepoTool) IsSafe() bool      { return true }
-func (t *GrepRepoTool) HumanName() string { return "Grep repository" }
+func (t *GrepRepoTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *GrepRepoTool) Name() string               { return t.toolInfo.Name }
+func (t *GrepRepoTool) HumanName() string          { return "Grep repository" }
+func (t *GrepRepoTool) IsInternal() bool           { return false }
+func (t *GrepRepoTool) IsSafe() bool               { return true }
 
 func (t *GrepRepoTool) Preview(ctx context.Context, args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
@@ -109,11 +117,14 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) ToolResult {
 			return ToolSuccess{
 				Content:       "No matches found.",
 				IsTerminating: false,
+				Summary:       "No matches found",
+				Metrics:       map[string]int{"matches": 0},
 			}
 		}
 		return ToolFailure{
 			Err:            fmt.Errorf("%s command failed: %w", cmdName, err),
 			PartialContent: result.Combined,
+			Summary:        "Search failed",
 		}
 	}
 
@@ -122,9 +133,22 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) ToolResult {
 		output = "No matches found."
 	}
 
+	// Count matches (lines in output)
+	matches := 0
+	if output != "No matches found." {
+		matches = len(strings.Split(output, "\n"))
+	}
+
+	summary := fmt.Sprintf("Found %d matches", matches)
+	if matches == 0 {
+		summary = "No matches found"
+	}
+
 	return ToolSuccess{
 		Content:       output,
 		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"matches": matches},
 	}
 }
 

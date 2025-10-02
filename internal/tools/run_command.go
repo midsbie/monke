@@ -19,16 +19,22 @@ const defaultTimeoutSec = 180
 var _ ToolProvider = (*RunCommandTool)(nil)
 
 // RunCommandTool implements sandboxed command execution
-type RunCommandTool struct{ WS *workspace.Workspace }
+type RunCommandTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type runCommandArgs struct {
 	command string
 	workdir workspace.Path
 }
 
-func (t *RunCommandTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("RUN_COMMAND",
-		`
+// NewRunCommandTool creates a new RunCommandTool with cached schema
+func NewRunCommandTool(ws *workspace.Workspace) *RunCommandTool {
+	return &RunCommandTool{
+		WS: ws,
+		toolInfo: makeToolInfo("RUN_COMMAND",
+			`
 Execute commands inside workspace.
 
 You should use this tool if you must compile, run tests, lint, or inspect via CLI (go, npm, git,
@@ -37,17 +43,20 @@ etc.)
 You should NOT use this tool to run commands that produce external side effects beyond the
 repository."
 `,
-		map[string]*schema.ParameterInfo{
-			"command": str("Command to run", true),
-			"workdir": str("Working directory within workspace (defaults to root)", false),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"command": str("Command to run", true),
+				"workdir": str("Working directory within workspace (defaults to root)", false),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *RunCommandTool) IsInternal() bool  { return false }
-func (t *RunCommandTool) IsSafe() bool      { return false }
-func (t *RunCommandTool) HumanName() string { return "Run command" }
+func (t *RunCommandTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *RunCommandTool) Name() string               { return t.toolInfo.Name }
+func (t *RunCommandTool) HumanName() string          { return "Run command" }
+func (t *RunCommandTool) IsInternal() bool           { return false }
+func (t *RunCommandTool) IsSafe() bool               { return false }
 
 func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
@@ -131,6 +140,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 			return ToolFailure{
 				Err:            fmt.Errorf("command timed out"),
 				PartialContent: content,
+				Summary:        "Command timed out",
 			}
 		}
 
@@ -141,6 +151,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 			return ToolFailure{
 				Err:            fmt.Errorf("command failed with exit code %d", result.ExitCode),
 				PartialContent: content,
+				Summary:        fmt.Sprintf("Command failed (exit %d)", result.ExitCode),
 			}
 		}
 
@@ -148,6 +159,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		return ToolFailure{
 			Err:            fmt.Errorf("failed to execute command: %w", err),
 			PartialContent: content,
+			Summary:        "Command execution failed",
 		}
 	}
 
@@ -157,9 +169,17 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 	}
 
 	content += "\n\n" + output
+
+	summary := fmt.Sprintf("Ran: %s", va.command)
+	if len(summary) > 50 {
+		summary = summary[:47] + "..."
+	}
+
 	return ToolSuccess{
 		Content:       content,
 		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"exit_code": 0},
 	}
 }
 

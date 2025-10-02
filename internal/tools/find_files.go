@@ -18,7 +18,10 @@ const maxResults = 1000
 var _ ToolProvider = (*FindFilesTool)(nil)
 
 // FindFilesTool implements file searching functionality
-type FindFilesTool struct{ WS *workspace.Workspace }
+type FindFilesTool struct {
+	WS       *workspace.Workspace
+	toolInfo *schema.ToolInfo
+}
 
 type findFilesArgs struct {
 	workdir   workspace.Path
@@ -27,10 +30,12 @@ type findFilesArgs struct {
 	fileType  string
 }
 
-// ToolInfo returns the schema information for the FIND_FILES tool
-func (t *FindFilesTool) ToolInfo() *schema.ToolInfo {
-	return makeToolInfo("FIND_FILES",
-		`
+// NewFindFilesTool creates a new FindFilesTool with cached schema
+func NewFindFilesTool(ws *workspace.Workspace) *FindFilesTool {
+	return &FindFilesTool{
+		WS: ws,
+		toolInfo: makeToolInfo("FIND_FILES",
+			`
 Locate paths by name glob and/or regex over full path, filtering by type.
 
 Use this tool when:
@@ -40,19 +45,22 @@ Use this tool when:
 Avoid this tool when:
 - searching for text/content: use GREP_REPO instead.
 `,
-		map[string]*schema.ParameterInfo{
-			"root":       str("The directory to search in; defaults to workspace root", false),
-			"name_glob":  str("Glob pattern to match file names against", false),
-			"path_regex": str("Regex pattern to match full file paths against", false),
-			"type":       str("Filter by file type: file|dir|symlink", false),
-		},
-		nil,
-	)
+			map[string]*schema.ParameterInfo{
+				"root":       str("The directory to search in; defaults to workspace root", false),
+				"name_glob":  str("Glob pattern to match file names against", false),
+				"path_regex": str("Regex pattern to match full file paths against", false),
+				"type":       str("Filter by file type: file|dir|symlink", false),
+			},
+			nil,
+		),
+	}
 }
 
-func (t *FindFilesTool) IsInternal() bool  { return false }
-func (t *FindFilesTool) IsSafe() bool      { return true }
-func (t *FindFilesTool) HumanName() string { return "Find files" }
+func (t *FindFilesTool) ToolInfo() *schema.ToolInfo { return t.toolInfo }
+func (t *FindFilesTool) Name() string               { return t.toolInfo.Name }
+func (t *FindFilesTool) HumanName() string          { return "Find files" }
+func (t *FindFilesTool) IsInternal() bool           { return false }
+func (t *FindFilesTool) IsSafe() bool               { return true }
 
 func (t *FindFilesTool) Preview(ctx context.Context, args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
@@ -90,6 +98,7 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 		return ToolFailure{
 			Err:            fmt.Errorf("find command failed: %w", err),
 			PartialContent: result.Combined,
+			Summary:        "File search failed",
 		}
 	}
 
@@ -109,7 +118,8 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 		regex, err := regexp.Compile(va.pathRegex)
 		if err != nil {
 			return ToolFailure{
-				Err: fmt.Errorf("invalid path regex: %w", err),
+				Err:     fmt.Errorf("invalid path regex: %w", err),
+				Summary: "Invalid regex pattern",
 			}
 		}
 
@@ -137,9 +147,19 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 		finalResult = "No files found matching the criteria."
 	}
 
+	count := len(filteredLines)
+	summary := fmt.Sprintf("Found %d files", count)
+	if count == 0 {
+		summary = "No files found"
+	} else if count >= maxResults {
+		summary = fmt.Sprintf("Found %d files (truncated)", maxResults)
+	}
+
 	return ToolSuccess{
 		Content:       finalResult,
 		IsTerminating: false,
+		Summary:       summary,
+		Metrics:       map[string]int{"files": count},
 	}
 }
 

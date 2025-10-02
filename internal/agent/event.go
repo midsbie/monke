@@ -8,6 +8,13 @@ import (
 	"github.com/midsbie/monke/internal/modelclient"
 )
 
+type ToolInfo interface {
+	Name() string
+	HumanName() string
+	IsInternal() bool
+	IsSafe() bool
+}
+
 // Event is the interface for all stream events
 type Event interface {
 	event() // private marker method to seal the interface
@@ -27,7 +34,8 @@ func (AssistantMessageEvent) event() {}
 type ToolCallStartEvent struct {
 	At      time.Time
 	Round   int
-	Name    string
+	Tool    ToolInfo
+	CallID  string
 	Preview string
 }
 
@@ -35,11 +43,15 @@ func (ToolCallStartEvent) event() {}
 
 // ToolResultEvent contains the result of a tool execution
 type ToolResultEvent struct {
-	At      time.Time
-	Round   int
-	Name    string
-	Message *schema.Message
-	Output  string
+	At       time.Time
+	Round    int
+	Tool     ToolInfo
+	CallID   string
+	Message  *schema.Message
+	Duration time.Duration
+	Summary  string
+	Metrics  map[string]int
+	Output   string
 }
 
 func (ToolResultEvent) event() {}
@@ -118,21 +130,26 @@ func evError(round int, err error) Event {
 	}
 }
 
-func evToolCallStart(round int, name string, preview string) Event {
+func evToolCallStart(round int, tool ToolInfo, callID, preview string) Event {
 	return ToolCallStartEvent{
 		At:      time.Now(),
 		Round:   round,
-		Name:    name,
+		Tool:    tool,
+		CallID:  callID,
 		Preview: preview,
 	}
 }
 
-func evToolResult(round int, name string, message *schema.Message, output string) Event {
+func evToolResult(round int, tool ToolInfo, callID string, message *schema.Message, output string, dur time.Duration, summary string, metrics map[string]int) Event {
 	return ToolResultEvent{
-		At:      time.Now(),
-		Round:   round,
-		Name:    name,
-		Message: message,
-		Output:  output,
+		At:       time.Now(),
+		Round:    round,
+		Tool:     tool,
+		CallID:   callID,
+		Message:  message,
+		Output:   output,
+		Duration: dur,
+		Summary:  summary,
+		Metrics:  metrics,
 	}
 }
