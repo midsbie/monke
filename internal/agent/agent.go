@@ -149,7 +149,7 @@ func (a *Agent) validateAndRepair() {
 }
 
 // StreamWithToolExecution starts a conversation turn with tool execution capabilities
-// It appends the user message, validates/repairs the transcript, and begins the agent loop
+// It appends the user message, validates/repairs the transcript, and begins the agent loop.
 func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, auth Authorizer) (*Stream, error) {
 	// Append user message to transcript
 	userMsg := chat.NewUserMessage(chat.GenerateTurnID(), userText, time.Now())
@@ -158,20 +158,6 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 	}
 
 	log.Info().Str("user_msg_id", string(userMsg.ID)).Msg("User message appended to transcript")
-
-	// Validate and repair transcript to ensure invariants
-	a.validateAndRepair()
-
-	// Build message context with system prompt
-	sp, ok := a.systemPrompts[mainSystemPrompt]
-	if !ok {
-		return nil, fmt.Errorf("no system prompt configured for agent")
-	}
-
-	msgs := a.store.Context()
-	if sp != "" {
-		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
-	}
 
 	ch := make(chan Event, 8)
 	use := modelclient.TokenUsage{}
@@ -187,7 +173,19 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 		defer cancel()
 
 		round := 1
+
+		bail := func(e error) {
+			ch <- evError(round, e)
+			finalErr = e
+		}
+
 		for ; round <= a.maxRounds; round++ {
+			msgs, err := a.assembleContext()
+			if err != nil {
+				bail(err)
+				return
+			}
+
 			dumpMessages(round, msgs)
 
 			roundCtx, roundCancel := context.WithTimeout(ctx, a.timeout)
@@ -195,8 +193,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			roundCancel()
 
 			if err != nil {
-				ch <- evError(round, err)
-				finalErr = err
+				bail(err)
 				return
 			}
 
@@ -229,15 +226,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			}
 			if appendErr := a.store.Append(assistantMsg); appendErr != nil {
 				log.Error().Err(appendErr).Msg("Failed to append assistant message")
-				ch <- evError(round, appendErr)
-				finalErr = appendErr
+				bail(appendErr)
 				return
-			}
-
-			// Refresh message context from store
-			msgs = a.store.Context()
-			if sp != "" {
-				msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
 			}
 
 			if !hasToolCalls(resp) {
@@ -247,8 +237,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			}
 
 			// Execute tool calls with authorization
-			bail := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls, auth)
-			if bail {
+			shouldTerminate := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls, auth)
+			if shouldTerminate {
 				finalResp = &Response{Status: StatusOK, Usage: use}
 				ch <- evTerminated(round, use, StatusOK)
 				return
@@ -268,6 +258,23 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			return finalResp, finalErr
 		},
 	}, nil
+}
+
+// assembleContext validates/repairs transcript invariants and returns the full message context
+func (a *Agent) assembleContext() ([]*schema.Message, error) {
+	sp, ok := a.systemPrompts[mainSystemPrompt]
+	if !ok {
+		return nil, fmt.Errorf("no system prompt configured for agent")
+	}
+
+	// Must be called _before_ assembling context
+	a.validateAndRepair()
+
+	msgs := a.store.Context()
+	if sp != "" {
+		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
+	}
+	return msgs, nil
 }
 
 // executeToolCallsWithAuth processes tool calls with authorization from the client
