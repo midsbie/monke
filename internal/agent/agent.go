@@ -254,7 +254,13 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 		C:      ch,
 		cancel: cancel,
 		wait: func() (*Response, error) {
+			startTime := time.Now()
+			log.Debug().Msg("Waiting for conclusion of agent loop")
 			<-waitCh
+			duration := time.Since(startTime)
+			log.Debug().
+				Int("duration.ms", int(duration.Milliseconds())).
+				Msg("Agent loop concluded")
 			return finalResp, finalErr
 		},
 	}, nil
