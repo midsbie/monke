@@ -51,6 +51,7 @@ Avoid this tool when:
 }
 
 func (t *FindFilesTool) IsInternal() bool  { return false }
+func (t *FindFilesTool) IsSafe() bool      { return true }
 func (t *FindFilesTool) HumanName() string { return "Find files" }
 
 func (t *FindFilesTool) Preview(ctx context.Context, args *Args) (string, error) {

@@ -41,6 +41,7 @@ Behavior:
 }
 
 func (t *CreateFileTool) IsInternal() bool  { return false }
+func (t *CreateFileTool) IsSafe() bool      { return false }
 func (t *CreateFileTool) HumanName() string { return "Create file" }
 
 // Preview computes and returns the diff that would result from running the tool.

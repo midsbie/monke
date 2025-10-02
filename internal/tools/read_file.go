@@ -48,6 +48,7 @@ Avoid this tool if:
 }
 
 func (t *ReadFileTool) IsInternal() bool  { return false }
+func (t *ReadFileTool) IsSafe() bool      { return true }
 func (t *ReadFileTool) HumanName() string { return "Read file" }
 
 func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) {

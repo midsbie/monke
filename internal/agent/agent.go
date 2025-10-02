@@ -308,7 +308,7 @@ func (a *Agent) executeToolCallsWithAuth(
 			preview = fmt.Sprintf("Preview unavailable: %v", err)
 		}
 
-		authResult, err := auth.Authorize(ctx, tp.HumanName(), preview, tp.IsInternal())
+		authResult, err := auth.Authorize(ctx, tp, preview)
 		if err != nil {
 			log.Error().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Authorization failed")
 

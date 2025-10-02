@@ -30,6 +30,7 @@ Avoid this tool if:
 }
 
 func (t *SignalDoneTool) IsInternal() bool  { return true }
+func (t *SignalDoneTool) IsSafe() bool      { return true }
 func (t *SignalDoneTool) HumanName() string { return "Signal done" }
 
 func (t *SignalDoneTool) Preview(ctx context.Context, args *Args) (string, error) {

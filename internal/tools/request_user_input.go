@@ -34,6 +34,7 @@ Avoid this tool if:
 }
 
 func (t *RequestUserInputTool) IsInternal() bool  { return true }
+func (t *RequestUserInputTool) IsSafe() bool      { return true }
 func (t *RequestUserInputTool) HumanName() string { return "Request user input" }
 
 func (t *RequestUserInputTool) Preview(ctx context.Context, args *Args) (string, error) {

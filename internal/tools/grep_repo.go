@@ -49,6 +49,7 @@ Avoid this tool when:
 }
 
 func (t *GrepRepoTool) IsInternal() bool  { return false }
+func (t *GrepRepoTool) IsSafe() bool      { return true }
 func (t *GrepRepoTool) HumanName() string { return "Grep repository" }
 
 func (t *GrepRepoTool) Preview(ctx context.Context, args *Args) (string, error) {

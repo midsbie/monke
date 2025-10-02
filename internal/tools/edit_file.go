@@ -44,6 +44,7 @@ Behavior:
 }
 
 func (t *EditFileTool) IsInternal() bool  { return false }
+func (t *EditFileTool) IsSafe() bool      { return false }
 func (t *EditFileTool) HumanName() string { return "Edit file" }
 
 // Preview computes and returns the diff that would result from running the tool.

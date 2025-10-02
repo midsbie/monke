@@ -202,13 +202,20 @@ func (app *App) run(parent context.Context) error {
 	}
 }
 
-func (app *App) Authorize(ctx context.Context, name, preview string, internal bool) (agent.AuthorizationResult, error) {
-	if internal {
-		fmt.Printf("[Tool authorized: %s]\n", name)
+func (app *App) Authorize(ctx context.Context, tool tools.ToolProvider, preview string) (agent.AuthorizationResult, error) {
+	name := tool.HumanName()
+
+	if tool.IsInternal() || tool.IsSafe() {
 		log.Info().Str("tool.name", name).Msg("Internal tool call authorized")
 		return agent.AuthorizationResult{
 			Status: agent.ToolAuthInternalApproved,
 			Reason: "internal tool",
+		}, nil
+	} else if tool.IsSafe() {
+		log.Info().Str("tool.name", name).Msg("Tool call authorized")
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthApproved,
+			Reason: "safe tool",
 		}, nil
 	}
 

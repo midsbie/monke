@@ -59,6 +59,7 @@ Do not use this when:
 }
 
 func (t *PlannerTool) IsInternal() bool  { return true }
+func (t *PlannerTool) IsSafe() bool      { return true }
 func (t *PlannerTool) HumanName() string { return "Update TODO" }
 
 func (t *PlannerTool) Preview(ctx context.Context, args *Args) (string, error) {

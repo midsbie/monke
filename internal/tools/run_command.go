@@ -46,6 +46,7 @@ repository."
 }
 
 func (t *RunCommandTool) IsInternal() bool  { return false }
+func (t *RunCommandTool) IsSafe() bool      { return false }
 func (t *RunCommandTool) HumanName() string { return "Run command" }
 
 func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error) {

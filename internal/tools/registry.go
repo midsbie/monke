@@ -47,6 +47,9 @@ type ToolProvider interface {
 	// Internal tools do not require explicit user authorization to run.
 	IsInternal() bool
 
+	// IsSafe indicates whether this tool is safe to run in non-sandboxed environments.
+	IsSafe() bool
+
 	// Short, user-facing name (e.g., "List directory").
 	HumanName() string
 
