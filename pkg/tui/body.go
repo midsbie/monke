@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -12,13 +11,14 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-type Model struct {
+const maxInputHeight = 10
+
+type Body struct {
 	// Layout
 	width, height int
 	vp            viewport.Model // transcript
 	ta            textarea.Model // input
-	showModal     bool
-	modal         AuthModal
+	modal         bool
 
 	// Data
 	header     string
@@ -37,30 +37,26 @@ type Model struct {
 
 	// Callbacks
 	onSubmit func(s string) tea.Cmd
-	onAuth   func(allow bool) tea.Cmd
-	onQuit   func() tea.Cmd
 }
 
-// Options pattern
-type Option func(*Model)
+type BodyOption func(*Body)
 
-func WithHeader(h string) Option                  { return func(m *Model) { m.header = h } }
-func WithSubmit(fn func(s string) tea.Cmd) Option { return func(m *Model) { m.onSubmit = fn } }
-func WithQuit(fn func() tea.Cmd) Option           { return func(m *Model) { m.onQuit = fn } }
-func WithAuth(fn func(allow bool) tea.Cmd) Option { return func(m *Model) { m.onAuth = fn } }
+func WithHeader(h string) BodyOption                  { return func(m *Body) { m.header = h } }
+func WithSubmit(fn func(s string) tea.Cmd) BodyOption { return func(m *Body) { m.onSubmit = fn } }
 
-func NewModel(opts ...Option) *Model {
+func NewBody(opts ...BodyOption) *Body {
 	ta := textarea.New()
 	ta.Placeholder = "Ask Monke..."
 	ta.ShowLineNumbers = false
 	ta.SetWidth(80)
 	ta.SetHeight(1)
+	ta.MaxHeight = maxInputHeight
 	ta.Focus()
 
 	vp := viewport.New(80, 10)
 	vp.SetContent("")
 
-	m := Model{
+	m := &Body{
 		vp:     vp,
 		ta:     ta,
 		keys:   DefaultKeyMap(),
@@ -78,52 +74,30 @@ Type /help for a list of commands or just start asking questions.
 	m.sp.Spinner = spinner.Dot
 
 	for _, o := range opts {
-		o(&m)
+		o(m)
 	}
 
-	return &m
+	return m
 }
 
-func (m Model) Init() tea.Cmd {
+func (m Body) Init() tea.Cmd {
 	return nil
 }
 
-func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+
 		m.recalcLayout()
 		return m, nil
 
 	case tea.KeyMsg:
-		// Modal interactions first
-		if m.showModal {
-			switch msg.String() {
-			case "enter":
-				allow := m.modal.DefaultAllow
-				m.showModal = false
-				if m.onAuth != nil {
-					return m, m.onAuth(allow)
-				}
-				return m, nil
-			case "y":
-				m.showModal = false
-				if m.onAuth != nil {
-					return m, m.onAuth(true)
-				}
-				return m, nil
-			case "n", "esc":
-				m.showModal = false
-				if m.onAuth != nil {
-					return m, m.onAuth(false)
-				}
-				return m, nil
-			}
+		if m.modal {
 			return m, nil
 		}
 
-		// Global key handling when modal hidden
 		switch msg.String() {
 		case "enter":
 			s, err := m.appendTranscriptLn(m.ta.Value())
@@ -144,11 +118,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ta.InsertString("\n")
 			m.recalcLayout()
 			return m, nil
-		case "ctrl+c":
-			if m.onQuit != nil {
-				return m, m.onQuit()
-			}
-			return m, CmdSend(QuitMsg{})
 		case "esc":
 			// Clear input on ESC when not in modal
 			m.ta.Reset()
@@ -161,6 +130,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ta, cmd = m.ta.Update(msg)
 		m.recalcLayout()
 		return m, cmd
+
+	case ModalChangeMsg:
+		m.modal = msg.Modal
 
 	case AgentTextChunkMsg:
 		if _, err := m.appendTranscriptLn(msg.Text); err != nil {
@@ -202,13 +174,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case ToolAuthRequestMsg:
-		m.modal = AuthModal{Title: msg.Name, Preview: msg.Preview, DefaultAllow: false}
-		m.showModal = true
-		return m, nil
-
-	case ToolAuthResultMsg:
-		// Result already handled via onAuth callback; just close if still open
-		m.showModal = false
+		m.modal = true
 		return m, nil
 
 	case ErrorMsg:
@@ -222,16 +188,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case SpinnerStartMsg:
-		log.Debug().Msgf("SpinnerStartMsg: spActive=%v", m.spActive)
 		m.spActive = true
 		return m, m.sp.Tick
 
 	case SpinnerStopMsg:
 		m.spActive = false
 		return m, nil
-
-	case QuitMsg:
-		return m, tea.Quit
 	}
 
 	// Delegate viewport updates by default
@@ -251,59 +213,63 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *Model) View() string {
+func (m *Body) View() string {
+	header := m.header
 	body := m.vp.View()
-	hdr := m.header
 
 	var input, help string
 	if m.spActive {
-		hdr = m.sp.View() + "Thinking\n\n" + hdr
-	}
+		label := (func() string {
+			// When m.modal is true, input is not with the main view.
+			if m.modal {
+				return "Waiting"
+			}
+			return "Thinking"
+		})()
 
-	if !m.spActive && !m.showModal {
+		header = m.sp.View() + " " + label + "\n" + header
+	} else if !m.modal {
 		input = m.ta.View()
-		help = m.helpLine()
+		help = m.helpInputLine()
 	}
 
-	header := styleHeader.Render(hdr)
-	out := strings.Join([]string{body, header, input, help}, "\n")
-
-	if m.showModal {
-		out = drawModal(out, m.modal.View())
-	}
-
-	return out
+	header = styleHeader.Render(header)
+	return strings.Join([]string{body, header, input, help}, "\n")
 }
 
-func (m *Model) recalcLayout() {
+func (m *Body) recalcLayout() {
 	if m.width <= 0 || m.height <= 0 {
 		return
 	}
 
+	inputH := min(max(m.ta.LineCount(), 1), maxInputHeight)
+	m.ta.SetHeight(inputH)
+	m.ta.SetWidth(m.width)
+
 	headerH := 1
-	inputH := min(max(m.ta.LineCount(), 1), 10)
-	helpH := 1 // help text line
-	// Available space for transcript content
-	maxBody := max(m.height-headerH-inputH-helpH, 0)
+	helpH := 1
+	maxBodyH := max(m.height-headerH-inputH-helpH, 0)
 	// Grow viewport only as content grows, up to available space
 	lines := m.transcriptLineCount()
-	bodyH := min(maxBody, lines)
+	bodyH := min(maxBodyH, lines)
+	if m.modal {
+		bodyH = min(maxBodyH, max(bodyH, 20))
+	}
+
 	m.vp.Width = m.width
 	m.vp.Height = bodyH
-	m.ta.SetWidth(m.width)
-	m.ta.SetHeight(inputH)
 
-	log.Debug().Msgf("recalcLayout: w=%d h=%d bodyH=%d inputH=%d lines=%d", m.width, m.height, bodyH, inputH, lines)
-	log.Debug().Msg(m.transcript.String())
+	log.Debug().Msgf("recalcLayout: w=%d h=%d bodyH=%d inputH=%d lines=%d linecount=%d",
+		m.width, m.height, bodyH, inputH, lines, m.ta.LineCount())
 }
 
-func (m *Model) appendTranscript(s string) {
+func (m *Body) appendTranscript(s string) {
 	m.transcript.WriteString(s)
 	m.vp.SetContent(m.transcript.String())
 	m.recalcLayout()
 }
 
-func (m *Model) appendTranscriptLn(s string) (string, error) {
+func (m *Body) appendTranscriptLn(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return "", errEmptyMessage
@@ -313,14 +279,14 @@ func (m *Model) appendTranscriptLn(s string) (string, error) {
 	return s, nil
 }
 
-func (m *Model) updateHeader() {
+func (m *Body) updateHeader() {
 	m.header = fmt.Sprintf("[m:%d][a:%d][t:%d]  [i:%d][o:%d][c:%d]",
 		m.usage.MsgsUser, m.usage.MsgsAsst, m.usage.MsgsTool, m.usage.In, m.usage.Out, m.usage.Cached)
 }
 
 // transcriptLineCount returns a simple count of lines in the transcript content,
 // based on newline characters. This is an approximation and does not account for wrapping.
-func (m *Model) transcriptLineCount() int {
+func (m *Body) transcriptLineCount() int {
 	s := m.transcript.String()
 	if s == "" {
 		return 0
@@ -335,7 +301,7 @@ func (m *Model) transcriptLineCount() int {
 	return n
 }
 
-func (m *Model) helpLine() string {
+func (m *Body) helpInputLine() string {
 	parts := []string{
 		helpItem("RET", "submit"),
 		helpItem("C-j", "newline"),

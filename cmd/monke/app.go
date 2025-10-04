@@ -83,10 +83,11 @@ func (app *App) run(parent context.Context) error {
 	log.Info().Msg("Client session started")
 
 	// Build TUI model and program
-	m := tui.NewModel(
-		tui.WithHeader("[m:0][a:0][t:0]  [i:0][o:0][c:0]"),
-		tui.WithSubmit(func(s string) tea.Cmd { return app.handleSubmitCmd(parent, s) }),
-		tui.WithAuth(func(allow bool) tea.Cmd { return app.handleAuthDecision(allow) }),
+	m := tui.NewUI(
+		tui.NewBody(
+			tui.WithHeader("[m:0][a:0][t:0]  [i:0][o:0][c:0]"),
+			tui.WithSubmit(func(s string) tea.Cmd { return app.handleSubmitCmd(parent, s) }),
+		),
 		tui.WithQuit(func() tea.Cmd { app.cancel(ErrQuit); return tea.Quit }),
 	)
 	p := tea.NewProgram(m, tea.WithAltScreen())
@@ -155,7 +156,11 @@ func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 	case stdio.AuthRequestEvent:
 		// Store correlation ID and show modal
 		app.authCorrID = e.CorrID
-		app.ui.Send(tui.ToolAuthRequestMsg{Name: e.Name, Preview: e.Preview})
+		app.ui.Send(tui.ToolAuthRequestMsg{
+			Name:    e.Name,
+			Preview: e.Preview,
+			OnAuth:  func(allow bool) tea.Cmd { return app.handleAuthDecision(allow) },
+		})
 	}
 }
 

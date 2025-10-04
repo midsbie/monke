@@ -27,6 +27,7 @@ type (
 
 	ToolAuthRequestMsg struct {
 		Name, Preview string
+		OnAuth        func(allowed bool) tea.Cmd
 	}
 
 	ToolAuthResultMsg struct {
@@ -42,13 +43,22 @@ type (
 		Footer string
 	}
 
-	QuitMsg struct{}
+	ModalChangeMsg struct {
+		Modal bool
+	}
 
-	// UI control messages
 	SpinnerStartMsg struct{}
-
-	SpinnerStopMsg struct{}
+	SpinnerStopMsg  struct{}
+	QuitMsg         struct{}
 )
 
-// Cmd helpers
-func CmdSend(msg tea.Msg) tea.Cmd { return func() tea.Msg { return msg } }
+func maybeAppend(s []tea.Cmd, c tea.Cmd) []tea.Cmd {
+	if c != nil {
+		s = append(s, c)
+	}
+	return s
+}
+
+func Dispatch(msg tea.Msg) tea.Cmd {
+	return func() tea.Msg { return msg }
+}
