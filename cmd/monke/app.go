@@ -33,9 +33,9 @@ type App struct {
 	cancel       context.CancelCauseFunc
 
 	// TUI integration
-	ui           *tea.Program
-	authCorrID   string // correlation ID for pending auth request
-	authCh       chan bool
+	ui         *tea.Program
+	authCorrID string // correlation ID for pending auth request
+	authCh     chan bool
 }
 
 func (app *App) run(parent context.Context) error {
@@ -101,6 +101,9 @@ func (app *App) run(parent context.Context) error {
 	// Start event bridge goroutine
 	go app.bridgeClientEvents()
 
+	// Initialize seed events (no-op in release builds)
+	app.initSeedEvents()
+
 	if _, err := p.Run(); err != nil {
 		return err
 	}
@@ -110,55 +113,60 @@ func (app *App) run(parent context.Context) error {
 // bridgeClientEvents forwards events from client to TUI
 func (app *App) bridgeClientEvents() {
 	for ev := range app.client.Events() {
-		switch e := ev.(type) {
-		case stdio.AssistantChunkEvent:
-			if app.ui != nil {
-				app.ui.Send(tui.AgentTextChunkMsg{Text: e.Text})
-				app.ui.Send(tui.AgentTextDoneMsg{})
-			}
+		app.forwardClientEvent(ev)
+	}
+}
 
-		case stdio.AssistantDoneEvent:
-			// Already sent with chunk
+// forwardClientEvent forwards a single client event to TUI
+func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
+	switch e := ev.(type) {
+	case stdio.AssistantChunkEvent:
+		if app.ui != nil {
+			app.ui.Send(tui.AgentTextChunkMsg{Text: e.Text})
+			app.ui.Send(tui.AgentTextDoneMsg{})
+		}
 
-		case stdio.ToolStartEvent:
-			if app.ui != nil {
-				app.ui.Send(tui.ToolStartMsg{Name: e.Name, Preview: e.Preview})
-			}
+	case stdio.AssistantDoneEvent:
+		// Already sent with chunk
 
-		case stdio.ToolEndEvent:
-			if app.ui != nil {
-				app.ui.Send(tui.ToolEndMsg{Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
-			}
+	case stdio.ToolStartEvent:
+		if app.ui != nil {
+			app.ui.Send(tui.ToolStartMsg{Name: e.Name, Preview: e.Preview})
+		}
 
-		case stdio.UsageEvent:
-			if app.ui != nil {
-				app.ui.Send(tui.UsageMsg{In: e.In, Out: e.Out, Cached: e.Cached})
-			}
+	case stdio.ToolEndEvent:
+		if app.ui != nil {
+			app.ui.Send(tui.ToolEndMsg{Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
+		}
 
-		case stdio.TerminatedEvent:
-			var msg string
-			if e.Status == "tool_execution_exceeded" {
-				msg = "\n[Agent stopped: max tool rounds exceeded]\n"
-			} else {
-				msg = "\n[Done]\n"
-			}
-			if app.ui != nil {
-				app.ui.Send(tui.AgentTextChunkMsg{Text: msg})
-				app.ui.Send(tui.SpinnerStopMsg{})
-			}
+	case stdio.UsageEvent:
+		if app.ui != nil {
+			app.ui.Send(tui.UsageMsg{In: e.In, Out: e.Out, Cached: e.Cached})
+		}
 
-		case stdio.ErrorEvent:
-			if app.ui != nil {
-				app.ui.Send(tui.ErrorMsg{Err: e.Err})
-				app.ui.Send(tui.SpinnerStopMsg{})
-			}
+	case stdio.TerminatedEvent:
+		var msg string
+		if e.Status == "tool_execution_exceeded" {
+			msg = "\n[Agent stopped: max tool rounds exceeded]\n"
+		} else {
+			msg = "\n[Done]\n"
+		}
+		if app.ui != nil {
+			app.ui.Send(tui.AgentTextChunkMsg{Text: msg})
+			app.ui.Send(tui.SpinnerStopMsg{})
+		}
 
-		case stdio.AuthRequestEvent:
-			// Store correlation ID and show modal
-			app.authCorrID = e.CorrID
-			if app.ui != nil {
-				app.ui.Send(tui.ToolAuthRequestMsg{Name: e.Name, Preview: e.Preview})
-			}
+	case stdio.ErrorEvent:
+		if app.ui != nil {
+			app.ui.Send(tui.ErrorMsg{Err: e.Err})
+			app.ui.Send(tui.SpinnerStopMsg{})
+		}
+
+	case stdio.AuthRequestEvent:
+		// Store correlation ID and show modal
+		app.authCorrID = e.CorrID
+		if app.ui != nil {
+			app.ui.Send(tui.ToolAuthRequestMsg{Name: e.Name, Preview: e.Preview})
 		}
 	}
 }
@@ -340,4 +348,3 @@ func (app *App) handleAuthDecision(allow bool) tea.Cmd {
 		return nil
 	}
 }
-
