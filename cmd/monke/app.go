@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/client/stdio"
@@ -76,7 +77,7 @@ func (app *App) run(parent context.Context) error {
 	log.Info().Msg("Client created")
 
 	// Start client session
-	if err := client.Start(maxAgentRounds, 180000); err != nil {
+	if err := client.Start(agentMaxRounds, time.Duration(agentTimeout)); err != nil {
 		return fmt.Errorf("failed to start client session: %w", err)
 	}
 	log.Info().Msg("Client session started")

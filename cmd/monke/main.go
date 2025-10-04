@@ -20,7 +20,8 @@ var (
 	logColorize bool      // set by --log-colorize
 	logCloser   io.Closer // closed after Execute()
 
-	maxAgentRounds int
+	agentMaxRounds int
+	agentTimeout   int
 	modelName      string
 	configPath     string
 )
@@ -66,7 +67,8 @@ func run(ctx context.Context, app *App) error {
 
 	rootCmd.PersistentFlags().StringVar(&logPath, "log", "", "Path to log file; omit to disable logging")
 	rootCmd.PersistentFlags().BoolVar(&logColorize, "log-colorize", false, "Colorize log output")
-	rootCmd.PersistentFlags().IntVar(&maxAgentRounds, "max-agent-rounds", 50, "Maximum number of agent rounds")
+	rootCmd.PersistentFlags().IntVar(&agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
+	rootCmd.PersistentFlags().IntVar(&agentTimeout, "agent-timeout", 180, "Agent timeout in seconds")
 	// rootCmd.PersistentFlags().StringVar(&configPath, "config", ".monke.yaml", "Path to the configuration file")
 	rootCmd.PersistentFlags().StringVar(&modelName, "model", "", "Name of the model to use (overrides config default)")
 

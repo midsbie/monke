@@ -35,8 +35,8 @@ type Message struct {
 // Client → Server Commands
 
 type CreateSessionRequest struct {
-	MaxRounds int    `json:"max_rounds,omitempty"`
-	TimeoutMs int64  `json:"timeout_ms,omitempty"`
+	MaxRounds int   `json:"max_rounds,omitempty"`
+	TimeoutMs int64 `json:"timeout_ms,omitempty"`
 }
 
 type CreateSessionResponse struct {

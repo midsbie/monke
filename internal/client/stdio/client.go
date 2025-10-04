@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/midsbie/monke/pkg/protocol"
 	"github.com/rs/zerolog/log"
@@ -81,14 +82,14 @@ func NewClient(in io.Reader, out io.Writer) *Client {
 }
 
 // Start initializes the client and creates a session
-func (c *Client) Start(maxRounds int, timeoutMs int64) error {
+func (c *Client) Start(maxRounds int, timeout time.Duration) error {
 	// Start message reader goroutine
 	go c.readMessages()
 
 	// Create session
 	req := &protocol.CreateSessionRequest{
 		MaxRounds: maxRounds,
-		TimeoutMs: timeoutMs,
+		TimeoutMs: timeout.Milliseconds(),
 	}
 
 	if err := c.sendMessage(protocol.MsgTypeCreateSession, req); err != nil {
