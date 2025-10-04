@@ -121,28 +121,20 @@ func (app *App) bridgeClientEvents() {
 func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 	switch e := ev.(type) {
 	case stdio.AssistantChunkEvent:
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: e.Text})
-			app.ui.Send(tui.AgentTextDoneMsg{})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: e.Text})
+		app.ui.Send(tui.AgentTextDoneMsg{})
 
 	case stdio.AssistantDoneEvent:
 		// Already sent with chunk
 
 	case stdio.ToolStartEvent:
-		if app.ui != nil {
-			app.ui.Send(tui.ToolStartMsg{Name: e.Name, Preview: e.Preview})
-		}
+		app.ui.Send(tui.ToolStartMsg{Name: e.Name, Preview: e.Preview})
 
 	case stdio.ToolEndEvent:
-		if app.ui != nil {
-			app.ui.Send(tui.ToolEndMsg{Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
-		}
+		app.ui.Send(tui.ToolEndMsg{Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
 
 	case stdio.UsageEvent:
-		if app.ui != nil {
-			app.ui.Send(tui.UsageMsg{In: e.In, Out: e.Out, Cached: e.Cached})
-		}
+		app.ui.Send(tui.UsageMsg{In: e.In, Out: e.Out, Cached: e.Cached})
 
 	case stdio.TerminatedEvent:
 		var msg string
@@ -151,23 +143,18 @@ func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 		} else {
 			msg = "\n[Done]\n"
 		}
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: msg})
-			app.ui.Send(tui.SpinnerStopMsg{})
-		}
+
+		app.ui.Send(tui.AgentTextChunkMsg{Text: msg})
+		app.ui.Send(tui.SpinnerStopMsg{})
 
 	case stdio.ErrorEvent:
-		if app.ui != nil {
-			app.ui.Send(tui.ErrorMsg{Err: e.Err})
-			app.ui.Send(tui.SpinnerStopMsg{})
-		}
+		app.ui.Send(tui.ErrorMsg{Err: e.Err})
+		app.ui.Send(tui.SpinnerStopMsg{})
 
 	case stdio.AuthRequestEvent:
 		// Store correlation ID and show modal
 		app.authCorrID = e.CorrID
-		if app.ui != nil {
-			app.ui.Send(tui.ToolAuthRequestMsg{Name: e.Name, Preview: e.Preview})
-		}
+		app.ui.Send(tui.ToolAuthRequestMsg{Name: e.Name, Preview: e.Preview})
 	}
 }
 
@@ -186,9 +173,7 @@ func (app *App) handleCommand(command string) error {
 		return nil
 	case "/clear", "/new", "/reset":
 		// TODO: implement clear via protocol
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: "Clear not yet implemented in client mode.\n"})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: "Clear not yet implemented in client mode.\n"})
 		log.Warn().Msg("Clear command not yet implemented in client mode")
 		return nil
 	case "/quit", "/q", "/exit":
@@ -197,16 +182,12 @@ func (app *App) handleCommand(command string) error {
 		return nil
 	case "/history":
 		// TODO: implement history via protocol
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: "History not yet implemented in client mode.\n"})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: "History not yet implemented in client mode.\n"})
 		log.Warn().Msg("History command not yet implemented in client mode")
 		return nil
 	case "/stats":
 		// TODO: implement stats via protocol
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: "Stats not yet implemented in client mode.\n"})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: "Stats not yet implemented in client mode.\n"})
 		log.Warn().Msg("Stats command not yet implemented in client mode")
 		return nil
 	case "/prompts":
@@ -224,50 +205,39 @@ func (app *App) handleCommand(command string) error {
 		}
 	}
 
-	if app.ui != nil {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("Unknown command: %s\nType /help for available commands.\n", cmd)})
-	}
+	app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("Unknown command: %s\nType /help for available commands.\n", cmd)})
 	log.Warn().Str("command", cmd).Msg("Unknown command")
 	return nil
 }
 
 func (app *App) showHelp() {
-	if app.ui != nil {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "Available commands:\n" +
-			"  /help           - Show this help message\n" +
-			"  /clear          - Clear current context (aliases: /new, /reset)\n" +
-			"  /quit           - Exit the application (aliases: /q, /exit)\n" +
-			"  /history        - Show conversation history\n" +
-			"  /stats          - Show token usage statistics\n" +
-			"  /prompts        - List all available prompts\n" +
-			"  /prompts reload - Reload prompts from files\n\n" +
-			"Multi-line input: Ctrl+J for newline\n"})
-		return
-	}
+	app.ui.Send(tui.AgentTextChunkMsg{Text: "Available commands:\n" +
+		"  /help           - Show this help message\n" +
+		"  /clear          - Clear current context (aliases: /new, /reset)\n" +
+		"  /quit           - Exit the application (aliases: /q, /exit)\n" +
+		"  /history        - Show conversation history\n" +
+		"  /stats          - Show token usage statistics\n" +
+		"  /prompts        - List all available prompts\n" +
+		"  /prompts reload - Reload prompts from files\n\n" +
+		"Multi-line input: Ctrl+J for newline\n"})
 }
 
 func (app *App) listPrompts() {
 	prompts, err := app.promptLoader.List()
 	if err != nil {
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("Error listing prompts: %v\n", err)})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("Error listing prompts: %v\n", err)})
 		log.Error().Err(err).Msg("Failed to list prompts")
 		return
 	}
 
 	if len(prompts) == 0 {
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: "No prompts available.\n"})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: "No prompts available.\n"})
 		log.Info().Msg("No prompts available to list")
 		return
 	}
 
-	if app.ui != nil {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "Available prompts:\n"})
-		app.ui.Send(tui.AgentTextChunkMsg{Text: strings.Repeat("-", 50) + "\n"})
-	}
+	app.ui.Send(tui.AgentTextChunkMsg{Text: "Available prompts:\n"})
+	app.ui.Send(tui.AgentTextChunkMsg{Text: strings.Repeat("-", 50) + "\n"})
 
 	for _, prompt := range prompts {
 		source := "embedded"
@@ -275,43 +245,33 @@ func (app *App) listPrompts() {
 			source = "custom"
 		}
 
-		if app.ui != nil {
-			line := fmt.Sprintf("  %s (%s)", prompt.Name, source)
-			if prompt.Description != "" {
-				line += fmt.Sprintf(" - %s", prompt.Description)
-			}
-			app.ui.Send(tui.AgentTextChunkMsg{Text: line + "\n"})
+		line := fmt.Sprintf("  %s (%s)", prompt.Name, source)
+		if prompt.Description != "" {
+			line += fmt.Sprintf(" - %s", prompt.Description)
 		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: line + "\n"})
 	}
 
 	if promptsDir := os.Getenv("MONKE_PROMPTS_DIR"); promptsDir != "" {
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("\nCustom prompts directory: %s\n", promptsDir)})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("\nCustom prompts directory: %s\n", promptsDir)})
 	} else {
-		if app.ui != nil {
-			app.ui.Send(tui.AgentTextChunkMsg{Text: "\nSet MONKE_PROMPTS_DIR to use custom prompts.\n"})
-		}
+		app.ui.Send(tui.AgentTextChunkMsg{Text: "\nSet MONKE_PROMPTS_DIR to use custom prompts.\n"})
 	}
 }
 
 func (app *App) reloadPrompts() {
 	app.promptLoader.Reload()
-	if app.ui != nil {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "Prompts reloaded from files.\n"})
-	}
+	app.ui.Send(tui.AgentTextChunkMsg{Text: "Prompts reloaded from files.\n"})
 	log.Info().Msg("Prompts reloaded from files")
 }
 
 // handleSubmitCmd processes a user submission from the TUI.
-func (app *App) handleSubmitCmd(ctx context.Context, s string) tea.Cmd {
+func (app *App) handleSubmitCmd(_ context.Context, s string) tea.Cmd {
 	// Slash commands are handled synchronously and output to transcript
 	if strings.HasPrefix(s, "/") {
 		return func() tea.Msg {
 			if err := app.handleCommand(s); err != nil {
-				if app.ui != nil {
-					app.ui.Send(tui.ErrorMsg{Err: err})
-				}
+				app.ui.Send(tui.ErrorMsg{Err: err})
 			}
 			return nil
 		}
@@ -319,15 +279,11 @@ func (app *App) handleSubmitCmd(ctx context.Context, s string) tea.Cmd {
 
 	// Send user message via client
 	return func() tea.Msg {
-		if app.ui != nil {
-			app.ui.Send(tui.SpinnerStartMsg{})
-		}
+		app.ui.Send(tui.SpinnerStartMsg{})
 
 		if err := app.client.SendUserMessage(s); err != nil {
-			if app.ui != nil {
-				app.ui.Send(tui.ErrorMsg{Err: err})
-				app.ui.Send(tui.SpinnerStopMsg{})
-			}
+			app.ui.Send(tui.ErrorMsg{Err: err})
+			app.ui.Send(tui.SpinnerStopMsg{})
 		}
 
 		return nil
@@ -339,9 +295,7 @@ func (app *App) handleAuthDecision(allow bool) tea.Cmd {
 		if app.authCorrID != "" {
 			if err := app.client.AuthorizeTool(app.authCorrID, allow); err != nil {
 				log.Error().Err(err).Msg("Failed to send authorization decision")
-				if app.ui != nil {
-					app.ui.Send(tui.ErrorMsg{Err: err})
-				}
+				app.ui.Send(tui.ErrorMsg{Err: err})
 			}
 			app.authCorrID = ""
 		}
