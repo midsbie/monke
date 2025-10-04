@@ -8,7 +8,7 @@ func SeedEvents() []ClientEvent {
 	return []ClientEvent{
 		// Initial user message implied in conversation
 		AssistantChunkEvent{
-			Text: "I'll help you analyze the codebase structure. Let me start by exploring the directory layout.\n",
+			Text: "I'll help you analyze the codebase structure. Let me start by exploring the directory layout.",
 		},
 		AssistantDoneEvent{},
 		UsageEvent{
@@ -43,7 +43,7 @@ func SeedEvents() []ClientEvent {
 				"-rw-r--r-- 1089 LICENSE\n" +
 				"-rw-r--r-- 2341 README.md\n" +
 				"```\n\n" +
-				"Let me read the main configuration file to understand the project better.\n",
+				"Let me read the main configuration file to understand the project better.",
 		},
 		AssistantDoneEvent{},
 		UsageEvent{
@@ -83,7 +83,7 @@ func SeedEvents() []ClientEvent {
 				"- Streaming responses\n" +
 				"- Token usage tracking\n" +
 				"- Workspace sandboxing\n\n" +
-				"The architecture allows for multiple client types (TUI, CLI, web) to connect to a single daemon.\n",
+				"The architecture allows for multiple client types (TUI, CLI, web) to connect to a single daemon.",
 		},
 		AssistantDoneEvent{},
 		UsageEvent{
@@ -103,7 +103,7 @@ func SeedEvents() []ClientEvent {
 func SeedEventsWithError() []ClientEvent {
 	events := []ClientEvent{
 		AssistantChunkEvent{
-			Text: "Let me try to read a configuration file that might not exist.\n",
+			Text: "Let me try to read a configuration file that might not exist.",
 		},
 		AssistantDoneEvent{},
 
@@ -117,7 +117,7 @@ func SeedEventsWithError() []ClientEvent {
 		},
 
 		AssistantChunkEvent{
-			Text: "I encountered an error reading that file. Let me try an alternative approach using find to locate config files.\n",
+			Text: "I encountered an error reading that file. Let me try an alternative approach using find to locate config files.",
 		},
 		AssistantDoneEvent{},
 
@@ -135,7 +135,7 @@ func SeedEventsWithError() []ClientEvent {
 		},
 
 		AssistantChunkEvent{
-			Text: "I found several config-related files. Let me check the .monke.yaml.example file instead.\n",
+			Text: "I found several config-related files. Let me check the .monke.yaml.example file instead.",
 		},
 		AssistantDoneEvent{},
 
@@ -178,7 +178,7 @@ func SeedEventsAuth() []ClientEvent {
 func SeedEventsMinimal() []ClientEvent {
 	return []ClientEvent{
 		AssistantChunkEvent{
-			Text: "Hello! I'm ready to help you with your code. What would you like to work on?\n",
+			Text: "Hello! I'm ready to help you with your code. What would you like to work on?",
 		},
 		AssistantDoneEvent{},
 		UsageEvent{
@@ -197,7 +197,7 @@ func SeedEventsComplex() []ClientEvent {
 	return []ClientEvent{
 		// User asks to refactor code
 		AssistantChunkEvent{
-			Text: "I'll help you refactor that function. Let me first examine the current implementation.\n",
+			Text: "I'll help you refactor that function. Let me first examine the current implementation.",
 		},
 		AssistantDoneEvent{},
 
@@ -217,7 +217,7 @@ func SeedEventsComplex() []ClientEvent {
 
 		// Analyze and suggest changes
 		AssistantChunkEvent{
-			Text: "I can see the function has some complexity. Let me search for similar patterns in the codebase.\n",
+			Text: "I can see the function has some complexity. Let me search for similar patterns in the codebase.",
 		},
 		AssistantDoneEvent{},
 
@@ -237,7 +237,7 @@ func SeedEventsComplex() []ClientEvent {
 
 		// Find all Go files in agent directory
 		AssistantChunkEvent{
-			Text: "Let me also check what other files are in the agent package.\n",
+			Text: "Let me also check what other files are in the agent package.",
 		},
 		AssistantDoneEvent{},
 
@@ -273,7 +273,7 @@ func SeedEventsComplex() []ClientEvent {
 				"1. Code readability - clearer separation of concerns\n" +
 				"2. Testability - easier to mock and test event forwarding\n" +
 				"3. Maintainability - isolated logic is easier to modify\n\n" +
-				"Would you like me to apply these changes?\n",
+				"Would you like me to apply these changes?",
 		},
 		AssistantDoneEvent{},
 		UsageEvent{
