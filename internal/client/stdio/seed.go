@@ -146,6 +146,34 @@ func SeedEventsWithError() []ClientEvent {
 	return events
 }
 
+// SeedEventsAuth returns seed events demonstrating the authorization flow
+func SeedEventsAuth() []ClientEvent {
+	return []ClientEvent{
+		AssistantChunkEvent{
+			Text: "I'll help you clean up the temporary build files. Let me remove the dist/ directory.",
+		},
+		AssistantDoneEvent{},
+		UsageEvent{
+			In:     80,
+			Out:    30,
+			Cached: 0,
+		},
+
+		// Authorization request for potentially destructive operation
+		AuthRequestEvent{
+			CorrID:  "auth-req-001",
+			Name:    "Remove directory",
+			Preview: "rm -rf dist/",
+		},
+
+		// Tool executes after user approval
+		ToolStartEvent{
+			Name:    "Remove directory",
+			Preview: "rm -rf dist/",
+		},
+	}
+}
+
 // SeedEventsMinimal returns a minimal set of events for quick testing
 func SeedEventsMinimal() []ClientEvent {
 	return []ClientEvent{

@@ -23,6 +23,8 @@ func (app *App) sendSeedEvents(mode string) {
 	var events []stdio.ClientEvent
 
 	switch mode {
+	case "auth":
+		events = stdio.SeedEventsAuth()
 	case "minimal":
 		events = stdio.SeedEventsMinimal()
 	case "error":
