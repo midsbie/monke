@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -163,7 +164,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case AgentTextChunkMsg:
-		m.appendTranscript(msg.Text)
+		m.appendTranscript(strings.TrimRightFunc(msg.Text, unicode.IsSpace) + "\n")
 		m.vp.GotoBottom()
 		return m, nil
 
