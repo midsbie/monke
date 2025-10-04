@@ -126,14 +126,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Global key handling when modal hidden
 		switch msg.String() {
 		case "enter":
-			s := strings.TrimSpace(m.ta.Value())
-			if s == "" {
+			s, err := m.appendTranscriptLn(m.ta.Value())
+			if err != nil {
 				return m, nil
 			}
 
 			// Commit user input to transcript
 			m.usage.MsgsUser++
-			m.appendTranscript(s + "\n")
 			m.ta.Reset()
 			m.updateHeader()
 			if m.onSubmit != nil {
@@ -164,8 +163,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case AgentTextChunkMsg:
-		m.appendTranscript(strings.TrimRightFunc(msg.Text, unicode.IsSpace) + "\n")
-		m.vp.GotoBottom()
+		if _, err := m.appendTranscriptLn(msg.Text); err != nil {
+			m.vp.GotoBottom()
+		}
 		return m, nil
 
 	case AgentTextDoneMsg:
@@ -186,8 +186,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Preview != "" {
 			line = fmt.Sprintf("• %s: %s", msg.Name, msg.Preview)
 		}
-		m.appendTranscript(styleTool.Render(line) + "\n")
-		m.updateHeader()
+
+		if _, err := m.appendTranscriptLn(styleTool.Render(line)); err != nil {
+			m.updateHeader()
+		}
+
 		return m, nil
 
 	case ToolEndMsg:
@@ -195,7 +198,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Summary != "" {
 			line = fmt.Sprintf("  [%s] %s", msg.Name, msg.Summary)
 		}
-		m.appendTranscript(styleTool.Render(line) + "\n")
+		m.appendTranscriptLn(styleTool.Render(line))
 		return m, nil
 
 	case ToolAuthRequestMsg:
@@ -209,7 +212,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case ErrorMsg:
-		m.appendTranscript(styleError.Render("Error: ") + msg.Err.Error() + "\n")
+		m.appendTranscriptLn(styleError.Render("Error: ") + msg.Err.Error())
 		return m, nil
 
 	case StatusMsg:
@@ -298,6 +301,16 @@ func (m *Model) appendTranscript(s string) {
 	m.transcript.WriteString(s)
 	m.vp.SetContent(m.transcript.String())
 	m.recalcLayout()
+}
+
+func (m *Model) appendTranscriptLn(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", errEmptyMessage
+	}
+
+	m.appendTranscript(s + "\n")
+	return s, nil
 }
 
 func (m *Model) updateHeader() {
