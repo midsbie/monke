@@ -170,7 +170,7 @@ func (c *Client) Close() error {
 	return nil
 }
 
-func (c *Client) sendMessage(msgType protocol.MessageType, payload interface{}) error {
+func (c *Client) sendMessage(msgType protocol.MessageType, payload any) error {
 	data, err := protocol.Encode(msgType, payload)
 	if err != nil {
 		return fmt.Errorf("failed to encode message: %w", err)

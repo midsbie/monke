@@ -29,7 +29,7 @@ const (
 type Message struct {
 	Version string      `json:"version"`
 	Type    MessageType `json:"type"`
-	Payload interface{} `json:"payload"`
+	Payload any         `json:"payload"`
 }
 
 // Client → Server Commands

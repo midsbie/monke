@@ -276,7 +276,7 @@ func (s *Server) forwardEvent(sessionID string, ev core.Event) error {
 	return nil
 }
 
-func (s *Server) sendMessage(msgType protocol.MessageType, payload interface{}) error {
+func (s *Server) sendMessage(msgType protocol.MessageType, payload any) error {
 	data, err := protocol.Encode(msgType, payload)
 	if err != nil {
 		return fmt.Errorf("failed to encode message: %w", err)

@@ -6,7 +6,7 @@ import (
 )
 
 // Encode creates a protocol message with the given type and payload
-func Encode(msgType MessageType, payload interface{}) ([]byte, error) {
+func Encode(msgType MessageType, payload any) ([]byte, error) {
 	msg := Message{
 		Version: Version,
 		Type:    msgType,
@@ -16,7 +16,7 @@ func Encode(msgType MessageType, payload interface{}) ([]byte, error) {
 }
 
 // Decode parses a protocol message and returns the type and payload
-func Decode(data []byte) (MessageType, interface{}, error) {
+func Decode(data []byte) (MessageType, any, error) {
 	var envelope Message
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return "", nil, fmt.Errorf("failed to decode message envelope: %w", err)
@@ -33,7 +33,7 @@ func Decode(data []byte) (MessageType, interface{}, error) {
 		return "", nil, fmt.Errorf("failed to re-marshal payload: %w", err)
 	}
 
-	var payload interface{}
+	var payload any
 	switch envelope.Type {
 	// Client → Server
 	case MsgTypeCreateSession:
