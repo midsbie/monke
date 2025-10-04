@@ -18,17 +18,28 @@ type ClientEvent interface {
 
 // Client event types that mirror protocol events
 type (
-	AssistantChunkEvent struct{ Text string }
-	AssistantDoneEvent  struct{}
-	ToolStartEvent      struct{ Name, Preview string }
-	ToolEndEvent        struct {
+	AssistantChunkEvent struct {
+		Text string
+	}
+	AssistantDoneEvent struct {
+	}
+	ToolStartEvent struct {
+		Name, Preview string
+	}
+	ToolEndEvent struct {
 		Name, Summary string
 		Ms            int64
 		Metrics       map[string]int
 	}
-	UsageEvent      struct{ In, Out, Cached int }
-	TerminatedEvent struct{ Status string }
-	ErrorEvent      struct{ Err error }
+	UsageEvent struct {
+		In, Out, Cached int
+	}
+	TerminatedEvent struct {
+		Status string
+	}
+	ErrorEvent struct {
+		Err error
+	}
 	AuthRequestEvent struct {
 		CorrID  string
 		Name    string
