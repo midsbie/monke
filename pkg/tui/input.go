@@ -74,11 +74,11 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch t.String() {
 		case "ctrl+j":
+			// Must preempt height increase or the newline will not be visible.
+			m.ta.SetHeight(m.ta.LineCount() + 1)
 			m.ta.InsertString("\n")
-			return m, nil
 		case "esc":
 			m.ta.Reset()
-			return m, nil
 		case "enter":
 			m.IncMsgsUser()
 			m.Reset()
@@ -87,6 +87,9 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		var cmd tea.Cmd
 		m.ta, cmd = m.ta.Update(t)
+		// Setting the height to the current line count makes it auto-expand; behavior is
+		// repeated for ctrl+j case.
+		m.ta.SetHeight(m.ta.LineCount())
 		return m, cmd
 
 	case UsageMsg:
