@@ -1,24 +1,20 @@
 package tui
 
 import (
-	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 type AuthModal struct {
-	width  int
-	height int
-
-	title        string
-	preview      string
-	defaultAllow bool
-	selected     int // 0=yes,1=remember,2=no+instructions
-	scope        string
-	risk         string // "READ-ONLY","WRITE","EXEC/NET"
-
-	onAuth func(allow bool) tea.Cmd
+	width    int
+	height   int
+	title    string
+	preview  string
+	scope    string
+	risk     string // "READ-ONLY","WRITE","EXEC/NET"
+	menuList *MenuList
+	onAuth   func(allow bool) tea.Cmd
 }
 
 type AuthModalOption func(*AuthModal)
@@ -28,22 +24,37 @@ func WithAuth(fn func(allow bool) tea.Cmd) AuthModalOption {
 }
 
 func NewAuthModal(title, preview string, defaultAllow bool, opts ...AuthModalOption) *AuthModal {
-	m := &AuthModal{
-		title:        title,
-		preview:      preview,
-		defaultAllow: defaultAllow,
-		selected:     0,
-		scope:        "./",
-		risk:         "READ-ONLY",
+	items := []MenuItem{
+		{
+			Label:       "Authorize",
+			Description: "Authorize this tool call now.",
+		},
+		{
+			Label:       "Authorize, and don't ask again",
+			Description: "Remember this choice for this command.",
+		},
+		{
+			Label:       "Deny",
+			Description: "Disallow this tool and provide instructions.",
+		},
 	}
+
+	initialSelection := 0
 	if !defaultAllow {
-		m.selected = 2
+		initialSelection = 2
+	}
+
+	m := &AuthModal{
+		title:    title,
+		preview:  preview,
+		scope:    "./",
+		risk:     "READ-ONLY",
+		menuList: NewMenuList(items, initialSelection),
 	}
 
 	for _, o := range opts {
 		o(m)
 	}
-
 	return m
 }
 
@@ -61,42 +72,34 @@ func (m *AuthModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 
+	case MenuItemSelectedMsg:
+		// Handle option selection from the OptionList
+		switch msg.Index {
+		case 0: // Allow
+			return m.respond(true)
+		case 1: // Allow and remember
+			// TODO: implement remember; respond with enum
+			return m.respond(true)
+		case 2: // Deny
+			return m.respond(false)
+		}
+		return m, nil
+
 	case tea.KeyMsg:
+		// Handle modal-specific keys
 		switch msg.String() {
-		case "tab", "right", "down":
-			if m.selected < 2 {
-				m.selected++
-			} else {
-				m.selected = 0
-			}
-			return m, nil
-		case "shift+tab", "left", "up":
-			if m.selected > 0 {
-				m.selected--
-			} else {
-				m.selected = 2
-			}
-			return m, nil
-		case "enter":
-			switch m.selected {
-			case 0: // Allow
-				return m.respond(true)
-			case 1: // Allow and remember
-				// TODO: implement remember; respond with enum
-				return m.respond(true)
-			case 2: // Deny
-				return m.respond(false)
-			}
-		case "1", "y":
+		case "y":
 			return m.respond(true)
-		case "2", "a":
+		case "a":
 			return m.respond(true)
-		case "3", "n", "esc":
+		case "n", "esc":
 			return m.respond(false)
 		}
 	}
 
-	return m, nil
+	var cmd tea.Cmd
+	m.menuList, cmd = m.menuList.Update(msg)
+	return m, cmd
 }
 
 func (m *AuthModal) View() string {
@@ -113,7 +116,8 @@ func (m *AuthModal) View() string {
 	}
 	cmdBody := styleMono.Render(cmd)
 
-	opts := m.options()
+	// Render the option list
+	menu := m.menuList.View()
 
 	hint := []string{
 		helpCombo([]string{"1", "2", "3"}, "choose"),
@@ -133,7 +137,7 @@ func (m *AuthModal) View() string {
 		cmdBody,
 		"",
 		styleSectionHd.Render("Options:"),
-		opts,
+		menu,
 		"",
 		hintLine,
 	}, "\n")
@@ -143,11 +147,9 @@ func (m *AuthModal) View() string {
 
 func (m *AuthModal) respond(allow bool) (*AuthModal, tea.Cmd) {
 	cmds := []tea.Cmd{Dispatch(ModalChangeMsg{Modal: false})}
-
 	if m.onAuth != nil {
 		cmds = maybeAppend(cmds, m.onAuth(allow))
 	}
-
 	return m, tea.Batch(cmds...)
 }
 
@@ -162,29 +164,4 @@ func (m AuthModal) badge() string {
 	default:
 		return styleBadge.Render(m.risk)
 	}
-}
-
-func (m AuthModal) options() string {
-	type row struct{ t, s string }
-	rows := []row{
-		{"Authorize", "Authorize this tool call now."},
-		{"Authorize, and don’t ask again", "Remember this choice for this command."},
-		{"Deny", "Disallow this tool and provide instructions."},
-	}
-
-	lines := make([]string, 0, len(rows)*2)
-	var status string
-	for i, r := range rows {
-		sel := i == m.selected
-		if sel {
-			status = r.s
-		}
-		lines = append(lines, listOption(strconv.FormatInt(int64(i+1), 10), r.t, sel))
-	}
-
-	if status != "" {
-		lines = append(lines, styleOptionSub.Render("\n"+status))
-	}
-
-	return strings.Join(lines, "\n")
 }

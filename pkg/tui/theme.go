@@ -27,7 +27,7 @@ var (
 
 	styleOption       = lipgloss.NewStyle().Padding(0, 1).MarginRight(1)
 	styleOptionActive = styleOption.Bold(true).Background(lipgloss.Color("236")).Foreground(lipgloss.Color("229"))
-	styleOptionSub    = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	styleOptionStatus = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
 
 	// Key token style
 	styleKey  = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Bold(true)

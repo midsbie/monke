@@ -76,23 +76,3 @@ func helpCombo(keys []string, desc string) string {
 	parts = append(parts, styleHint.Render(" "+desc))
 	return lipgloss.JoinHorizontal(lipgloss.Left, parts...)
 }
-
-func helpListKey(key string) string {
-	return lipgloss.JoinHorizontal(
-		lipgloss.Left, styleHint.Render("["), keyToken(prettyKey(key)), styleHint.Render("]"))
-}
-
-func listOption(key, desc string, selected bool) string {
-	var style lipgloss.Style
-	if selected {
-		style = styleOptionActive
-	} else {
-		style = styleOption
-	}
-
-	return lipgloss.JoinHorizontal(lipgloss.Left,
-		helpListKey(key),
-		" ",
-		style.Render(desc),
-	)
-}
