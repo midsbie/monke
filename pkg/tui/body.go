@@ -110,6 +110,11 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.transcript.AddStatus(msg.Header, msg.Status, msg.Footer)
 		m.refreshViewport()
 		return m, nil
+
+	case SystemMsg:
+		m.transcript.AddSystem(msg.Text)
+		m.refreshViewport()
+		return m, nil
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {

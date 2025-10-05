@@ -57,3 +57,9 @@ func SendStatus(p *tea.Program, header, status, footer string) {
 		p.Send(StatusMsg{Header: header, Status: status, Footer: footer})
 	}
 }
+
+func SendSystem(p *tea.Program, text string) {
+	if p != nil {
+		p.Send(SystemMsg{Text: text})
+	}
+}

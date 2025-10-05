@@ -18,6 +18,7 @@ const (
 	kindAssistant
 	kindTool
 	kindStatus
+	kindSystem
 	kindError
 )
 
@@ -77,6 +78,14 @@ type StatusEntry struct {
 }
 
 func (StatusEntry) kind() entryKind { return kindStatus }
+
+// SystemEntry represents system messages (non-LLM messages).
+type SystemEntry struct {
+	Text string
+	At   time.Time
+}
+
+func (SystemEntry) kind() entryKind { return kindSystem }
 
 // ErrorEntry represents an error line.
 type ErrorEntry struct {
@@ -155,6 +164,15 @@ func (t *Transcript) AddStatus(header, status, footer string) {
 	t.entries = append(t.entries, StatusEntry{
 		Header: header, Status: status, Footer: footer, At: time.Now(),
 	})
+	t.dirty = true
+}
+
+func (t *Transcript) AddSystem(text string) {
+	if text == "" {
+		return
+	}
+
+	t.entries = append(t.entries, SystemEntry{Text: text, At: time.Now()})
 	t.dirty = true
 }
 
@@ -280,6 +298,12 @@ func (t *Transcript) Render() string {
 			s := RenderVertical(v.Header, v.Status, v.Footer)
 			b.WriteString(s)
 			if !strings.HasSuffix(s, "\n") {
+				b.WriteString("\n")
+			}
+
+		case SystemEntry:
+			b.WriteString(v.Text)
+			if !strings.HasSuffix(v.Text, "\n") {
 				b.WriteString("\n")
 			}
 

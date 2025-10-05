@@ -45,6 +45,10 @@ type (
 		Footer string
 	}
 
+	SystemMsg struct {
+		Text string
+	}
+
 	ModalChangeMsg struct {
 		Modal bool
 	}

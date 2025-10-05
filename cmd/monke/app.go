@@ -175,7 +175,7 @@ func (app *App) handleCommand(command string) error {
 		return nil
 	case "/clear", "/new", "/reset":
 		// TODO: implement clear via protocol
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "Clear not yet implemented in client mode.\n"})
+		tui.SendSystem(app.ui, "Clear not yet implemented in client mode.\n")
 		log.Warn().Msg("Clear command not yet implemented in client mode")
 		return nil
 	case "/quit", "/q", "/exit":
@@ -184,12 +184,12 @@ func (app *App) handleCommand(command string) error {
 		return nil
 	case "/history":
 		// TODO: implement history via protocol
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "History not yet implemented in client mode.\n"})
+		tui.SendSystem(app.ui, "History not yet implemented in client mode.\n")
 		log.Warn().Msg("History command not yet implemented in client mode")
 		return nil
 	case "/stats":
 		// TODO: implement stats via protocol
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "Stats not yet implemented in client mode.\n"})
+		tui.SendSystem(app.ui, "Stats not yet implemented in client mode.\n")
 		log.Warn().Msg("Stats command not yet implemented in client mode")
 		return nil
 	case "/prompts":
@@ -207,39 +207,40 @@ func (app *App) handleCommand(command string) error {
 		}
 	}
 
-	app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("Unknown command: %s\nType /help for available commands.\n", cmd)})
+	tui.SendSystem(app.ui, fmt.Sprintf("Unknown command: %s\nType /help for available commands.\n", cmd))
 	log.Warn().Str("command", cmd).Msg("Unknown command")
 	return nil
 }
 
 func (app *App) showHelp() {
-	app.ui.Send(tui.AgentTextChunkMsg{Text: "Available commands:\n" +
-		"  /help           - Show this help message\n" +
-		"  /clear          - Clear current context (aliases: /new, /reset)\n" +
-		"  /quit           - Exit the application (aliases: /q, /exit)\n" +
-		"  /history        - Show conversation history\n" +
-		"  /stats          - Show token usage statistics\n" +
-		"  /prompts        - List all available prompts\n" +
-		"  /prompts reload - Reload prompts from files\n\n" +
-		"Multi-line input: Ctrl+J for newline\n"})
+	tui.SendSystem(app.ui, "Available commands:\n"+
+		"  /help           - Show this help message\n"+
+		"  /clear          - Clear current context (aliases: /new, /reset)\n"+
+		"  /quit           - Exit the application (aliases: /q, /exit)\n"+
+		"  /history        - Show conversation history\n"+
+		"  /stats          - Show token usage statistics\n"+
+		"  /prompts        - List all available prompts\n"+
+		"  /prompts reload - Reload prompts from files\n\n"+
+		"Multi-line input: Ctrl+J for newline\n")
 }
 
 func (app *App) listPrompts() {
 	prompts, err := app.promptLoader.List()
 	if err != nil {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("Error listing prompts: %v\n", err)})
+		tui.SendSystem(app.ui, fmt.Sprintf("Error listing prompts: %v\n", err))
 		log.Error().Err(err).Msg("Failed to list prompts")
 		return
 	}
 
 	if len(prompts) == 0 {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "No prompts available.\n"})
+		tui.SendSystem(app.ui, "No prompts available.\n")
 		log.Info().Msg("No prompts available to list")
 		return
 	}
 
-	app.ui.Send(tui.AgentTextChunkMsg{Text: "Available prompts:\n"})
-	app.ui.Send(tui.AgentTextChunkMsg{Text: strings.Repeat("-", 50) + "\n"})
+	b := strings.Builder{}
+	b.WriteString("Available prompts:\n")
+	b.WriteString(strings.Repeat("-", 50) + "\n")
 
 	for _, prompt := range prompts {
 		source := "embedded"
@@ -251,19 +252,21 @@ func (app *App) listPrompts() {
 		if prompt.Description != "" {
 			line += fmt.Sprintf(" - %s", prompt.Description)
 		}
-		app.ui.Send(tui.AgentTextChunkMsg{Text: line + "\n"})
+		b.WriteString(line + "\n")
 	}
 
 	if promptsDir := os.Getenv("MONKE_PROMPTS_DIR"); promptsDir != "" {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: fmt.Sprintf("\nCustom prompts directory: %s\n", promptsDir)})
+		b.WriteString(fmt.Sprintf("\nCustom prompts directory: %s\n", promptsDir))
 	} else {
-		app.ui.Send(tui.AgentTextChunkMsg{Text: "\nSet MONKE_PROMPTS_DIR to use custom prompts.\n"})
+		b.WriteString("\nSet MONKE_PROMPTS_DIR to use custom prompts.\n")
 	}
+
+	tui.SendSystem(app.ui, b.String())
 }
 
 func (app *App) reloadPrompts() {
 	app.promptLoader.Reload()
-	app.ui.Send(tui.AgentTextChunkMsg{Text: "Prompts reloaded from files.\n"})
+	tui.SendSystem(app.ui, "Prompts reloaded from files.\n")
 	log.Info().Msg("Prompts reloaded from files")
 }
 
