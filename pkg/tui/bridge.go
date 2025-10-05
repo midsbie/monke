@@ -16,7 +16,7 @@ func SendTextDone(p *tea.Program) {
 	}
 }
 
-func SendError(p *tea.Program, err error) {
+func SendError(p *tea.Program, err string) {
 	if p != nil {
 		p.Send(ErrorMsg{Err: err})
 	}

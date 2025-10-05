@@ -36,7 +36,7 @@ type (
 	}
 
 	ErrorMsg struct {
-		Err error
+		Err string
 	}
 
 	StatusMsg struct {

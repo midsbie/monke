@@ -134,8 +134,9 @@ func (m *InputArea) View() string {
 	header := m.header
 
 	if m.spActive {
+		// disabled -> waiting; enabled -> thinking
 		label := func() string {
-			if m.enabled { // modal disabled -> waiting; enabled -> thinking
+			if m.enabled {
 				return "Thinking"
 			}
 			return "Waiting"

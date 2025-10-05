@@ -151,12 +151,12 @@ func (t *Transcript) CloseAssistant() {
 	t.dirty = true
 }
 
-func (t *Transcript) AddError(err error) {
-	if err == nil {
+func (t *Transcript) AddError(err string) {
+	if err == "" {
 		return
 	}
 
-	t.entries = append(t.entries, ErrorEntry{Err: err.Error(), At: time.Now()})
+	t.entries = append(t.entries, ErrorEntry{Err: err, At: time.Now()})
 	t.dirty = true
 }
 

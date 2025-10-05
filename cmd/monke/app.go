@@ -149,7 +149,7 @@ func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 		tui.SendSpinnerStop(app.ui)
 
 	case stdio.ErrorEvent:
-		tui.SendError(app.ui, e.Err)
+		tui.SendError(app.ui, e.Err.Error())
 		tui.SendSpinnerStop(app.ui)
 
 	case stdio.AuthRequestEvent:
@@ -175,7 +175,7 @@ func (app *App) handleCommand(command string) error {
 		return nil
 	case "/clear", "/new", "/reset":
 		// TODO: implement clear via protocol
-		tui.SendSystem(app.ui, "Clear not yet implemented in client mode.\n")
+		tui.SendError(app.ui, "Clear not yet implemented in client mode.")
 		log.Warn().Msg("Clear command not yet implemented in client mode")
 		return nil
 	case "/quit", "/q", "/exit":
@@ -184,12 +184,12 @@ func (app *App) handleCommand(command string) error {
 		return nil
 	case "/history":
 		// TODO: implement history via protocol
-		tui.SendSystem(app.ui, "History not yet implemented in client mode.\n")
+		tui.SendError(app.ui, "History not yet implemented in client mode.")
 		log.Warn().Msg("History command not yet implemented in client mode")
 		return nil
 	case "/stats":
 		// TODO: implement stats via protocol
-		tui.SendSystem(app.ui, "Stats not yet implemented in client mode.\n")
+		tui.SendError(app.ui, "Stats not yet implemented in client mode.")
 		log.Warn().Msg("Stats command not yet implemented in client mode")
 		return nil
 	case "/prompts":
@@ -207,7 +207,7 @@ func (app *App) handleCommand(command string) error {
 		}
 	}
 
-	tui.SendSystem(app.ui, fmt.Sprintf("Unknown command: %s\nType /help for available commands.\n", cmd))
+	tui.SendError(app.ui, fmt.Sprintf("Unknown command: %s\nType /help for available commands.", cmd))
 	log.Warn().Str("command", cmd).Msg("Unknown command")
 	return nil
 }
@@ -221,19 +221,19 @@ func (app *App) showHelp() {
 		"  /stats          - Show token usage statistics\n"+
 		"  /prompts        - List all available prompts\n"+
 		"  /prompts reload - Reload prompts from files\n\n"+
-		"Multi-line input: Ctrl+J for newline\n")
+		"Multi-line input: Ctrl+J for newline")
 }
 
 func (app *App) listPrompts() {
 	prompts, err := app.promptLoader.List()
 	if err != nil {
-		tui.SendSystem(app.ui, fmt.Sprintf("Error listing prompts: %v\n", err))
+		tui.SendError(app.ui, err.Error())
 		log.Error().Err(err).Msg("Failed to list prompts")
 		return
 	}
 
 	if len(prompts) == 0 {
-		tui.SendSystem(app.ui, "No prompts available.\n")
+		tui.SendSystem(app.ui, "No prompts available.")
 		log.Info().Msg("No prompts available to list")
 		return
 	}
@@ -266,7 +266,7 @@ func (app *App) listPrompts() {
 
 func (app *App) reloadPrompts() {
 	app.promptLoader.Reload()
-	tui.SendSystem(app.ui, "Prompts reloaded from files.\n")
+	tui.SendSystem(app.ui, "Prompts reloaded from files.")
 	log.Info().Msg("Prompts reloaded from files")
 }
 
@@ -276,7 +276,7 @@ func (app *App) handleSubmitCmd(_ context.Context, s string) tea.Cmd {
 	if strings.HasPrefix(s, "/") {
 		return func() tea.Msg {
 			if err := app.handleCommand(s); err != nil {
-				tui.SendError(app.ui, err)
+				tui.SendError(app.ui, err.Error())
 			}
 			return nil
 		}
@@ -287,7 +287,7 @@ func (app *App) handleSubmitCmd(_ context.Context, s string) tea.Cmd {
 		tui.SendSpinnerStart(app.ui)
 
 		if err := app.client.SendUserMessage(s); err != nil {
-			tui.SendError(app.ui, err)
+			tui.SendError(app.ui, err.Error())
 			tui.SendSpinnerStop(app.ui)
 		}
 
@@ -300,7 +300,7 @@ func (app *App) handleAuthDecision(allow bool) tea.Cmd {
 		if app.authCorrID != "" {
 			if err := app.client.AuthorizeTool(app.authCorrID, allow); err != nil {
 				log.Error().Err(err).Msg("Failed to send authorization decision")
-				tui.SendError(app.ui, err)
+				tui.SendError(app.ui, err.Error())
 			}
 			app.authCorrID = ""
 		}
