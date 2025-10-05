@@ -80,9 +80,13 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "esc":
 			m.ta.Reset()
 		case "enter":
+			s := m.ta.Value()
 			m.IncMsgsUser()
 			m.Reset()
-			return m, m.onSubmit(m.ta.Value())
+			if m.onSubmit != nil {
+				return m, m.onSubmit(s)
+			}
+			return m, nil
 		}
 
 		var cmd tea.Cmd
