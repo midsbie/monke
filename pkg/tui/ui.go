@@ -40,10 +40,10 @@ func (m *UI) Init() tea.Cmd {
 }
 
 // Update handles event and manages internal state. It partly implements the tea.Model interface.
-func (m *UI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmds := []tea.Cmd{}
 
-	switch msg := message.(type) {
+	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		log.Debug().Msgf("Resizing to %dx%d", msg.Width, msg.Height)
 		m.width = msg.Width
@@ -88,18 +88,20 @@ func (m *UI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	cm, cc := m.body.Update(message)
-	m.body = cm
-	cmds = append(cmds, cc)
+	cb := NewCmdBuilder()
+	cb.Collect(func() (cmd tea.Cmd) {
+		m.body, cmd = m.body.Update(msg)
+		return cmd
+	})
 
 	if m.frame != nil {
-		log.Debug().Msgf("Updating modal")
-		mm, mc := m.frame.Update(message)
-		m.frame = mm
-		cmds = append(cmds, mc)
+		cb.Collect(func() (cmd tea.Cmd) {
+			m.frame, cmd = m.frame.Update(msg)
+			return cmd
+		})
 	}
 
-	return m, tea.Batch(cmds...)
+	return m, cb.Build()
 }
 
 // View applies and styling and handles rendering the view. It partly implements the tea.Model

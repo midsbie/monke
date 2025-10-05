@@ -195,21 +195,20 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// Delegate viewport updates by default
-	var cmd tea.Cmd
-	m.vp, cmd = m.vp.Update(msg)
+	cb := NewCmdBuilder()
+	cb.Collect(func() (cmd tea.Cmd) {
+		m.vp, cmd = m.vp.Update(msg)
+		return cmd
+	})
+
 	if m.spActive {
-		var scmd tea.Cmd
-		m.sp, scmd = m.sp.Update(msg)
-		if scmd != nil {
-			if cmd == nil {
-				cmd = scmd
-			} else {
-				cmd = tea.Batch(cmd, scmd)
-			}
-		}
+		cb.Collect(func() (cmd tea.Cmd) {
+			m.sp, cmd = m.sp.Update(msg)
+			return cmd
+		})
 	}
-	return m, cmd
+
+	return m, cb.Build()
 }
 
 func (m *Body) View() string {
