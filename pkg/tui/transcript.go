@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 // ToolRunID identifies a tool run (correlation id from protocol)
@@ -285,6 +287,9 @@ func (t *Transcript) Render() string {
 			b.WriteString(styleError.Render("Error: "))
 			b.WriteString(v.Err)
 			b.WriteString("\n")
+
+		default:
+			log.Warn().Str("type", fmt.Sprintf("%T", v)).Msg("unknown transcript entry type")
 		}
 	}
 
