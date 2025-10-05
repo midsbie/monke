@@ -123,20 +123,20 @@ func (app *App) bridgeClientEvents() {
 func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 	switch e := ev.(type) {
 	case stdio.AssistantChunkEvent:
-		app.ui.Send(tui.AgentTextChunkMsg{Text: e.Text})
-		app.ui.Send(tui.AgentTextDoneMsg{})
+		tui.SendText(app.ui, e.Text)
+		tui.SendTextDone(app.ui)
 
 	case stdio.AssistantDoneEvent:
 		// Already sent with chunk
 
 	case stdio.ToolStartEvent:
-		app.ui.Send(tui.ToolStartMsg{Name: e.Name, Preview: e.Preview})
+		tui.SendToolStart(app.ui, e.CorrID, e.Name, e.Preview)
 
 	case stdio.ToolEndEvent:
-		app.ui.Send(tui.ToolEndMsg{Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
+		tui.SendToolEnd(app.ui, e.CorrID, e.Name, e.Summary, e.Ms, e.Metrics)
 
 	case stdio.UsageEvent:
-		app.ui.Send(tui.UsageMsg{In: e.In, Out: e.Out, Cached: e.Cached})
+		tui.SendUsage(app.ui, e.In, e.Out, e.Cached)
 
 	case stdio.TerminatedEvent:
 		var msg string
@@ -146,21 +146,18 @@ func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 			msg = "\n[Done]\n"
 		}
 
-		app.ui.Send(tui.AgentTextChunkMsg{Text: msg})
-		app.ui.Send(tui.SpinnerStopMsg{})
+		tui.SendText(app.ui, msg)
+		tui.SendSpinnerStop(app.ui)
 
 	case stdio.ErrorEvent:
-		app.ui.Send(tui.ErrorMsg{Err: e.Err})
-		app.ui.Send(tui.SpinnerStopMsg{})
+		tui.SendError(app.ui, e.Err)
+		tui.SendSpinnerStop(app.ui)
 
 	case stdio.AuthRequestEvent:
 		// Store correlation ID and show modal
 		app.authCorrID = e.CorrID
-		app.ui.Send(tui.ToolAuthRequestMsg{
-			Name:    e.Name,
-			Preview: e.Preview,
-			OnAuth:  func(allow bool) tea.Cmd { return app.handleAuthDecision(allow) },
-		})
+		tui.SendToolAuthRequest(app.ui, e.Name, e.Preview,
+			func(allow bool) tea.Cmd { return app.handleAuthDecision(allow) })
 	}
 }
 

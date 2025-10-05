@@ -10,6 +10,12 @@ func SendText(p *tea.Program, s string) {
 	}
 }
 
+func SendTextDone(p *tea.Program) {
+	if p != nil {
+		p.Send(AgentTextDoneMsg{})
+	}
+}
+
 func SendError(p *tea.Program, err error) {
 	if p != nil {
 		p.Send(ErrorMsg{Err: err})
@@ -22,14 +28,26 @@ func SendUsage(p *tea.Program, in, out, cached int) {
 	}
 }
 
-func SendToolStart(p *tea.Program, name, preview string) {
+func SendToolStart(p *tea.Program, corrID, name, preview string) {
 	if p != nil {
-		p.Send(ToolStartMsg{Name: name, Preview: preview})
+		p.Send(ToolStartMsg{CorrID: corrID, Name: name, Preview: preview})
 	}
 }
 
-func SendToolEnd(p *tea.Program, name, summary string, ms int64, metrics map[string]int) {
+func SendToolEnd(p *tea.Program, corrID, name, summary string, ms int64, metrics map[string]int) {
 	if p != nil {
-		p.Send(ToolEndMsg{Name: name, Summary: summary, Ms: ms, Metrics: metrics})
+		p.Send(ToolEndMsg{CorrID: corrID, Name: name, Summary: summary, Ms: ms, Metrics: metrics})
+	}
+}
+
+func SendSpinnerStop(p *tea.Program) {
+	if p != nil {
+		p.Send(SpinnerStopMsg{})
+	}
+}
+
+func SendToolAuthRequest(p *tea.Program, name, preview string, onAuth func(allowed bool) tea.Cmd) {
+	if p != nil {
+		p.Send(ToolAuthRequestMsg{Name: name, Preview: preview, OnAuth: onAuth})
 	}
 }

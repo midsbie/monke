@@ -16,10 +16,11 @@ type (
 	}
 
 	ToolStartMsg struct {
-		Name, Preview string
+		CorrID, Name, Preview string
 	}
 
 	ToolEndMsg struct {
+		CorrID        string
 		Name, Summary string
 		Ms            int64
 		Metrics       map[string]int

@@ -25,9 +25,10 @@ type (
 	AssistantDoneEvent struct {
 	}
 	ToolStartEvent struct {
-		Name, Preview string
+		CorrID, Name, Preview string
 	}
 	ToolEndEvent struct {
+		CorrID        string
 		Name, Summary string
 		Ms            int64
 		Metrics       map[string]int
@@ -232,11 +233,12 @@ func (c *Client) handleMessage(data []byte) error {
 
 	case protocol.MsgTypeToolStart:
 		ev := payload.(*protocol.ToolStartEvent)
-		c.events <- ToolStartEvent{Name: ev.Name, Preview: ev.Preview}
+		c.events <- ToolStartEvent{CorrID: ev.CorrID, Name: ev.Name, Preview: ev.Preview}
 
 	case protocol.MsgTypeToolEnd:
 		ev := payload.(*protocol.ToolEndEvent)
 		c.events <- ToolEndEvent{
+			CorrID:  ev.CorrID,
 			Name:    ev.Name,
 			Summary: ev.Summary,
 			Ms:      ev.Ms,

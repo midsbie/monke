@@ -72,12 +72,14 @@ type AssistantDoneEvent struct {
 
 type ToolStartEvent struct {
 	SessionID string `json:"session_id"`
+	CorrID    string `json:"corr_id"`
 	Name      string `json:"name"`
 	Preview   string `json:"preview"`
 }
 
 type ToolEndEvent struct {
 	SessionID string         `json:"session_id"`
+	CorrID    string         `json:"corr_id"`
 	Name      string         `json:"name"`
 	Summary   string         `json:"summary"`
 	Ms        int64          `json:"ms"`
