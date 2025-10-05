@@ -3,12 +3,12 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/rs/zerolog/log"
 )
 
@@ -23,7 +23,7 @@ type Body struct {
 
 	// Data
 	header     string
-	transcript strings.Builder
+	transcript *Transcript
 	usage      struct {
 		In, Out, Cached              int
 		MsgsUser, MsgsAsst, MsgsTool int
@@ -35,6 +35,9 @@ type Body struct {
 	// Spinner
 	sp       spinner.Model
 	spActive bool
+
+	// Ticks
+	tick int
 
 	// Callbacks
 	onSubmit func(s string) tea.Cmd
@@ -63,11 +66,14 @@ func NewBody(opts ...BodyOption) *Body {
 		header: "",
 	}
 
-	m.appendTranscript(`Monke interactive session started
+	// Initialize transcript model and seed intro status
+	m.transcript = NewTranscript()
+	m.transcript.AddAssistantChunk(`Monke interactive session started
 
 Type /help for a list of commands or just start asking questions.
-
 `)
+	m.transcript.CloseAssistant()
+	m.vp.SetContent(m.transcript.Render(m.tick))
 
 	// Spinner setup
 	m.sp = spinner.New()
@@ -81,7 +87,8 @@ Type /help for a list of commands or just start asking questions.
 }
 
 func (m Body) Init() tea.Cmd {
-	return nil
+	// Periodic tick drives per-tool spinner frames via Transcript.Render
+	return tea.Tick(time.Millisecond*120, func(time.Time) tea.Msg { return TickMsg{} })
 }
 
 func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -100,10 +107,11 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch msg.String() {
 		case "enter":
-			s, err := m.appendTranscriptLn(m.ta.Value())
+			s, err := m.transcript.AddUser(m.ta.Value())
 			if err != nil {
 				return m, nil
 			}
+			m.vp.SetContent(m.transcript.Render(m.tick))
 
 			// Commit user input to transcript
 			m.usage.MsgsUser++
@@ -133,15 +141,17 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ModalChangeMsg:
 		m.modal = msg.Modal
+		m.recalcLayout()
 
 	case AgentTextChunkMsg:
-		if _, err := m.appendTranscriptLn(msg.Text); err != nil {
-			m.vp.GotoBottom()
-		}
+		m.transcript.AddAssistantChunk(msg.Text)
+		m.vp.SetContent(m.transcript.Render(m.tick))
 		return m, nil
 
 	case AgentTextDoneMsg:
 		m.usage.MsgsAsst++
+		m.transcript.CloseAssistant()
+		m.vp.SetContent(m.transcript.Render(m.tick))
 		m.updateHeader()
 		return m, nil
 
@@ -154,23 +164,14 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ToolStartMsg:
 		m.usage.MsgsTool++
-		line := fmt.Sprintf("• %s", msg.Name)
-		if msg.Preview != "" {
-			line = fmt.Sprintf("• %s: %s", msg.Name, msg.Preview)
-		}
-
-		if _, err := m.appendTranscriptLn(styleTool.Render(line)); err != nil {
-			m.updateHeader()
-		}
-
+		m.transcript.StartTool(msg.CorrID, msg.Name, msg.Preview)
+		m.vp.SetContent(m.transcript.Render(m.tick))
+		m.updateHeader()
 		return m, nil
 
 	case ToolEndMsg:
-		line := fmt.Sprintf("  [Tool ended: %s]", msg.Name)
-		if msg.Summary != "" {
-			line = fmt.Sprintf("  [%s] %s", msg.Name, msg.Summary)
-		}
-		m.appendTranscriptLn(styleTool.Render(line))
+		m.transcript.EndTool(msg.CorrID, msg.Name, msg.Summary, msg.Metrics)
+		m.vp.SetContent(m.transcript.Render(m.tick))
 		return m, nil
 
 	case ToolAuthRequestMsg:
@@ -178,12 +179,13 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case ErrorMsg:
-		m.appendTranscriptLn(styleError.Render("Error: ") + msg.Err.Error())
+		m.transcript.AddError(msg.Err)
+		m.vp.SetContent(m.transcript.Render(m.tick))
 		return m, nil
 
 	case StatusMsg:
-		s := lipgloss.JoinVertical(lipgloss.Left, msg.Header, msg.Status, msg.Footer)
-		m.appendTranscriptLn(s)
+		m.transcript.AddStatus(msg.Header, msg.Status, msg.Footer)
+		m.vp.SetContent(m.transcript.Render(m.tick))
 		return m, nil
 
 	case SpinnerStartMsg:
@@ -193,6 +195,11 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case SpinnerStopMsg:
 		m.spActive = false
 		return m, nil
+
+	case TickMsg:
+		m.tick++
+		m.vp.SetContent(m.transcript.Render(m.tick))
+		return m, tea.Tick(time.Millisecond*120, func(time.Time) tea.Msg { return TickMsg{} })
 	}
 
 	cb := NewCmdBuilder()
@@ -248,7 +255,7 @@ func (m *Body) recalcLayout() {
 	helpH := 1
 	maxBodyH := max(m.height-headerH-inputH-helpH, 0)
 	// Grow viewport only as content grows, up to available space
-	lines := m.transcriptLineCount()
+	lines := m.transcript.LineCount(m.tick)
 	bodyH := min(maxBodyH, lines)
 	if m.modal {
 		bodyH = min(maxBodyH, max(bodyH, 20))
@@ -257,46 +264,22 @@ func (m *Body) recalcLayout() {
 	m.vp.Width = m.width
 	m.vp.Height = bodyH
 
-	log.Debug().Msgf("recalcLayout: w=%d h=%d bodyH=%d inputH=%d lines=%d linecount=%d",
-		m.width, m.height, bodyH, inputH, lines, m.ta.LineCount())
-}
-
-func (m *Body) appendTranscript(s string) {
-	m.transcript.WriteString(s)
-	m.vp.SetContent(m.transcript.String())
-	m.recalcLayout()
-}
-
-func (m *Body) appendTranscriptLn(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "", errEmptyMessage
-	}
-
-	m.appendTranscript(s + "\n")
-	return s, nil
+	log.Debug().
+		Int("s.w", m.width).
+		Int("s.h", m.height).
+		Bool("modal", m.modal).
+		Int("header.height", headerH).
+		Int("help.height", helpH).
+		Int("body.height", bodyH).
+		Int("lines", lines).
+		Int("ta.count", m.ta.LineCount()).
+		Int("ta.height", inputH).
+		Msg("layout recalculated")
 }
 
 func (m *Body) updateHeader() {
 	m.header = fmt.Sprintf("[m:%d][a:%d][t:%d]  [i:%d][o:%d][c:%d]",
 		m.usage.MsgsUser, m.usage.MsgsAsst, m.usage.MsgsTool, m.usage.In, m.usage.Out, m.usage.Cached)
-}
-
-// transcriptLineCount returns a simple count of lines in the transcript content,
-// based on newline characters. This is an approximation and does not account for wrapping.
-func (m *Body) transcriptLineCount() int {
-	s := m.transcript.String()
-	if s == "" {
-		return 0
-	}
-
-	n := 1
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			n++
-		}
-	}
-	return n
 }
 
 func (m *Body) helpInputLine() string {
