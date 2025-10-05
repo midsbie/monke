@@ -132,7 +132,7 @@ func (m *AuthModal) View() string {
 		helpCombo([]string{"1", "2", "3"}, "choose"),
 		helpCombo([]string{"TAB", "S-Tab", "up", "down"}, "select"),
 		helpItem("RET", "confirm"),
-		helpCombo([]string{"ESC", "n"}, "deny"),
+		helpItem("ESC", "deny"),
 	}
 	hintLine := strings.Join(hint, "   ")
 
