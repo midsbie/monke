@@ -40,30 +40,31 @@ type AssistantEntry struct {
 
 func (AssistantEntry) kind() entryKind { return kindAssistant }
 
-// ToolEventKind represents lifecycle phase of a tool run.
-type ToolEventKind int
+// ToolState represents lifecycle of a tool call.
+type ToolState int
 
 const (
-	ToolStart ToolEventKind = iota + 1
-	ToolProgress
-	ToolEnd
+	ToolPending ToolState = iota + 1
+	ToolRunning
+	ToolDone
 )
 
-// ToolEvent is a first-class transcript entry for tool lifecycle.
-type ToolEvent struct {
+// ToolCall expresses the full lifecycle of a tool call.
+// A single ToolCall entry is inserted on StartTool and updated by UpdateTool/EndTool.
+type ToolCall struct {
 	CorrID  ToolRunID
 	Name    string
-	Kind    ToolEventKind
-	Preview string         // for Start/Progress
-	Summary string         // for End
-	Start   time.Time      // set on Start
-	End     time.Time      // set on End
-	Ms      int64          // filled on End
-	Metrics map[string]int // optional metrics; primarily on End
-	At      time.Time      // event timestamp
+	State   ToolState
+	Preview string         // last status/preview (for pending/running)
+	Summary string         // end summary
+	Start   time.Time      // set on start
+	End     time.Time      // set on end
+	Ms      int64          // duration in ms (on end)
+	Metrics map[string]int // optional metrics; primarily on end
+	At      time.Time      // created/updated timestamp
 }
 
-func (ToolEvent) kind() entryKind { return kindTool }
+func (ToolCall) kind() entryKind { return kindTool }
 
 // StatusEntry displays transient status blocks.
 type StatusEntry struct {
@@ -84,9 +85,10 @@ type ErrorEntry struct {
 func (ErrorEntry) kind() entryKind { return kindError }
 
 type Transcript struct {
-	entries     []Entry
-	openAsst    *strings.Builder
-	activeTools map[ToolRunID]*ToolEvent // last Start/Progress event for each active run; Start holds Start time
+	entries  []Entry
+	openAsst *strings.Builder
+	// Index of active tool calls by correlation id -> index in entries slice
+	activeTools map[ToolRunID]int
 	// cache:
 	cachedRender string
 	dirty        bool
@@ -94,7 +96,7 @@ type Transcript struct {
 
 func NewTranscript() *Transcript {
 	return &Transcript{
-		activeTools: make(map[ToolRunID]*ToolEvent),
+		activeTools: make(map[ToolRunID]int),
 		dirty:       true,
 	}
 }
@@ -154,93 +156,80 @@ func (t *Transcript) AddStatus(header, status, footer string) {
 	t.dirty = true
 }
 
-// StartTool appends a ToolStart event and indexes it as active.
+// StartTool appends a ToolCall and indexes it as active.
 func (t *Transcript) StartTool(corrID, name, preview string) {
 	now := time.Now()
-	ev := &ToolEvent{
+	call := ToolCall{
 		CorrID:  corrID,
 		Name:    name,
-		Kind:    ToolStart,
+		State:   ToolRunning,
 		Preview: preview,
 		Start:   now,
 		At:      now,
 	}
 
-	t.entries = append(t.entries, *ev)
-	t.activeTools[corrID] = ev
+	idx := len(t.entries)
+	t.entries = append(t.entries, call)
+	t.activeTools[corrID] = idx
 	t.dirty = true
 }
 
-// UpdateTool appends a ToolProgress event and updates the active index.
+// UpdateTool updates the ToolCall entry for the given correlation id.
 func (t *Transcript) UpdateTool(corrID, preview string) {
-	active := t.activeTools[corrID]
-	if active == nil {
+	idx, ok := t.activeTools[corrID]
+	if !ok || idx < 0 || idx >= len(t.entries) {
 		return
 	}
 
 	now := time.Now()
-	ev := &ToolEvent{
-		CorrID:  corrID,
-		Name:    active.Name,
-		Kind:    ToolProgress,
-		Preview: preview,
-		Start:   active.Start, // carry forward start time for convenience
-		At:      now,
+	if tc, ok := t.entries[idx].(ToolCall); ok {
+		if tc.State == 0 {
+			tc.State = ToolRunning
+		}
+		tc.Preview = preview
+		tc.At = now
+		t.entries[idx] = tc
+		t.dirty = true
 	}
-
-	t.entries = append(t.entries, *ev)
-	// keep latest preview in index for rendering
-	t.activeTools[corrID] = ev
-	t.dirty = true
 }
 
-// EndTool appends a ToolEnd event and removes the run from the active index.
+// EndTool completes a ToolCall and removes it from the active index.
 func (t *Transcript) EndTool(corrID, name, summary string, metrics map[string]int) {
-	start := t.activeTools[corrID]
 	now := time.Now()
-
-	ev := ToolEvent{
-		CorrID:  corrID,
-		Name:    name,
-		Kind:    ToolEnd,
-		Summary: summary,
-		Start:   zeroOr(start, now).Start,
-		End:     now,
-		At:      now,
-		Metrics: metrics,
+	idx, ok := t.activeTools[corrID]
+	if !ok || idx < 0 || idx >= len(t.entries) {
+		// No StartTool; record finished call standalone
+		tc := ToolCall{
+			CorrID:  corrID,
+			Name:    name,
+			State:   ToolDone,
+			Summary: summary,
+			Start:   now,
+			End:     now,
+			Ms:      0,
+			Metrics: metrics,
+			At:      now,
+		}
+		t.entries = append(t.entries, tc)
+		t.dirty = true
+		return
 	}
 
-	if ev.Start.IsZero() {
-		ev.Ms = 0
-	} else {
-		ev.Ms = ev.End.Sub(ev.Start).Milliseconds()
+	if tc, ok := t.entries[idx].(ToolCall); ok {
+		tc.Name = name
+		tc.State = ToolDone
+		tc.Summary = summary
+		if tc.Start.IsZero() {
+			tc.Start = now
+		}
+		tc.End = now
+		tc.Ms = tc.End.Sub(tc.Start).Milliseconds()
+		tc.Metrics = metrics
+		tc.At = now
+		t.entries[idx] = tc
+		delete(t.activeTools, corrID)
+		t.dirty = true
 	}
-
-	delete(t.activeTools, corrID)
-	t.entries = append(t.entries, ev)
-	t.dirty = true
-}
-
-// ActiveTools returns snapshots of current active tool starts/progresses.
-func (t *Transcript) ActiveTools() []*ToolEvent {
-	if len(t.activeTools) == 0 {
-		return nil
-	}
-
-	out := make([]*ToolEvent, 0, len(t.activeTools))
-	for _, v := range t.activeTools {
-		out = append(out, v)
-	}
-
-	return out
-}
-
-func zeroOr(ev *ToolEvent, fallback time.Time) *ToolEvent {
-	if ev != nil {
-		return ev
-	}
-
-	return &ToolEvent{Start: fallback}
 }
 
 // Render returns a memoized rendering of the transcript. It recomputes when dirty or
@@ -263,34 +252,24 @@ func (t *Transcript) Render() string {
 				b.WriteString("\n")
 			}
 
-		case ToolEvent:
-			switch v.Kind {
-			case ToolStart, ToolProgress:
-				var lead string
-				if _, ok := t.activeTools[v.CorrID]; ok {
-					lead = "*"
-				} else {
-					lead = "•"
-				}
-
-				line := fmt.Sprintf("%s %s", lead, v.Name)
+		case ToolCall:
+			switch v.State {
+			case ToolPending, ToolRunning:
+				line := "* " + v.Name
 				if v.Preview != "" {
-					line = fmt.Sprintf("%s: %s", line, v.Preview)
+					line += ": " + v.Preview
 				}
-
 				b.WriteString(styleTool.Render(line))
 				b.WriteString("\n")
 
-			case ToolEnd:
-				line := fmt.Sprintf("  [%s] %s", v.Name, v.Summary)
+			case ToolDone:
+				line := fmt.Sprintf("• [%s] %s", v.Name, v.Summary)
 				if v.Summary == "" {
 					line = fmt.Sprintf("  [Tool ended: %s]", v.Name)
 				}
-
 				if v.Ms > 0 {
 					line = fmt.Sprintf("%s (%dms)", line, v.Ms)
 				}
-
 				b.WriteString(styleTool.Render(line))
 				b.WriteString("\n")
 			}
