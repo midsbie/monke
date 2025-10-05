@@ -166,6 +166,22 @@ func SeedEventsAuth() []ClientEvent {
 			Cached: 0,
 		},
 
+		// Read the file with line window
+		ToolStartEvent{
+			CorrID:  "corr-005",
+			Name:    "Read file",
+			Preview: "sed -n '100,150p' internal/agent/agent.go",
+		},
+		ToolEndEvent{
+			CorrID:  "corr-005",
+			Name:    "Read file",
+			Summary: "Read 50 lines from internal/agent/agent.go (window around line 125)",
+			Ms:      38,
+			Metrics: map[string]int{
+				"lines": 50,
+			},
+		},
+
 		// Authorization request for potentially destructive operation
 		AuthRequestEvent{
 			CorrID:  "auth-req-001",
