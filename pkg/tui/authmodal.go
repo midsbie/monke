@@ -6,6 +6,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+const (
+	miAuthorize = iota
+	miAuthorizeRemember
+	miDeny
+)
+
 type AuthModal struct {
 	width    int
 	height   int
@@ -26,14 +32,17 @@ func WithAuth(fn func(allow bool) tea.Cmd) AuthModalOption {
 func NewAuthModal(title, preview string, defaultAllow bool, opts ...AuthModalOption) *AuthModal {
 	items := []MenuItem{
 		{
+			ID:          miAuthorize,
 			Label:       "Authorize",
 			Description: "Authorize this tool call now.",
 		},
 		{
+			ID:          miAuthorizeRemember,
 			Label:       "Authorize, and don't ask again",
 			Description: "Remember this choice for this command.",
 		},
 		{
+			ID:          miDeny,
 			Label:       "Deny",
 			Description: "Disallow this tool and provide instructions.",
 		},
@@ -74,13 +83,13 @@ func (m *AuthModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case MenuItemSelectedMsg:
 		// Handle option selection from the OptionList
-		switch msg.Index {
-		case 0: // Allow
+		switch msg.ID {
+		case miAuthorize:
 			return m.respond(true)
-		case 1: // Allow and remember
+		case miAuthorizeRemember:
 			// TODO: implement remember; respond with enum
 			return m.respond(true)
-		case 2: // Deny
+		case miDeny:
 			return m.respond(false)
 		}
 		return m, nil

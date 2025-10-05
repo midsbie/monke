@@ -10,6 +10,7 @@ import (
 
 // MenuItem represents a single selectable option in the list
 type MenuItem struct {
+	ID          int    // An optional identifier for the option
 	Label       string // The main text displayed for the option
 	Description string // Optional status text shown when this option is selected
 }
@@ -17,6 +18,7 @@ type MenuItem struct {
 // MenuItemSelectedMsg is sent when the user confirms their selection
 type MenuItemSelectedMsg struct {
 	Index int
+	ID    int
 }
 
 // MenuList is a numbered list widget with keyboard navigation
@@ -99,7 +101,10 @@ func (ml *MenuList) SetSelected(idx int) {
 // selectCmd returns a command that sends the OptionSelectedMsg
 func (ml *MenuList) selectCmd() tea.Cmd {
 	return func() tea.Msg {
-		return MenuItemSelectedMsg{Index: ml.selected}
+		return MenuItemSelectedMsg{
+			ID:    ml.items[ml.selected].ID,
+			Index: ml.selected,
+		}
 	}
 }
 
