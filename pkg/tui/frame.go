@@ -2,7 +2,6 @@ package tui
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 type Modal interface {
@@ -45,6 +44,6 @@ func (m *Frame) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Frame) View() string {
 	title := styleModalTitle.Render(m.modal.Title()) + "\n"
 	content := m.modal.View()
-	layout := lipgloss.JoinVertical(lipgloss.Left, title, content)
+	layout := RenderVertical(title, content)
 	return styleModalFrame.Render(layout)
 }

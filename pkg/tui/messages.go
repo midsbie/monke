@@ -51,7 +51,6 @@ type (
 
 	SpinnerStartMsg struct{}
 	SpinnerStopMsg  struct{}
-	TickMsg         struct{}
 	QuitMsg         struct{}
 )
 

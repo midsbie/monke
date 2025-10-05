@@ -116,17 +116,9 @@ func (ml *MenuList) listOption(key, desc string, selected bool) string {
 		style = styleOption
 	}
 
-	return lipgloss.JoinHorizontal(lipgloss.Left,
-		ml.helpListKey(key),
-		" ",
-		style.Render(desc),
-	)
+	return RenderHorizontal(ml.helpListKey(key), " ", style.Render(desc))
 }
 
 func (ml *MenuList) helpListKey(key string) string {
-	return lipgloss.JoinHorizontal(
-		lipgloss.Left,
-		styleHint.Render("["),
-		keyToken(prettyKey(key)),
-		styleHint.Render("]"))
+	return RenderHorizontal(styleHint.Render("["), keyToken(prettyKey(key)), styleHint.Render("]"))
 }

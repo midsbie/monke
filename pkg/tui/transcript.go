@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/charmbracelet/lipgloss"
 )
 
 // ToolRunID identifies a tool run (correlation id from protocol)
@@ -245,22 +243,9 @@ func zeroOr(ev *ToolEvent, fallback time.Time) *ToolEvent {
 	return &ToolEvent{Start: fallback}
 }
 
-var spinFrames = []rune{'⠇', '⠋', '⠙', '⠸', '⠴', '⠦'}
-
-func spinnerFrame(tick int) rune {
-	n := len(spinFrames)
-	if n == 0 {
-		return '⠇'
-	}
-	if tick < 0 {
-		tick = -tick
-	}
-	return spinFrames[tick%n]
-}
-
 // Render returns a memoized rendering of the transcript. It recomputes when dirty or
-// when there are active tools (to animate spinners).
-func (t *Transcript) Render(tick int) string {
+// when there are active tools.
+func (t *Transcript) Render() string {
 	if !t.dirty && len(t.activeTools) == 0 {
 		return t.cachedRender
 	}
@@ -281,9 +266,11 @@ func (t *Transcript) Render(tick int) string {
 		case ToolEvent:
 			switch v.Kind {
 			case ToolStart, ToolProgress:
-				lead := "•"
+				var lead string
 				if _, ok := t.activeTools[v.CorrID]; ok {
-					lead = string(spinnerFrame(tick))
+					lead = "*"
+				} else {
+					lead = "•"
 				}
 
 				line := fmt.Sprintf("%s %s", lead, v.Name)
@@ -309,7 +296,7 @@ func (t *Transcript) Render(tick int) string {
 			}
 
 		case StatusEntry:
-			s := lipgloss.JoinVertical(lipgloss.Left, v.Header, v.Status, v.Footer)
+			s := RenderVertical(v.Header, v.Status, v.Footer)
 			b.WriteString(s)
 			if !strings.HasSuffix(s, "\n") {
 				b.WriteString("\n")
@@ -332,8 +319,8 @@ func (t *Transcript) Render(tick int) string {
 }
 
 // LineCount returns the number of lines in the current rendered view.
-func (t *Transcript) LineCount(tick int) int {
-	s := t.Render(tick)
+func (t *Transcript) LineCount() int {
+	s := t.Render()
 	if s == "" {
 		return 0
 	}

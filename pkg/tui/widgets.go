@@ -2,8 +2,6 @@ package tui
 
 import (
 	"strings"
-
-	"github.com/charmbracelet/lipgloss"
 )
 
 func ellipsisLines(s string, maxLines int) (out string, clamped bool) {
@@ -52,10 +50,7 @@ func prettyKey(k string) string {
 
 // helpItem renders a single key + description (kept for compatibility).
 func helpItem(k, desc string) string {
-	return lipgloss.JoinHorizontal(lipgloss.Left,
-		keyToken(prettyKey(k)),
-		styleHint.Render(" "+desc),
-	)
+	return RenderHorizontal(keyToken(prettyKey(k)), styleHint.Render(" "+desc))
 }
 
 // helpCombo renders multiple keys for the same description,
@@ -74,5 +69,5 @@ func helpCombo(keys []string, desc string) string {
 	}
 
 	parts = append(parts, styleHint.Render(" "+desc))
-	return lipgloss.JoinHorizontal(lipgloss.Left, parts...)
+	return strings.Join(parts, "")
 }
