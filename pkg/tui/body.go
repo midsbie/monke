@@ -42,7 +42,6 @@ type Body struct {
 
 type BodyOption func(*Body)
 
-func WithHeader(h string) BodyOption                  { return func(m *Body) { m.header = h } }
 func WithSubmit(fn func(s string) tea.Cmd) BodyOption { return func(m *Body) { m.onSubmit = fn } }
 
 func NewBody(opts ...BodyOption) *Body {

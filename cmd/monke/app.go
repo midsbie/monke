@@ -85,7 +85,6 @@ func (app *App) run(parent context.Context) error {
 	// Build TUI model and program
 	m := tui.NewUI(
 		tui.NewBody(
-			tui.WithHeader("[m:0][a:0][t:0]  [i:0][o:0][c:0]"),
 			tui.WithSubmit(func(s string) tea.Cmd { return app.handleSubmitCmd(parent, s) }),
 		),
 		tui.WithQuit(func() tea.Cmd { app.cancel(ErrQuit); return tea.Quit }),
