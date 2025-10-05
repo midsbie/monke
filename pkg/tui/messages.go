@@ -41,6 +41,7 @@ type (
 
 	StatusMsg struct {
 		Header string
+		Status string
 		Footer string
 	}
 

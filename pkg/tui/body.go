@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/rs/zerolog/log"
 )
 
@@ -182,9 +183,8 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case StatusMsg:
-		if msg.Header != "" {
-			m.header = msg.Header
-		}
+		s := lipgloss.JoinVertical(lipgloss.Left, msg.Header, msg.Status, msg.Footer)
+		m.appendTranscriptLn(s)
 		return m, nil
 
 	case SpinnerStartMsg:

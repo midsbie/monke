@@ -51,3 +51,9 @@ func SendToolAuthRequest(p *tea.Program, name, preview string, onAuth func(allow
 		p.Send(ToolAuthRequestMsg{Name: name, Preview: preview, OnAuth: onAuth})
 	}
 }
+
+func SendStatus(p *tea.Program, header, status, footer string) {
+	if p != nil {
+		p.Send(StatusMsg{Header: header, Status: status, Footer: footer})
+	}
+}

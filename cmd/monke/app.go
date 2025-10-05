@@ -146,7 +146,7 @@ func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
 			msg = "\n[Done]\n"
 		}
 
-		tui.SendText(app.ui, msg)
+		tui.SendStatus(app.ui, "", msg, "")
 		tui.SendSpinnerStop(app.ui)
 
 	case stdio.ErrorEvent:
