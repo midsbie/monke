@@ -120,7 +120,7 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cmd
 	})
 
-	return m, cb.Build()
+	return m, cb.Batch()
 }
 
 func (m *InputArea) View() string {

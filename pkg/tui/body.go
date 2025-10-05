@@ -128,7 +128,7 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateInput(msg)
 	})
 
-	return m, cb.Build()
+	return m, cb.Batch()
 }
 
 func (m *Body) View() string {

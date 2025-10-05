@@ -103,7 +103,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 	}
 
-	return m, cb.Build()
+	return m, cb.Batch()
 }
 
 // View applies and styling and handles rendering the view. It partly implements the tea.Model

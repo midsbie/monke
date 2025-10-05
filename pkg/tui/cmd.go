@@ -19,7 +19,7 @@ func (tu *CmdBuilder) Collect(pred func() tea.Cmd) {
 	tu.cmds = append(tu.cmds, cmd)
 }
 
-func (tu *CmdBuilder) Build() tea.Cmd {
+func (tu *CmdBuilder) Batch() tea.Cmd {
 	// Batch will take care of special cases like nil or single commands.
 	return tea.Batch(tu.cmds...)
 }
