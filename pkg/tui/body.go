@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"strings"
-
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rs/zerolog/log"
@@ -85,38 +83,32 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case AgentTextChunkMsg:
 		m.transcript.AddAssistantChunk(msg.Text)
-		m.vp.SetContent(m.transcript.Render())
-		m.recalcLayout()
+		m.refreshViewport()
 		return m, nil
 
 	case AgentTextDoneMsg:
 		m.transcript.CloseAssistant()
-		m.vp.SetContent(m.transcript.Render())
-		m.recalcLayout()
+		m.refreshViewport()
 		return m, nil
 
 	case ToolStartMsg:
 		m.transcript.StartTool(msg.CorrID, msg.Name, msg.Preview)
-		m.vp.SetContent(m.transcript.Render())
-		m.recalcLayout()
+		m.refreshViewport()
 		return m, nil
 
 	case ToolEndMsg:
 		m.transcript.EndTool(msg.CorrID, msg.Name, msg.Summary, msg.Metrics)
-		m.vp.SetContent(m.transcript.Render())
-		m.recalcLayout()
+		m.refreshViewport()
 		return m, nil
 
 	case ErrorMsg:
 		m.transcript.AddError(msg.Err)
-		m.vp.SetContent(m.transcript.Render())
-		m.recalcLayout()
+		m.refreshViewport()
 		return m, nil
 
 	case StatusMsg:
 		m.transcript.AddStatus(msg.Header, msg.Status, msg.Footer)
-		m.vp.SetContent(m.transcript.Render())
-		m.recalcLayout()
+		m.refreshViewport()
 		return m, nil
 	}
 
@@ -134,7 +126,7 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Body) View() string {
 	body := m.vp.View()
 	inputView := m.input.View()
-	return strings.Join([]string{body, inputView}, "\n")
+	return RenderVertical(body, inputView)
 }
 
 func (m *Body) handleSubmit(text string) tea.Cmd {
@@ -143,11 +135,17 @@ func (m *Body) handleSubmit(text string) tea.Cmd {
 		return nil
 	}
 
-	m.vp.SetContent(m.transcript.Render())
+	m.refreshViewport()
+
 	if m.onSubmit != nil {
 		return m.onSubmit(s)
 	}
 	return nil
+}
+
+func (m *Body) refreshViewport() {
+	m.vp.SetContent(m.transcript.Render())
+	m.recalcLayout()
 }
 
 func (m *Body) updateInput(msg tea.Msg) tea.Cmd {
