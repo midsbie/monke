@@ -35,11 +35,10 @@ func NewBody(opts ...BodyOption) *Body {
 	m.input = NewInputArea(m.handleSubmit)
 	// Initialize transcript model and seed intro status
 	m.transcript = NewTranscript()
-	m.transcript.AddAssistantChunk(`Monke interactive session started
+	m.transcript.AddSystem(`Monke interactive session started
 
 Type /help for a list of commands or just start asking questions.
 `)
-	m.transcript.CloseAssistant()
 	m.vp.SetContent(m.transcript.Render())
 
 	for _, o := range opts {
@@ -80,6 +79,7 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input.Enable()
 		}
 		m.recalcLayout()
+		return m, nil
 
 	case AgentTextChunkMsg:
 		m.transcript.AddAssistantChunk(msg.Text)
