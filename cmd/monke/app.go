@@ -276,7 +276,7 @@ func (app *App) handleSubmitCmd(_ context.Context, s string) tea.Cmd {
 	if strings.HasPrefix(s, "/") {
 		return func() tea.Msg {
 			if err := app.handleCommand(s); err != nil {
-				app.ui.Send(tui.ErrorMsg{Err: err})
+				tui.SendError(app.ui, err)
 			}
 			return nil
 		}
@@ -284,11 +284,11 @@ func (app *App) handleSubmitCmd(_ context.Context, s string) tea.Cmd {
 
 	// Send user message via client
 	return func() tea.Msg {
-		app.ui.Send(tui.SpinnerStartMsg{})
+		tui.SendSpinnerStart(app.ui)
 
 		if err := app.client.SendUserMessage(s); err != nil {
-			app.ui.Send(tui.ErrorMsg{Err: err})
-			app.ui.Send(tui.SpinnerStopMsg{})
+			tui.SendError(app.ui, err)
+			tui.SendSpinnerStop(app.ui)
 		}
 
 		return nil
@@ -300,7 +300,7 @@ func (app *App) handleAuthDecision(allow bool) tea.Cmd {
 		if app.authCorrID != "" {
 			if err := app.client.AuthorizeTool(app.authCorrID, allow); err != nil {
 				log.Error().Err(err).Msg("Failed to send authorization decision")
-				app.ui.Send(tui.ErrorMsg{Err: err})
+				tui.SendError(app.ui, err)
 			}
 			app.authCorrID = ""
 		}

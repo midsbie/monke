@@ -40,6 +40,12 @@ func SendToolEnd(p *tea.Program, corrID, name, summary string, ms int64, metrics
 	}
 }
 
+func SendSpinnerStart(p *tea.Program) {
+	if p != nil {
+		p.Send(SpinnerStartMsg{})
+	}
+}
+
 func SendSpinnerStop(p *tea.Program) {
 	if p != nil {
 		p.Send(SpinnerStopMsg{})
