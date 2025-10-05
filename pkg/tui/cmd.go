@@ -10,6 +10,10 @@ func NewCmdBuilder() *CmdBuilder {
 	return &CmdBuilder{}
 }
 
+func (tu *CmdBuilder) Append(cmds ...tea.Cmd) {
+	tu.cmds = append(tu.cmds, cmds...)
+}
+
 func (tu *CmdBuilder) Collect(pred func() tea.Cmd) {
 	cmd := pred()
 	tu.cmds = append(tu.cmds, cmd)
