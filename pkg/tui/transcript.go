@@ -263,14 +263,10 @@ func (t *Transcript) Render() string {
 	for _, e := range t.entries {
 		switch v := e.(type) {
 		case UserEntry:
-			b.WriteString(v.Text)
-			b.WriteString("\n")
+			writeLine(&b, v.Text)
 
 		case AssistantEntry:
-			b.WriteString(v.Text)
-			if !strings.HasSuffix(v.Text, "\n") {
-				b.WriteString("\n")
-			}
+			writeLine(&b, v.Text)
 
 		case ToolCall:
 			switch v.State {
@@ -279,8 +275,7 @@ func (t *Transcript) Render() string {
 				if v.Preview != "" {
 					line += ": " + v.Preview
 				}
-				b.WriteString(styleTool.Render(line))
-				b.WriteString("\n")
+				writeLine(&b, styleTool.Render(line))
 
 			case ToolDone:
 				line := fmt.Sprintf("• [%s] %s", v.Name, v.Summary)
@@ -290,27 +285,19 @@ func (t *Transcript) Render() string {
 				if v.Ms > 0 {
 					line = fmt.Sprintf("%s (%dms)", line, v.Ms)
 				}
-				b.WriteString(styleTool.Render(line))
-				b.WriteString("\n")
+				writeLine(&b, styleTool.Render(line))
 			}
 
 		case StatusEntry:
 			s := RenderVertical(v.Header, v.Status, v.Footer)
-			b.WriteString(s)
-			if !strings.HasSuffix(s, "\n") {
-				b.WriteString("\n")
-			}
+			writeLine(&b, s)
 
 		case SystemEntry:
-			b.WriteString(v.Text)
-			if !strings.HasSuffix(v.Text, "\n") {
-				b.WriteString("\n")
-			}
+			writeLine(&b, v.Text)
 
 		case ErrorEntry:
 			b.WriteString(styleError.Render("Error: "))
-			b.WriteString(v.Err)
-			b.WriteString("\n")
+			writeLine(&b, v.Err)
 
 		default:
 			log.Warn().Str("type", fmt.Sprintf("%T", v)).Msg("unknown transcript entry type")
@@ -334,4 +321,12 @@ func (t *Transcript) LineCount() int {
 	}
 
 	return strings.Count(s, "\n") + 1
+}
+
+// writeLine writes s to b, ensuring it ends with a newline
+func writeLine(b *strings.Builder, s string) {
+	b.WriteString(s)
+	if !strings.HasSuffix(s, "\n") {
+		b.WriteString("\n")
+	}
 }
