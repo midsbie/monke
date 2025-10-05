@@ -162,7 +162,7 @@ func SeedEventsAuth() []ClientEvent {
 		// Authorization request for potentially destructive operation
 		AuthRequestEvent{
 			CorrID:  "auth-req-001",
-			Name:    "Remove directory",
+			Name:    "Run command",
 			Preview: "rm -rf dist/",
 		},
 

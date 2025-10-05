@@ -12,13 +12,13 @@ const (
 	miDeny
 )
 
+const maxCommandPreviewLines = 6
+
 type AuthModal struct {
 	width    int
 	height   int
 	title    string
 	preview  string
-	scope    string
-	risk     string // "READ-ONLY","WRITE","EXEC/NET"
 	menuList *MenuList
 	onAuth   func(allow bool) tea.Cmd
 }
@@ -56,8 +56,6 @@ func NewAuthModal(title, preview string, defaultAllow bool, opts ...AuthModalOpt
 	m := &AuthModal{
 		title:    title,
 		preview:  preview,
-		scope:    "./",
-		risk:     "READ-ONLY",
 		menuList: NewMenuList(items, initialSelection),
 	}
 
@@ -112,21 +110,17 @@ func (m *AuthModal) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *AuthModal) View() string {
-	// Sections
-	tool := styleSectionHd.Render("Tool: ") + m.title
-	purpose := styleSectionHd.Render("Purpose: ") + strings.TrimSpace(m.preview)
-	scope := styleSectionHd.Render("Scope: ") + m.scope
-	risk := styleSectionHd.Render("Risk: ") + m.badge()
+	what := "The agent is requesting your authorization to " +
+		styleSectionHd.Render(strings.ToLower(m.title)) + ":"
 
-	// Clamping command preview to 6 lines
-	cmd := strings.TrimSpace(m.preview)
-	if cmd == "" {
-		cmd = "(no preview)"
-	}
-	cmdBody := styleMono.Render(cmd)
-
-	// Render the option list
-	menu := m.menuList.View()
+	// Clamping command preview to maxCommandPreviewLines
+	cmd := styleCommandPreview.Render(func() string {
+		if p := strings.TrimSpace(m.preview); p != "" {
+			c, _ := ellipsisLines(p, maxCommandPreviewLines)
+			return c
+		}
+		return "(no preview)"
+	}())
 
 	hint := []string{
 		helpCombo([]string{"1", "2", "3"}, "choose"),
@@ -137,16 +131,12 @@ func (m *AuthModal) View() string {
 	hintLine := strings.Join(hint, "   ")
 
 	body := strings.Join([]string{
-		tool,
-		purpose,
-		scope,
-		risk,
+		what,
 		"",
-		styleSectionHd.Render("Command:"),
-		cmdBody,
+		cmd,
 		"",
 		styleSectionHd.Render("Options:"),
-		menu,
+		m.menuList.View(),
 		"",
 		hintLine,
 	}, "\n")
@@ -160,17 +150,4 @@ func (m *AuthModal) respond(allow bool) (*AuthModal, tea.Cmd) {
 		cmds = maybeAppend(cmds, m.onAuth(allow))
 	}
 	return m, tea.Batch(cmds...)
-}
-
-func (m AuthModal) badge() string {
-	switch m.risk {
-	case "READ-ONLY":
-		return styleBadgeOK.Render(m.risk)
-	case "WRITE":
-		return styleBadgeWarn.Render(m.risk)
-	case "EXEC/NET":
-		return styleBadgeDanger.Render(m.risk)
-	default:
-		return styleBadge.Render(m.risk)
-	}
 }

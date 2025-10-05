@@ -11,8 +11,9 @@ var (
 	styleHelp   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 
 	// Modal
-	styleSectionHd = lipgloss.NewStyle().Bold(true)
-	styleMono      = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
+	styleSectionHd      = lipgloss.NewStyle().Bold(true)
+	styleCommand        = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
+	styleCommandPreview = styleCommand.PaddingLeft(2)
 
 	styleBadge       = lipgloss.NewStyle().Padding(0, 1).Bold(true)
 	styleBadgeOK     = styleBadge.Background(lipgloss.Color("22")).Foreground(lipgloss.Color("231"))
