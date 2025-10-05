@@ -19,10 +19,12 @@ func SeedEvents() []ClientEvent {
 
 		// Tool execution: LIST_DIR
 		ToolStartEvent{
+			CorrID:  "corr-001",
 			Name:    "List directory",
 			Preview: "ls -la .",
 		},
 		ToolEndEvent{
+			CorrID:  "corr-001",
 			Name:    "List directory",
 			Summary: "Listed 15 entries",
 			Ms:      125,
@@ -54,10 +56,12 @@ func SeedEvents() []ClientEvent {
 
 		// Another tool execution: READ_FILE
 		ToolStartEvent{
+			CorrID:  "corr-002",
 			Name:    "Read file",
 			Preview: "head -c 32768 go.mod",
 		},
 		ToolEndEvent{
+			CorrID:  "corr-002",
 			Name:    "Read file",
 			Summary: "Read 18 lines from go.mod",
 			Ms:      45,
@@ -108,6 +112,7 @@ func SeedEventsWithError() []ClientEvent {
 		AssistantDoneEvent{},
 
 		ToolStartEvent{
+			CorrID:  "corr-003",
 			Name:    "Read file",
 			Preview: "head -c 32768 config.yaml",
 		},
@@ -122,10 +127,12 @@ func SeedEventsWithError() []ClientEvent {
 		AssistantDoneEvent{},
 
 		ToolStartEvent{
+			CorrID:  "corr-004",
 			Name:    "Find files",
 			Preview: "find . -type f -name '*config*'",
 		},
 		ToolEndEvent{
+			CorrID:  "corr-004",
 			Name:    "Find files",
 			Summary: "Found 3 files",
 			Ms:      89,
@@ -168,6 +175,7 @@ func SeedEventsAuth() []ClientEvent {
 
 		// Tool executes after user approval
 		ToolStartEvent{
+			CorrID:  "auth-req-001",
 			Name:    "Remove directory",
 			Preview: "rm -rf dist/",
 		},
@@ -203,10 +211,12 @@ func SeedEventsComplex() []ClientEvent {
 
 		// Read the file with line window
 		ToolStartEvent{
+			CorrID:  "corr-005",
 			Name:    "Read file",
 			Preview: "sed -n '100,150p' internal/agent/agent.go",
 		},
 		ToolEndEvent{
+			CorrID:  "corr-005",
 			Name:    "Read file",
 			Summary: "Read 50 lines from internal/agent/agent.go (window around line 125)",
 			Ms:      38,
@@ -223,10 +233,12 @@ func SeedEventsComplex() []ClientEvent {
 
 		// Search for patterns with GREP_REPO
 		ToolStartEvent{
+			CorrID:  "corr-006",
 			Name:    "Grep repository",
 			Preview: "rg -n --color never -i -m 1000 -- func.*StreamWithToolExecution internal/",
 		},
 		ToolEndEvent{
+			CorrID:  "corr-006",
 			Name:    "Grep repository",
 			Summary: "Found 3 matches",
 			Ms:      156,
@@ -242,10 +254,12 @@ func SeedEventsComplex() []ClientEvent {
 		AssistantDoneEvent{},
 
 		ToolStartEvent{
+			CorrID:  "corr-007",
 			Name:    "Find files",
 			Preview: "find internal/agent -type f -name *.go",
 		},
 		ToolEndEvent{
+			CorrID:  "corr-007",
 			Name:    "Find files",
 			Summary: "Found 6 files",
 			Ms:      67,
