@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/adapters"
 	"github.com/midsbie/monke/internal/client/stdio"
+	"github.com/midsbie/monke/internal/commands"
 	"github.com/midsbie/monke/internal/core"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/workspace"
@@ -28,15 +28,13 @@ var ErrQuit = errors.New("quit requested")
 var ErrTerminated = errors.New("terminated")
 
 type App struct {
-	sigCount     int
 	client       *stdio.Client
 	promptLoader *prompts.Loader
 	cancel       context.CancelCauseFunc
 
-	// TUI integration
-	ui         *tea.Program
-	authCorrID string // correlation ID for pending auth request
-	authCh     chan bool
+	// TUI facade and adapter
+	ui      *tui.AppUI
+	adapter *adapters.TUIAdapter
 }
 
 func (app *App) run(parent context.Context) error {
@@ -82,15 +80,23 @@ func (app *App) run(parent context.Context) error {
 	}
 	log.Info().Msg("Client session started")
 
-	// Build TUI model and program
-	m := tui.NewUI(
-		tui.NewBody(
-			tui.WithSubmit(func(s string) tea.Cmd { return app.handleSubmitCmd(parent, s) }),
-		),
-		tui.WithQuit(func() tea.Cmd { app.cancel(ErrQuit); return tea.Quit }),
-	)
-	p := tea.NewProgram(m, tea.WithAltScreen())
-	app.ui = p
+	// Build TUI facade
+	u, err := tui.New()
+	if err != nil {
+		return fmt.Errorf("failed to initialize TUI: %w", err)
+	}
+	app.ui = u
+
+	// Build command router
+	deps := commands.Deps{
+		Prompts: app.promptLoader,
+		UI:      u.Events(),
+		OnQuit:  func() { app.cancel(ErrQuit); u.Close() },
+	}
+	router := commands.NewRouter(deps)
+
+	// Build adapter to forward client events into the TUI
+	app.adapter = adapters.NewTUIAdapter(u.Events(), client)
 
 	ctx, cancel := context.WithCancelCause(parent)
 	app.cancel = cancel
@@ -99,211 +105,49 @@ func (app *App) run(parent context.Context) error {
 		client.Close()
 	}()
 
-	// Start event bridge goroutine
-	go app.bridgeClientEvents()
+	// Start client to TUI adapter goroutine
+	go app.adapter.Run(ctx)
+
+	// Start TUI intents to router/client adapter goroutine
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				log.Info().Msg("TUI intents adapter context done")
+				return
+
+			case in, ok := <-u.Intents():
+				if !ok {
+					log.Info().Msg("TUI intents channel closed")
+					return
+				}
+				switch it := in.(type) {
+				case tui.QuitIntent:
+					log.Info().Msg("Quit intent received")
+					app.cancel(ErrQuit)
+					u.Close()
+
+				case tui.CommandLineIntent:
+					_ = router.Exec(ctx, it.Text)
+
+				case tui.SubmitTextIntent:
+					u.Events().Spinner(true)
+					if err := client.SendUserMessage(it.Text); err != nil {
+						u.Events().Error(err.Error())
+						u.Events().Spinner(false)
+					}
+				default:
+					// Unknown intent type; ignore
+				}
+			}
+		}
+	}()
 
 	// Initialize seed events (no-op in release builds)
 	app.initSeedEvents()
 
-	if _, err := p.Run(); err != nil {
+	if err := u.Run(ctx); err != nil {
 		return err
 	}
 	return context.Cause(ctx)
-}
-
-// bridgeClientEvents forwards events from client to TUI
-func (app *App) bridgeClientEvents() {
-	for ev := range app.client.Events() {
-		app.forwardClientEvent(ev)
-	}
-}
-
-// forwardClientEvent forwards a single client event to TUI
-func (app *App) forwardClientEvent(ev stdio.ClientEvent) {
-	switch e := ev.(type) {
-	case stdio.AssistantChunkEvent:
-		tui.SendText(app.ui, e.Text)
-		tui.SendTextDone(app.ui)
-
-	case stdio.AssistantDoneEvent:
-		// Already sent with chunk
-
-	case stdio.ToolStartEvent:
-		tui.SendToolStart(app.ui, e.CorrID, e.Name, e.Preview)
-
-	case stdio.ToolEndEvent:
-		tui.SendToolEnd(app.ui, e.CorrID, e.Name, e.Summary, e.Ms, e.Metrics)
-
-	case stdio.UsageEvent:
-		tui.SendUsage(app.ui, e.In, e.Out, e.Cached)
-
-	case stdio.TerminatedEvent:
-		var msg string
-		if e.Status == "tool_execution_exceeded" {
-			msg = "\n[Agent stopped: max tool rounds exceeded]\n"
-		} else {
-			msg = "\n[Done]\n"
-		}
-
-		tui.SendStatus(app.ui, "", msg, "")
-		tui.SendSpinnerStop(app.ui)
-
-	case stdio.ErrorEvent:
-		tui.SendError(app.ui, e.Err.Error())
-		tui.SendSpinnerStop(app.ui)
-
-	case stdio.AuthRequestEvent:
-		// Store correlation ID and show modal
-		app.authCorrID = e.CorrID
-		tui.SendToolAuthRequest(app.ui, e.Name, e.Preview,
-			func(allow bool) tea.Cmd { return app.handleAuthDecision(allow) })
-	}
-}
-
-func (app *App) handleCommand(command string) error {
-	parts := strings.Fields(command)
-	if len(parts) == 0 {
-		return nil
-	}
-
-	cmd := strings.ToLower(parts[0])
-
-	switch cmd {
-	case "/help":
-		log.Info().Msg("Showing help")
-		app.showHelp()
-		return nil
-	case "/clear", "/new", "/reset":
-		// TODO: implement clear via protocol
-		tui.SendError(app.ui, "Clear not yet implemented in client mode.")
-		log.Warn().Msg("Clear command not yet implemented in client mode")
-		return nil
-	case "/quit", "/q", "/exit":
-		log.Info().Msg("Quit requested by user")
-		app.cancel(ErrQuit)
-		return nil
-	case "/history":
-		// TODO: implement history via protocol
-		tui.SendError(app.ui, "History not yet implemented in client mode.")
-		log.Warn().Msg("History command not yet implemented in client mode")
-		return nil
-	case "/stats":
-		// TODO: implement stats via protocol
-		tui.SendError(app.ui, "Stats not yet implemented in client mode.")
-		log.Warn().Msg("Stats command not yet implemented in client mode")
-		return nil
-	case "/prompts":
-		if len(parts) == 1 {
-			log.Info().Msg("Listing prompts")
-			app.listPrompts()
-			return nil
-		}
-
-		switch parts[1] {
-		case "reload":
-			log.Info().Msg("Reloading prompts")
-			app.reloadPrompts()
-			return nil
-		}
-	}
-
-	tui.SendError(app.ui, fmt.Sprintf("Unknown command: %s\nType /help for available commands.", cmd))
-	log.Warn().Str("command", cmd).Msg("Unknown command")
-	return nil
-}
-
-func (app *App) showHelp() {
-	tui.SendSystem(app.ui, "Available commands:\n"+
-		"  /help           - Show this help message\n"+
-		"  /clear          - Clear current context (aliases: /new, /reset)\n"+
-		"  /quit           - Exit the application (aliases: /q, /exit)\n"+
-		"  /history        - Show conversation history\n"+
-		"  /stats          - Show token usage statistics\n"+
-		"  /prompts        - List all available prompts\n"+
-		"  /prompts reload - Reload prompts from files\n\n"+
-		"Multi-line input: Ctrl+J for newline")
-}
-
-func (app *App) listPrompts() {
-	prompts, err := app.promptLoader.List()
-	if err != nil {
-		tui.SendError(app.ui, err.Error())
-		log.Error().Err(err).Msg("Failed to list prompts")
-		return
-	}
-
-	if len(prompts) == 0 {
-		tui.SendSystem(app.ui, "No prompts available.")
-		log.Info().Msg("No prompts available to list")
-		return
-	}
-
-	b := strings.Builder{}
-	b.WriteString("Available prompts:\n")
-	b.WriteString(strings.Repeat("-", 50) + "\n")
-
-	for _, prompt := range prompts {
-		source := "embedded"
-		if !prompt.IsEmbedded {
-			source = "custom"
-		}
-
-		line := fmt.Sprintf("  %s (%s)", prompt.Name, source)
-		if prompt.Description != "" {
-			line += fmt.Sprintf(" - %s", prompt.Description)
-		}
-		b.WriteString(line + "\n")
-	}
-
-	if promptsDir := os.Getenv("MONKE_PROMPTS_DIR"); promptsDir != "" {
-		b.WriteString(fmt.Sprintf("\nCustom prompts directory: %s\n", promptsDir))
-	} else {
-		b.WriteString("\nSet MONKE_PROMPTS_DIR to use custom prompts.\n")
-	}
-
-	tui.SendSystem(app.ui, b.String())
-}
-
-func (app *App) reloadPrompts() {
-	app.promptLoader.Reload()
-	tui.SendSystem(app.ui, "Prompts reloaded from files.")
-	log.Info().Msg("Prompts reloaded from files")
-}
-
-// handleSubmitCmd processes a user submission from the TUI.
-func (app *App) handleSubmitCmd(_ context.Context, s string) tea.Cmd {
-	// Slash commands are handled synchronously and output to transcript
-	if strings.HasPrefix(s, "/") {
-		return func() tea.Msg {
-			if err := app.handleCommand(s); err != nil {
-				tui.SendError(app.ui, err.Error())
-			}
-			return nil
-		}
-	}
-
-	// Send user message via client
-	return func() tea.Msg {
-		tui.SendSpinnerStart(app.ui)
-
-		if err := app.client.SendUserMessage(s); err != nil {
-			tui.SendError(app.ui, err.Error())
-			tui.SendSpinnerStop(app.ui)
-		}
-
-		return nil
-	}
-}
-
-func (app *App) handleAuthDecision(allow bool) tea.Cmd {
-	return func() tea.Msg {
-		if app.authCorrID != "" {
-			if err := app.client.AuthorizeTool(app.authCorrID, allow); err != nil {
-				log.Error().Err(err).Msg("Failed to send authorization decision")
-				tui.SendError(app.ui, err.Error())
-			}
-			app.authCorrID = ""
-		}
-		return nil
-	}
 }

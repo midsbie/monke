@@ -44,6 +44,8 @@ func (app *App) sendSeedEvents(mode string) {
 			ev = stdio.ErrorEvent{Err: fmt.Errorf("file not found: config.yaml")}
 		}
 
-		app.forwardClientEvent(ev)
+		if app.adapter != nil {
+			app.adapter.Forward(ev)
+		}
 	}
 }

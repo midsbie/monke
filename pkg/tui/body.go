@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rs/zerolog/log"
@@ -16,12 +18,13 @@ type Body struct {
 	modal         bool
 	transcript    *Transcript
 	keys          KeyMap
-	onSubmit      func(s string) tea.Cmd
+	emit          func(Intent) tea.Cmd
 }
 
 type BodyOption func(*Body)
 
-func WithSubmit(fn func(s string) tea.Cmd) BodyOption { return func(m *Body) { m.onSubmit = fn } }
+// WithIntentEmitter wires a function used to emit standardized intents to the app.
+func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *Body) { m.emit = fn } }
 
 func NewBody(opts ...BodyOption) *Body {
 	vp := viewport.New(80, 10)
@@ -135,18 +138,32 @@ func (m *Body) View() string {
 }
 
 func (m *Body) handleSubmit(text string) tea.Cmd {
-	s, err := m.transcript.AddUser(text)
-	if err != nil {
+	s := strings.TrimSpace(text)
+	if s == "" {
 		return nil
 	}
 
-	m.refreshViewport()
+	// Slash-prefixed -> forward raw line to app router; UI does not parse
+	if strings.HasPrefix(s, "/") {
+		if m.emit != nil {
+			return m.emit(CommandLineIntent{Text: s})
+		}
+		return nil
+	}
 
-	if m.onSubmit != nil {
-		return m.onSubmit(s)
+	// Regular user message
+	msg, err := m.transcript.AddUser(s)
+	if err != nil {
+		return nil
+	}
+	m.refreshViewport()
+	if m.emit != nil {
+		return m.emit(SubmitTextIntent{Text: msg})
 	}
 	return nil
 }
+
+// former UI-local command helpers removed; router owns command parsing
 
 func (m *Body) refreshViewport() {
 	m.vp.SetContent(m.transcript.Render())
