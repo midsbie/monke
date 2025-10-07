@@ -4,6 +4,7 @@ import (
 	"context"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/transcript"
 )
 
 // Intent is a sum type for user intents emitted by the TUI.
@@ -30,16 +31,7 @@ func (PromptsReloadIntent) isIntent() {}
 
 // Events is a narrow sink for UI-facing events.
 type Events interface {
-	AgentTextChunk(text string)
-	AgentTextDone()
-	Usage(in, out, cached int)
-	ToolStart(corrID, name, preview string)
-	ToolEnd(corrID, name, summary string, ms int64, metrics map[string]int)
-	Status(header, status, footer string)
-	Error(err string)
-	Spinner(on bool)
 	ToolAuthRequest(name, preview string, respond func(allowed bool))
-	System(text string)
 }
 
 // AppUI hides Bubble Tea details while exposing a stable facade.
@@ -47,14 +39,15 @@ type AppUI struct {
 	p       *tea.Program
 	intents chan Intent
 	sink    *eventSink
+	rm      transcript.ReadModel
 }
 
 // New constructs the full TUI program and returns the facade.
-func New() (*AppUI, error) {
+func New(rm transcript.ReadModel) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 
 	// Build internals: Body and root UI; wire submit and quit to intents.
-	body := NewBody(WithIntentEmitter(func(in Intent) tea.Cmd {
+	body := NewBody(rm, WithIntentEmitter(func(in Intent) tea.Cmd {
 		// Forward normalized intents to the app
 		return func() tea.Msg {
 			intents <- in
@@ -77,12 +70,23 @@ func New() (*AppUI, error) {
 		p:       p,
 		intents: intents,
 		sink:    &eventSink{p: p},
+		rm:      rm,
 	}, nil
 }
 
 // Run starts the Bubble Tea program and blocks until it exits.
-func (u *AppUI) Run(_ context.Context) error {
-	// We keep ctx for future cancellation integration; Bubble Tea exits via Quit.
+func (u *AppUI) Run(ctx context.Context) error {
+	// Listen for read-model updates and trigger redraws
+	if u.rm != nil {
+		ch, _ := u.rm.Subscribe(ctx)
+		go func() {
+			for range ch {
+				if u.p != nil {
+					u.p.Send(RedrawMsg{})
+				}
+			}
+		}()
+	}
 	_, err := u.p.Run()
 	return err
 }
@@ -96,24 +100,6 @@ func (u *AppUI) Intents() <-chan Intent { return u.intents }
 // eventSink implements Events by forwarding to program via message helpers.
 type eventSink struct{ p *tea.Program }
 
-func (e *eventSink) AgentTextChunk(text string) { SendText(e.p, text) }
-func (e *eventSink) AgentTextDone()             { SendTextDone(e.p) }
-func (e *eventSink) Usage(in, out, cached int)  { SendUsage(e.p, in, out, cached) }
-func (e *eventSink) ToolStart(corrID, name, preview string) {
-	SendToolStart(e.p, corrID, name, preview)
-}
-func (e *eventSink) ToolEnd(corrID, name, summary string, ms int64, metrics map[string]int) {
-	SendToolEnd(e.p, corrID, name, summary, ms, metrics)
-}
-func (e *eventSink) Status(header, status, footer string) { SendStatus(e.p, header, status, footer) }
-func (e *eventSink) Error(err string)                     { SendError(e.p, err) }
-func (e *eventSink) Spinner(on bool) {
-	if on {
-		SendSpinnerStart(e.p)
-	} else {
-		SendSpinnerStop(e.p)
-	}
-}
 func (e *eventSink) ToolAuthRequest(name, preview string, respond func(allowed bool)) {
 	SendToolAuthRequest(e.p, name, preview, func(allowed bool) tea.Cmd {
 		if respond != nil {
@@ -122,7 +108,8 @@ func (e *eventSink) ToolAuthRequest(name, preview string, respond func(allowed b
 		return nil
 	})
 }
-func (e *eventSink) System(text string) { SendSystem(e.p, text) }
+
+// no other event sink methods are required; transcript drives rendering
 
 // Close requests the Bubble Tea program to quit.
 func (u *AppUI) Close() { u.p.Quit() }

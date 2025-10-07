@@ -4,16 +4,17 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/midsbie/monke/internal/client/stdio"
 	"github.com/midsbie/monke/internal/prompts"
-	"github.com/midsbie/monke/pkg/tui"
+	"github.com/midsbie/monke/internal/transcript"
 )
 
 type Deps struct {
 	Prompts *prompts.Loader
 	Client  *stdio.Client
-	UI      tui.Events
+	Store   transcript.Store
 	OnQuit  func()
 }
 
@@ -62,19 +63,19 @@ func (r *Router) Exec(ctx context.Context, line string) error {
 
 	h, ok := r.h[cmd]
 	if !ok {
-		r.d.UI.Error(fmt.Sprintf("Unknown command: /%s\nType /help for available commands.", cmd))
+		r.d.Store.Append(transcript.Error{At: time.Now(), Msg: fmt.Sprintf("Unknown command: /%s\nType /help for available commands.", cmd)})
 		return nil
 	}
 	if err := h(ctx, args, r.d); err != nil {
 		if ue, ok := err.(*UserError); ok {
-			if ue.Public != "" {
-				r.d.UI.Error(ue.Public)
-			} else {
-				r.d.UI.Error("Command failed.")
+			msg := ue.Public
+			if msg == "" {
+				msg = "Command failed."
 			}
+			r.d.Store.Append(transcript.Error{At: time.Now(), Msg: msg})
 			return nil
 		}
-		r.d.UI.Error("Command failed. See logs for details.")
+		r.d.Store.Append(transcript.Error{At: time.Now(), Msg: "Command failed. See logs for details."})
 		return nil
 	}
 	return nil

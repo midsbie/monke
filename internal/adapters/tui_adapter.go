@@ -2,19 +2,24 @@ package adapters
 
 import (
 	"context"
+	"time"
 
 	"github.com/midsbie/monke/internal/client/stdio"
+	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/pkg/tui"
 	"github.com/rs/zerolog/log"
 )
 
 // TUIAdapter consumes stdio client events and forwards them to the TUI event sink.
 type TUIAdapter struct {
-	ui tui.Events
-	c  *stdio.Client
+	store transcript.Store
+	ui    tui.Events
+	c     *stdio.Client
 }
 
-func NewTUIAdapter(ui tui.Events, c *stdio.Client) *TUIAdapter { return &TUIAdapter{ui: ui, c: c} }
+func NewTUIAdapter(store transcript.Store, ui tui.Events, c *stdio.Client) *TUIAdapter {
+	return &TUIAdapter{store: store, ui: ui, c: c}
+}
 
 // Run consumes client events until context is done or channel closes.
 func (a *TUIAdapter) Run(ctx context.Context) {
@@ -38,33 +43,29 @@ func (a *TUIAdapter) Run(ctx context.Context) {
 func (a *TUIAdapter) forward(ev stdio.ClientEvent) {
 	switch e := ev.(type) {
 	case stdio.AssistantChunkEvent:
-		a.ui.AgentTextChunk(e.Text)
+		a.store.Append(transcript.AssistantDelta{At: time.Now(), Text: e.Text})
 
 	case stdio.AssistantDoneEvent:
-		a.ui.AgentTextDone()
+		a.store.Append(transcript.AssistantDone{At: time.Now()})
 
 	case stdio.ToolStartEvent:
-		a.ui.ToolStart(e.CorrID, e.Name, e.Preview)
+		a.store.Append(transcript.ToolStart{At: time.Now(), CorrID: e.CorrID, Name: e.Name, Preview: e.Preview})
 
 	case stdio.ToolEndEvent:
-		a.ui.ToolEnd(e.CorrID, e.Name, e.Summary, e.Ms, e.Metrics)
+		a.store.Append(transcript.ToolEnd{At: time.Now(), CorrID: e.CorrID, Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
 
 	case stdio.UsageEvent:
-		a.ui.Usage(e.In, e.Out, e.Cached)
+		a.store.Append(transcript.Usage{At: time.Now(), In: e.In, Out: e.Out, Cached: e.Cached})
 
 	case stdio.TerminatedEvent:
-		msg := "\n[Done]\n"
-		if e.Status == "max_rounds_exceeded" {
-			msg = "\n[Agent stopped: max tool rounds exceeded]\n"
-		}
-		a.ui.Status("", msg, "")
+		a.store.Append(transcript.Terminated{At: time.Now(), Status: e.Status})
 
 	case stdio.ErrorEvent:
+		msg := "unknown error"
 		if e.Err != nil {
-			a.ui.Error(e.Err.Error())
-		} else {
-			a.ui.Error("unknown error")
+			msg = e.Err.Error()
 		}
+		a.store.Append(transcript.Error{At: time.Now(), Msg: msg})
 
 	case stdio.AuthRequestEvent:
 		corrID := e.CorrID

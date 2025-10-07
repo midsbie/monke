@@ -79,9 +79,9 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ta.InsertString("\n")
 		case "esc":
 			m.ta.Reset()
+
 		case "enter":
 			s := m.ta.Value()
-			m.IncMsgsUser()
 			m.Reset()
 			if m.onSubmit != nil {
 				return m, m.onSubmit(s)
@@ -96,30 +96,6 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ta.SetHeight(m.ta.LineCount())
 		return m, cmd
 
-	case UsageMsg:
-		m.usage.In = t.In
-		m.usage.Out = t.Out
-		m.usage.Cached = t.Cached
-		m.updateHeader()
-		return m, nil
-
-	case AgentTextDoneMsg:
-		m.usage.MsgsAsst++
-		m.updateHeader()
-		return m, nil
-
-	case ToolStartMsg:
-		m.usage.MsgsTool++
-		m.updateHeader()
-		return m, nil
-
-	case SpinnerStartMsg:
-		m.spActive = true
-		return m, m.sp.Tick
-
-	case SpinnerStopMsg:
-		m.spActive = false
-		return m, nil
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
@@ -179,12 +155,6 @@ func (m *InputArea) Height() int {
 // LineCount returns the number of lines in the textarea.
 func (m *InputArea) LineCount() int { return m.ta.LineCount() }
 
-// IncMsgsUser increments the user message counter and updates the header.
-func (m *InputArea) IncMsgsUser() {
-	m.usage.MsgsUser++
-	m.updateHeader()
-}
-
 // SetWidth sets the width of the input area and textarea.
 func (m *InputArea) SetWidth(w int) {
 	m.width = w
@@ -196,6 +166,26 @@ func (m *InputArea) updateHeader() {
 		m.usage.MsgsUser, m.usage.MsgsAsst, m.usage.MsgsTool,
 		m.usage.In, m.usage.Out, m.usage.Cached,
 	)
+}
+
+// SetUsage sets token usage and message counts.
+func (m *InputArea) SetUsage(in, out, cached, msgsUser, msgsAsst, msgsTool int) {
+	m.usage.In, m.usage.Out, m.usage.Cached = in, out, cached
+	m.usage.MsgsUser, m.usage.MsgsAsst, m.usage.MsgsTool = msgsUser, msgsAsst, msgsTool
+	m.updateHeader()
+}
+
+// SetSpinner toggles spinner state; returns a command to start ticking when enabling.
+func (m *InputArea) SetSpinner(on bool) tea.Cmd {
+	if on && !m.spActive {
+		m.spActive = true
+		return m.sp.Tick
+	}
+	if !on && m.spActive {
+		m.spActive = false
+		return nil
+	}
+	return nil
 }
 
 func (m *InputArea) helpInputLine() string {

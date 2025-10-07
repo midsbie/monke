@@ -12,6 +12,8 @@ import (
 	"github.com/midsbie/monke/internal/commands"
 	"github.com/midsbie/monke/internal/core"
 	"github.com/midsbie/monke/internal/prompts"
+	"github.com/midsbie/monke/internal/transcript"
+	proj "github.com/midsbie/monke/internal/transcript/projector"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/tui"
 	"github.com/rs/zerolog/log"
@@ -35,6 +37,8 @@ type App struct {
 	// TUI facade and adapter
 	ui      *tui.AppUI
 	adapter *adapters.TUIAdapter
+	store   transcript.Store
+	proj    proj.Projector
 }
 
 func (app *App) run(parent context.Context) error {
@@ -80,8 +84,30 @@ func (app *App) run(parent context.Context) error {
 	}
 	log.Info().Msg("Client session started")
 
-	// Build TUI facade
-	u, err := tui.New()
+	// Create transcript store and projector
+	store := transcript.NewMemStore()
+	projr := proj.NewSimple()
+	app.store = store
+	app.proj = projr
+	// Start projector subscription to store
+	{
+		ch, _ := store.Subscribe(parent)
+		go func() {
+			last := store.Last()
+			for change := range ch {
+				evs := store.ReadRange(change.From, change.To)
+				projr.Apply(evs)
+				last = change.To
+				_ = last
+			}
+		}()
+	}
+
+	// Seed intro message
+	store.Append(transcript.System{At: time.Now(), Text: "Monke interactive session started\n\nType /help for a list of commands or just start asking questions.\n"})
+
+	// Build TUI facade with read model
+	u, err := tui.New(projr.ReadModel())
 	if err != nil {
 		return fmt.Errorf("failed to initialize TUI: %w", err)
 	}
@@ -90,13 +116,14 @@ func (app *App) run(parent context.Context) error {
 	// Build command router
 	deps := commands.Deps{
 		Prompts: app.promptLoader,
-		UI:      u.Events(),
+		Client:  client,
+		Store:   store,
 		OnQuit:  func() { app.cancel(ErrQuit); u.Close() },
 	}
 	router := commands.NewRouter(deps)
 
 	// Build adapter to forward client events into the TUI
-	app.adapter = adapters.NewTUIAdapter(u.Events(), client)
+	app.adapter = adapters.NewTUIAdapter(store, u.Events(), client)
 
 	ctx, cancel := context.WithCancelCause(parent)
 	app.cancel = cancel
@@ -131,10 +158,9 @@ func (app *App) run(parent context.Context) error {
 					_ = router.Exec(ctx, it.Text)
 
 				case tui.SubmitTextIntent:
-					u.Events().Spinner(true)
+					store.Append(transcript.UserText{At: time.Now(), Text: it.Text})
 					if err := client.SendUserMessage(it.Text); err != nil {
-						u.Events().Error(err.Error())
-						u.Events().Spinner(false)
+						store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
 					}
 				default:
 					// Unknown intent type; ignore

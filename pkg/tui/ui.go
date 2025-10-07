@@ -34,12 +34,12 @@ type UIOption func(*UI)
 
 func WithQuit(fn func() tea.Cmd) UIOption { return func(m *UI) { m.onQuit = fn } }
 
-// Init initialises the UI on program load. It partly implements the tea.Model interface.
+// Init initialises the UI on program load.
 func (m *UI) Init() tea.Cmd {
-	return nil
+	return Dispatch(RedrawMsg{})
 }
 
-// Update handles event and manages internal state. It partly implements the tea.Model interface.
+// Update handles event and manages internal state.
 func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
 
@@ -86,9 +86,10 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Dispatch(ModalChangeMsg{Modal: true}),
 		)
 
-	case ToolAuthResultMsg:
-		log.Debug().Bool("allowed", msg.Allowed).Msg("Authorization result received")
-		return m, nil
+	case RedrawMsg:
+		log.Debug().Msg("Redraw message received")
+		// propagate redraw to body and frame for re-rendering
+		// no-op here; sub-models will refresh on their own in Update
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {

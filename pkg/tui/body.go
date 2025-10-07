@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/transcript"
 	"github.com/rs/zerolog/log"
 )
 
@@ -16,9 +18,10 @@ type Body struct {
 	vp            viewport.Model // transcript
 	input         *InputArea     // input area component
 	modal         bool
-	transcript    *Transcript
+	rm            transcript.ReadModel
 	keys          KeyMap
 	emit          func(Intent) tea.Cmd
+	lastLines     int
 }
 
 type BodyOption func(*Body)
@@ -26,23 +29,18 @@ type BodyOption func(*Body)
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
 func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *Body) { m.emit = fn } }
 
-func NewBody(opts ...BodyOption) *Body {
+func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
 	vp := viewport.New(80, 10)
 	vp.SetContent("")
 
 	m := &Body{
 		vp:   vp,
+		rm:   rm,
 		keys: DefaultKeyMap(),
 	}
 
 	m.input = NewInputArea(m.handleSubmit)
-	// Initialize transcript model and seed intro status
-	m.transcript = NewTranscript()
-	m.transcript.AddSystem(`Monke interactive session started
-
-Type /help for a list of commands or just start asking questions.
-`)
-	m.vp.SetContent(m.transcript.Render())
+	m.vp.SetContent("")
 
 	for _, o := range opts {
 		o(m)
@@ -84,40 +82,8 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.recalcLayout()
 		return m, nil
 
-	case AgentTextChunkMsg:
-		m.transcript.AddAssistantChunk(msg.Text)
-		m.refreshViewport()
-		return m, nil
-
-	case AgentTextDoneMsg:
-		m.transcript.CloseAssistant()
-		m.refreshViewport()
-		return m, nil
-
-	case ToolStartMsg:
-		m.transcript.StartTool(msg.CorrID, msg.Name, msg.Preview)
-		m.refreshViewport()
-		return m, nil
-
-	case ToolEndMsg:
-		m.transcript.EndTool(msg.CorrID, msg.Name, msg.Summary, msg.Metrics)
-		m.refreshViewport()
-		return m, nil
-
-	case ErrorMsg:
-		m.transcript.AddError(msg.Err)
-		m.refreshViewport()
-		return m, nil
-
-	case StatusMsg:
-		m.transcript.AddStatus(msg.Header, msg.Status, msg.Footer)
-		m.refreshViewport()
-		return m, nil
-
-	case SystemMsg:
-		m.transcript.AddSystem(msg.Text)
-		m.refreshViewport()
-		return m, nil
+	case RedrawMsg:
+		return m, m.refreshFromReadModel()
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
@@ -151,23 +117,75 @@ func (m *Body) handleSubmit(text string) tea.Cmd {
 		return nil
 	}
 
-	// Regular user message
-	msg, err := m.transcript.AddUser(s)
-	if err != nil {
-		return nil
-	}
-	m.refreshViewport()
 	if m.emit != nil {
-		return m.emit(SubmitTextIntent{Text: msg})
+		return m.emit(SubmitTextIntent{Text: s})
 	}
 	return nil
 }
 
 // former UI-local command helpers removed; router owns command parsing
 
-func (m *Body) refreshViewport() {
-	m.vp.SetContent(m.transcript.Render())
+// Build from read model
+func (m *Body) refreshFromReadModel() tea.Cmd {
+	if m.rm == nil {
+		return nil
+	}
+	snap := m.rm.Snapshot()
+	var b strings.Builder
+	writeLine := func(s string) {
+		b.WriteString(s)
+		if !strings.HasSuffix(s, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	for _, e := range snap.Items {
+		switch v := e.(type) {
+		case transcript.User:
+			writeLine(v.Text)
+		case transcript.Assistant:
+			writeLine(v.Text)
+		case transcript.Tool:
+			switch v.State {
+			case transcript.ToolPending, transcript.ToolRunning:
+				line := "* " + v.Name
+				if v.Preview != "" {
+					line += ": " + v.Preview
+				}
+				writeLine(styleTool.Render(line))
+			case transcript.ToolDone:
+				line := fmt.Sprintf("• [%s] %s", v.Name, v.Summary)
+				if v.Summary == "" {
+					line = fmt.Sprintf("  [Tool ended: %s]", v.Name)
+				}
+				if v.Ms > 0 {
+					line = fmt.Sprintf("%s (%dms)", line, v.Ms)
+				}
+				writeLine(styleTool.Render(line))
+			}
+		case transcript.StatusEntry:
+			s := RenderVertical(v.Header, v.Status, v.Footer)
+			writeLine(s)
+		case transcript.SystemEntry:
+			writeLine(v.Text)
+		case transcript.ErrorEntry:
+			b.WriteString(styleError.Render("Error: "))
+			writeLine(v.Msg)
+		}
+	}
+	if snap.OpenAssistant != "" {
+		writeLine(snap.OpenAssistant)
+	}
+	content := b.String()
+	m.vp.SetContent(content)
+	m.input.SetUsage(snap.Usage.In, snap.Usage.Out, snap.Usage.Cached, snap.Msgs.User, snap.Msgs.Asst, snap.Msgs.Tool)
+	cmd := m.input.SetSpinner(snap.Busy)
+	if content == "" {
+		m.lastLines = 0
+	} else {
+		m.lastLines = strings.Count(content, "\n") + 1
+	}
 	m.recalcLayout()
+	return cmd
 }
 
 func (m *Body) updateInput(msg tea.Msg) tea.Cmd {
@@ -186,7 +204,7 @@ func (m *Body) recalcLayout() {
 	inputH := m.input.Height()
 	maxBodyH := max(0, m.height-inputH)
 	// Grow viewport only as content grows, up to available space
-	lines := m.transcript.LineCount()
+	lines := m.lastLines
 	bodyH := min(maxBodyH, lines)
 	if m.modal {
 		bodyH = min(max(bodyH, 20), maxBodyH)
