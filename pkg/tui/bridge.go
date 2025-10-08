@@ -9,3 +9,10 @@ func SendToolAuthRequest(p *tea.Program, name, preview string, onAuth func(allow
 		p.Send(ToolAuthRequestMsg{Name: name, Preview: preview, OnAuth: onAuth})
 	}
 }
+
+// Close any active modal (e.g., after permission timeout/auto-resolution)
+func CloseModal(p *tea.Program) {
+	if p != nil {
+		p.Send(ModalChangeMsg{Modal: false})
+	}
+}

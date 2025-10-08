@@ -32,6 +32,7 @@ func (PromptsReloadIntent) isIntent() {}
 // Events is a narrow sink for UI-facing events.
 type Events interface {
 	ToolAuthRequest(name, preview string, respond func(allowed bool))
+	CloseModal()
 }
 
 // AppUI hides Bubble Tea details while exposing a stable facade.
@@ -108,6 +109,8 @@ func (e *eventSink) ToolAuthRequest(name, preview string, respond func(allowed b
 		return nil
 	})
 }
+
+func (e *eventSink) CloseModal() { CloseModal(e.p) }
 
 // no other event sink methods are required; transcript drives rendering
 

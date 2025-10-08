@@ -41,6 +41,8 @@ func (a *TUIAdapter) Run(ctx context.Context) {
 }
 
 func (a *TUIAdapter) forward(ev stdio.ClientEvent) {
+	log.Debug().Interface("event", ev).Msg("TUI adapter forwarding event")
+
 	switch e := ev.(type) {
 	case stdio.AssistantChunkEvent:
 		a.store.Append(transcript.AssistantDelta{At: time.Now(), Text: e.Text})
@@ -54,6 +56,8 @@ func (a *TUIAdapter) forward(ev stdio.ClientEvent) {
 	case stdio.ToolEndEvent:
 		a.store.Append(transcript.ToolEnd{At: time.Now(), CorrID: e.CorrID, Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics, Output: e.Output})
 
+	case stdio.AuthRequestClosedEvent:
+		a.ui.CloseModal()
 
 	case stdio.UsageEvent:
 		a.store.Append(transcript.Usage{At: time.Now(), In: e.In, Out: e.Out, Cached: e.Cached})
