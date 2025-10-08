@@ -82,9 +82,8 @@ func NewClient(in io.Reader, out io.Writer) *Client {
 	}
 }
 
-// Start initializes the client and creates a session
-func (c *Client) Start(maxRounds int, timeout time.Duration) error {
-	// Start message reader goroutine
+// Start initializes the connection and creates a session
+func (c *Client) Start() error {
 	go c.readMessages()
 
 	// Create session

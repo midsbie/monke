@@ -79,7 +79,7 @@ func (app *App) run(parent context.Context) error {
 	log.Info().Msg("Client created")
 
 	// Start client session
-	if err := client.Start(agentMaxRounds, time.Duration(agentTimeout)); err != nil {
+	if err := client.Start(); err != nil {
 		return fmt.Errorf("failed to start client session: %w", err)
 	}
 	log.Info().Msg("Client session started")
@@ -148,6 +148,7 @@ func (app *App) run(parent context.Context) error {
 					log.Info().Msg("TUI intents channel closed")
 					return
 				}
+
 				switch it := in.(type) {
 				case tui.QuitIntent:
 					log.Info().Msg("Quit intent received")
@@ -162,6 +163,7 @@ func (app *App) run(parent context.Context) error {
 					if err := client.SendUserMessage(it.Text); err != nil {
 						store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
 					}
+
 				default:
 					// Unknown intent type; ignore
 				}
