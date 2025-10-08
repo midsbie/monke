@@ -78,7 +78,7 @@ func New(rm transcript.ReadModel) (*AppUI, error) {
 func (u *AppUI) Run(ctx context.Context) error {
 	// Listen for read-model updates and trigger redraws
 	if u.rm != nil {
-		ch, _ := u.rm.Subscribe(ctx)
+		ch := u.rm.Subscribe(ctx)
 		go func() {
 			for range ch {
 				if u.p != nil {

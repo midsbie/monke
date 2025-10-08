@@ -123,10 +123,13 @@ type Slice struct {
 // ReadModel allows pulling a coherent snapshot and subscribing to updates
 type ReadModel interface {
 	Snapshot() Slice
-	Subscribe(ctx context.Context) (<-chan struct{}, error)
+	Subscribe(ctx context.Context) <-chan struct{}
+	Unsubscribe(ch <-chan struct{}) bool
 }
 
-// in-memory read model implementation (updated by projector)
+var _ ReadModel = (*MemReadModel)(nil)
+
+// In-memory read model implementation that is updated by projector
 type MemReadModel struct {
 	mu     sync.RWMutex
 	snap   Slice
@@ -147,37 +150,62 @@ func (m *MemReadModel) Snapshot() Slice {
 	return out
 }
 
-func (m *MemReadModel) Subscribe(ctx context.Context) (<-chan struct{}, error) {
+func (m *MemReadModel) Subscribe(ctx context.Context) <-chan struct{} {
 	ch := make(chan struct{}, 1)
 	m.subsMu.Lock()
 	m.subs = append(m.subs, ch)
 	m.subsMu.Unlock()
+
 	go func() {
 		<-ctx.Done()
+
 		m.subsMu.Lock()
-		// remove and close
+		defer m.subsMu.Unlock()
+
 		for i, c := range m.subs {
 			if c == ch {
-				m.subs = append(m.subs[:i], m.subs[i+1:]...)
+				m.unsubscribeAt(i)
 				break
 			}
 		}
-		close(ch)
-		m.subsMu.Unlock()
 	}()
-	return ch, nil
+
+	return ch
+}
+
+func (m *MemReadModel) Unsubscribe(ch <-chan struct{}) bool {
+	m.subsMu.Lock()
+	defer m.subsMu.Unlock()
+
+	for i, c := range m.subs {
+		if c == ch {
+			m.unsubscribeAt(i)
+			return true
+		}
+	}
+
+	return false
 }
 
 func (m *MemReadModel) Publish(s Slice) {
 	m.mu.Lock()
 	m.snap = s
 	m.mu.Unlock()
+
 	m.subsMu.Lock()
 	defer m.subsMu.Unlock()
+
 	for _, ch := range m.subs {
 		select {
 		case ch <- struct{}{}:
 		default:
 		}
 	}
+}
+
+// Assumes m.subsMu is locked
+func (m *MemReadModel) unsubscribeAt(i int) {
+	ch := m.subs[i]
+	m.subs = append(m.subs[:i], m.subs[i+1:]...)
+	close(ch)
 }
