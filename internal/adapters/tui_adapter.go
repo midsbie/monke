@@ -52,7 +52,8 @@ func (a *TUIAdapter) forward(ev stdio.ClientEvent) {
 		a.store.Append(transcript.ToolStart{At: time.Now(), CorrID: e.CorrID, Name: e.Name, Preview: e.Preview})
 
 	case stdio.ToolEndEvent:
-		a.store.Append(transcript.ToolEnd{At: time.Now(), CorrID: e.CorrID, Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics})
+		a.store.Append(transcript.ToolEnd{At: time.Now(), CorrID: e.CorrID, Name: e.Name, Summary: e.Summary, Ms: e.Ms, Metrics: e.Metrics, Output: e.Output})
+
 
 	case stdio.UsageEvent:
 		a.store.Append(transcript.Usage{At: time.Now(), In: e.In, Out: e.Out, Cached: e.Cached})

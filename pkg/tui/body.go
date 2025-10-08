@@ -174,10 +174,6 @@ func (m *Body) refreshFromReadModel() tea.Cmd {
 				s = "[Stopped: max tool rounds exceeded]"
 			case transcript.StatusCancelled:
 				s = "[Cancelled]"
-			case transcript.StatusInfo:
-				fallthrough
-			default:
-				s = RenderVertical(v.Header, v.Body, v.Footer)
 			}
 			b.WriteLine(s)
 

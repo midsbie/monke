@@ -50,14 +50,15 @@ type (
 		State        ToolState
 		Preview      string
 		Summary      string
+		Output       string
 		Ms           int64
 		Metrics      map[string]int
 		At           time.Time
 	}
 	StatusEntry struct {
-		id                     EntryID
-		Header, Status, Footer string
-		At                     time.Time
+		id   EntryID
+		Code StatusKind
+		At   time.Time
 	}
 	SystemEntry struct {
 		id   EntryID
@@ -93,12 +94,22 @@ func NewAssistant(id EntryID, text string, at time.Time) Assistant {
 	return Assistant{id: id, Text: text, At: at}
 }
 
-func NewTool(id EntryID, corrID, name string, state ToolState, preview, summary string, ms int64, metrics map[string]int, at time.Time) Tool {
-	return Tool{id: id, CorrID: corrID, Name: name, State: state, Preview: preview, Summary: summary, Ms: ms, Metrics: metrics, At: at}
+func NewTool(id EntryID, corrID, name string, state ToolState, preview, summary, output string, ms int64, metrics map[string]int, at time.Time) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: state, Preview: preview, Summary: summary, Output: output, Ms: ms, Metrics: metrics, At: at}
 }
 
-func NewStatusEntry(id EntryID, header, status, footer string, at time.Time) StatusEntry {
-	return StatusEntry{id: id, Header: header, Status: status, Footer: footer, At: at}
+// StatusKind enumerates well-known status entry types for rendering
+type StatusKind int
+
+const (
+	StatusDone                  = iota + 1 // Generic completion message
+	StatusAgentStoppedMaxRounds            // Specific agent termination message
+	StatusCancelled                        // User or system cancellation
+)
+
+// NewStatusEntry constructs a status entry with an explicit kind and optional text
+func NewStatusEntry(id EntryID, kind StatusKind, at time.Time) StatusEntry {
+	return StatusEntry{id: id, Code: kind, At: at}
 }
 
 func NewSystemEntry(id EntryID, text string, at time.Time) SystemEntry {

@@ -85,7 +85,7 @@ func (p *simpleProjector) Apply(evs []transcript.Event) {
 
 		case transcript.ToolStart:
 			now := e.At
-			entry := transcript.NewTool(p.nextID, e.CorrID, e.Name, transcript.ToolRunning, e.Preview, "", 0, nil, now)
+			entry := transcript.NewTool(p.nextID, e.CorrID, e.Name, transcript.ToolRunning, e.Preview, "", "", 0, nil, now)
 			p.items = append(p.items, entry)
 			p.activeTools[e.CorrID] = len(p.items) - 1
 			p.nextID++
@@ -108,6 +108,7 @@ func (p *simpleProjector) Apply(evs []transcript.Event) {
 					t.State = transcript.ToolDone
 					t.Name = e.Name
 					t.Summary = e.Summary
+					t.Output = e.Output
 					if t.Ms == 0 && e.Ms == 0 {
 						t.Ms = 0
 					} else {
@@ -120,7 +121,7 @@ func (p *simpleProjector) Apply(evs []transcript.Event) {
 				}
 			} else {
 				// no start seen; append a standalone done entry
-				p.items = append(p.items, transcript.NewTool(p.nextID, e.CorrID, e.Name, transcript.ToolDone, "", e.Summary, e.Ms, e.Metrics, e.At))
+				p.items = append(p.items, transcript.NewTool(p.nextID, e.CorrID, e.Name, transcript.ToolDone, "", e.Summary, e.Output, e.Ms, e.Metrics, e.At))
 				p.nextID++
 				p.msgs.Tool++
 			}
@@ -135,10 +136,6 @@ func (p *simpleProjector) Apply(evs []transcript.Event) {
 			p.items = append(p.items, transcript.NewSystemEntry(p.nextID, e.Text, e.At))
 			p.nextID++
 
-		case transcript.Status:
-			p.items = append(p.items, transcript.NewStatusEntry(p.nextID, e.Header, e.Status, e.Footer, e.At))
-			p.nextID++
-
 		case transcript.Error:
 			p.items = append(p.items, transcript.NewErrorEntry(p.nextID, e.Msg, e.At))
 			p.nextID++
@@ -146,11 +143,8 @@ func (p *simpleProjector) Apply(evs []transcript.Event) {
 			p.busy = p.anyToolRunning() || p.openAsst != nil
 
 		case transcript.Terminated:
-			msg := "\n[Done]\n"
-			if e.Status == "max_rounds_exceeded" {
-				msg = "\n[Agent stopped: max tool rounds exceeded]\n"
-			}
-			p.items = append(p.items, transcript.NewStatusEntry(p.nextID, "", msg, "", e.At))
+			kind := transcript.MapTerminationToStatusKind(e.Status)
+			p.items = append(p.items, transcript.NewStatusEntry(p.nextID, kind, e.At))
 			p.nextID++
 			p.busy = false
 		}

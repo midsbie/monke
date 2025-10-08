@@ -32,6 +32,7 @@ type (
 		CorrID, Name, Summary string
 		Ms                    int64
 		Metrics               map[string]int
+		Output                string
 	}
 	Usage struct {
 		At              time.Time
@@ -41,17 +42,13 @@ type (
 		At   time.Time
 		Text string
 	}
-	Status struct {
-		At                     time.Time
-		Header, Status, Footer string
-	}
 	Error struct {
 		At  time.Time
 		Msg string
 	}
 	Terminated struct {
 		At     time.Time
-		Status string
+		Status TerminationStatus
 	}
 )
 
@@ -63,6 +60,5 @@ func (e ToolUpdate) Time() time.Time     { return e.At }
 func (e ToolEnd) Time() time.Time        { return e.At }
 func (e Usage) Time() time.Time          { return e.At }
 func (e System) Time() time.Time         { return e.At }
-func (e Status) Time() time.Time         { return e.At }
 func (e Error) Time() time.Time          { return e.At }
 func (e Terminated) Time() time.Time     { return e.At }
