@@ -52,6 +52,8 @@ type ToolResultEvent struct {
 	Summary  string
 	Metrics  map[string]int
 	Output   string
+	// Success indicates whether the tool execution completed successfully
+	Success bool
 }
 
 func (ToolResultEvent) event() {}
@@ -140,7 +142,7 @@ func evToolCallStart(round int, tool ToolInfo, callID, preview string) Event {
 	}
 }
 
-func evToolResult(round int, tool ToolInfo, callID string, message *schema.Message, output string, dur time.Duration, summary string, metrics map[string]int) Event {
+func evToolResult(round int, tool ToolInfo, callID string, message *schema.Message, output string, dur time.Duration, summary string, metrics map[string]int, success bool) Event {
 	return ToolResultEvent{
 		At:       time.Now(),
 		Round:    round,
@@ -151,5 +153,6 @@ func evToolResult(round int, tool ToolInfo, callID string, message *schema.Messa
 		Duration: dur,
 		Summary:  summary,
 		Metrics:  metrics,
+		Success:  success,
 	}
 }

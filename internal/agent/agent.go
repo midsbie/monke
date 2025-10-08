@@ -303,7 +303,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for preparation failure")
 
 			schemaMsg := a.appendToolError(toolCall, "prep_error", err.Error())
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -326,7 +326,7 @@ func (a *Agent) executeToolCallsWithAuth(
 			log.Error().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Authorization failed")
 
 			schemaMsg := a.appendToolError(toolCall, "auth_error", err.Error())
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -349,6 +349,7 @@ func (a *Agent) executeToolCallsWithAuth(
 			var schemaMsg *schema.Message
 			var summary string
 			var metrics map[string]int
+			var ok bool
 
 			startTime := time.Now()
 			result := a.toolRegistry.ExecuteToolCall(ctx, toolCall)
@@ -359,6 +360,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				schemaMsg = a.appendToolMsg(toolCall, r.Content, r.IsTerminating)
 				summary = r.Summary
 				metrics = r.Metrics
+				ok = true
 				log.Debug().
 					Str("tool.name", toolCall.Function.Name).
 					Int("content.chars", len(r.Content)).
@@ -389,7 +391,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Int("content.chars", len(schemaMsg.Content)).
 				Msg("Tool result appended to transcript")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, duration, summary, metrics)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, duration, summary, metrics, ok)) {
 				return true
 			}
 
@@ -403,7 +405,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Str("reason", authResult.Reason).
 				Msg("Synthesized tool error message for user denial")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -418,7 +420,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Err(authResult.Err).
 				Msg("Synthesized tool error message for input error")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -432,7 +434,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Int("status", int(authResult.Status)).
 				Msg("Synthesized tool error message for unknown status")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 		}
