@@ -9,3 +9,24 @@ func RenderVertical(blocks ...string) string {
 func RenderHorizontal(blocks ...string) string {
 	return strings.Join(blocks, "")
 }
+
+type StringBuilder struct {
+	b strings.Builder
+}
+
+func (sb *StringBuilder) Write(s string) {
+	if s != "" {
+		sb.b.WriteString(s)
+	}
+}
+
+func (sb *StringBuilder) WriteLine(s string) {
+	if s != "" {
+		sb.b.WriteString(s)
+		sb.b.WriteString("\n")
+	}
+}
+
+func (sb *StringBuilder) String() string {
+	return sb.b.String()
+}
