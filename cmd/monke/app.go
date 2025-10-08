@@ -104,7 +104,12 @@ func (app *App) run(parent context.Context) error {
 	}
 
 	// Seed intro message
-	store.Append(transcript.System{At: time.Now(), Text: "Monke interactive session started\n\nType /help for a list of commands or just start asking questions.\n"})
+	store.Append(transcript.System{
+		At: time.Now(),
+		Text: `Monke interactive session started
+
+Type /help for a list of commands or just start asking questions.
+`})
 
 	// Build TUI facade with read model
 	u, err := tui.New(projr.ReadModel())
