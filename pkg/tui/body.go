@@ -123,67 +123,88 @@ func (m *Body) handleSubmit(text string) tea.Cmd {
 	return nil
 }
 
-// former UI-local command helpers removed; router owns command parsing
-
 // Build from read model
 func (m *Body) refreshFromReadModel() tea.Cmd {
 	if m.rm == nil {
 		return nil
 	}
+
+	var b StringBuilder
+
 	snap := m.rm.Snapshot()
-	var b strings.Builder
-	writeLine := func(s string) {
-		b.WriteString(s)
-		if !strings.HasSuffix(s, "\n") {
-			b.WriteString("\n")
-		}
-	}
 	for _, e := range snap.Items {
 		switch v := e.(type) {
 		case transcript.User:
-			writeLine(v.Text)
+			b.WriteLine(v.Text)
+
 		case transcript.Assistant:
-			writeLine(v.Text)
+			b.WriteLine(v.Text)
+
 		case transcript.Tool:
 			switch v.State {
 			case transcript.ToolPending, transcript.ToolRunning:
-				line := "* " + v.Name
+				var lb StringBuilder
+				lb.Write("* " + v.Name)
+
 				if v.Preview != "" {
-					line += ": " + v.Preview
+					lb.Write(": " + v.Preview)
 				}
-				writeLine(styleTool.Render(line))
+
+				b.WriteLine(styleTool.Render(lb.String()))
+
 			case transcript.ToolDone:
-				line := fmt.Sprintf("• [%s] %s", v.Name, v.Summary)
-				if v.Summary == "" {
-					line = fmt.Sprintf("  [Tool ended: %s]", v.Name)
-				}
+				var lb StringBuilder
+				lb.Write("• [%s] ")
+				lb.Write(v.Summary)
+
 				if v.Ms > 0 {
-					line = fmt.Sprintf("%s (%dms)", line, v.Ms)
+					lb.Write(fmt.Sprintf("(%dms)", v.Ms))
 				}
-				writeLine(styleTool.Render(line))
+
+				b.WriteLine(styleTool.Render(lb.String()))
+				b.WriteLine(v.Output)
 			}
+
 		case transcript.StatusEntry:
-			s := RenderVertical(v.Header, v.Status, v.Footer)
-			writeLine(s)
+			var s string
+			switch v.Code {
+			case transcript.StatusDone:
+				s = "[Done]"
+			case transcript.StatusAgentStoppedMaxRounds:
+				s = "[Stopped: max tool rounds exceeded]"
+			case transcript.StatusCancelled:
+				s = "[Cancelled]"
+			case transcript.StatusInfo:
+				fallthrough
+			default:
+				s = RenderVertical(v.Header, v.Body, v.Footer)
+			}
+			b.WriteLine(s)
+
 		case transcript.SystemEntry:
-			writeLine(v.Text)
+			b.WriteLine(v.Text)
+
 		case transcript.ErrorEntry:
-			b.WriteString(styleError.Render("Error: "))
-			writeLine(v.Msg)
+			b.Write(styleError.Render("Error: "))
+			b.WriteLine(v.Msg)
 		}
 	}
+
 	if snap.OpenAssistant != "" {
-		writeLine(snap.OpenAssistant)
+		b.WriteLine(snap.OpenAssistant)
 	}
+
 	content := b.String()
 	m.vp.SetContent(content)
 	m.input.SetUsage(snap.Usage.In, snap.Usage.Out, snap.Usage.Cached, snap.Msgs.User, snap.Msgs.Asst, snap.Msgs.Tool)
 	cmd := m.input.SetSpinner(snap.Busy)
+
 	if content == "" {
 		m.lastLines = 0
 	} else {
 		m.lastLines = strings.Count(content, "\n") + 1
 	}
+
 	m.recalcLayout()
 	return cmd
 }
