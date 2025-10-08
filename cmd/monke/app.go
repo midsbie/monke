@@ -91,14 +91,14 @@ func (app *App) run(parent context.Context) error {
 	app.proj = projr
 	// Start projector subscription to store
 	{
-		ch, _ := store.Subscribe(parent)
+		ch, err := store.Subscribe(parent)
+		if err != nil {
+			return fmt.Errorf("failed to subscribe to store: %w", err)
+		}
 		go func() {
-			last := store.Last()
 			for change := range ch {
 				evs := store.ReadRange(change.From, change.To)
 				projr.Apply(evs)
-				last = change.To
-				_ = last
 			}
 		}()
 	}
