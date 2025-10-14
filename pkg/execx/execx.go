@@ -50,11 +50,6 @@ type Result struct {
 	Command    string
 }
 
-type capState struct {
-	buf       bytes.Buffer
-	truncated bool
-}
-
 // RunShell executes a shell script with explicit shell semantics.
 // It wraps the script in `sh -c` and delegates to Run.
 // The opt function can configure Dir, Env, Mode, Timeout, MaxCaptureBytes, and KillProcessGrp.
@@ -190,7 +185,7 @@ func plumbCapture(cmd *exec.Cmd, mode Mode, max int) (closeW func(), finalize fu
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			copyWithLimit(&capCombined, pr, max)
+			capCombined.copyWithLimit(pr, max)
 			_ = pr.Close()
 		}()
 
@@ -224,12 +219,12 @@ func plumbCapture(cmd *exec.Cmd, mode Mode, max int) (closeW func(), finalize fu
 
 		go func() {
 			defer close(doneOut)
-			copyWithLimit(&capOut, stdoutR, max)
+			capOut.copyWithLimit(stdoutR, max)
 			_ = stdoutR.Close()
 		}()
 		go func() {
 			defer close(doneErr)
-			copyWithLimit(&capErr, stderrR, max)
+			capErr.copyWithLimit(stderrR, max)
 			_ = stderrR.Close()
 		}()
 
@@ -255,7 +250,12 @@ func plumbCapture(cmd *exec.Cmd, mode Mode, max int) (closeW func(), finalize fu
 	return nil, nil, fmt.Errorf("unhandled mode %d", mode)
 }
 
-func copyWithLimit(cs *capState, r io.Reader, max int) {
+type capState struct {
+	buf       bytes.Buffer
+	truncated bool
+}
+
+func (cs *capState) copyWithLimit(r io.Reader, max int) {
 	if max <= 0 {
 		_, _ = io.Copy(&cs.buf, r)
 		return
