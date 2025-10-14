@@ -1,12 +1,17 @@
 package agent
 
+import (
+	"context"
+
+	"github.com/midsbie/monke/internal/tools"
+)
+
 // ToolAuthStatus is the single source of truth.
 type ToolAuthStatus uint8
 
 const (
 	ToolAuthUnknown ToolAuthStatus = iota // zero value; treat as bug
 	ToolAuthApproved
-	ToolAuthInternalApproved
 	ToolAuthDeniedByUser
 	ToolAuthDeniedPrepError // e.g., preview/validation failed
 )
@@ -15,8 +20,6 @@ func (s ToolAuthStatus) String() string {
 	switch s {
 	case ToolAuthApproved:
 		return "approved"
-	case ToolAuthInternalApproved:
-		return "internal_tool_approved"
 	case ToolAuthDeniedByUser:
 		return "denied_by_user"
 	case ToolAuthDeniedPrepError:
@@ -32,10 +35,10 @@ type AuthorizationResult struct {
 	Err    error  // non-nil only for *_Error statuses
 }
 
-func (r AuthorizationResult) IsApproved() bool {
-	return r.Status == ToolAuthApproved || r.Status == ToolAuthInternalApproved
-}
+func (r AuthorizationResult) IsApproved() bool { return r.Status == ToolAuthApproved }
+func (r AuthorizationResult) IsDenied() bool   { return !r.IsApproved() }
 
-func (r AuthorizationResult) IsDenied() bool {
-	return !r.IsApproved()
+// Authorizer defines the interface for tool authorization decisions
+type Authorizer interface {
+	Authorize(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (AuthorizationResult, error)
 }

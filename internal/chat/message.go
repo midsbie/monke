@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/modelclient"
+	"github.com/midsbie/monke/internal/types"
 )
 
 type Message struct {
@@ -18,8 +19,8 @@ type Message struct {
 
 type Meta struct {
 	CreatedAt time.Time
-	Duration  time.Duration   // model latency when applicable
-	Usage     *modelclient.TokenUsage // assistant only
+	Duration  time.Duration     // model latency when applicable
+	Usage     *types.TokenUsage // assistant only
 
 	Tool  *ToolMeta  // tool role only
 	Error *ErrorMeta // failure turns (tool/model)
@@ -67,14 +68,14 @@ func (m *Message) AsTool() (*ToolView, bool) {
 
 type AssistantView struct{ *Message }
 
-func (v AssistantView) Usage() modelclient.TokenUsage {
+func (v AssistantView) Usage() types.TokenUsage {
 	if v.Meta.Usage == nil {
-		return modelclient.TokenUsage{}
+		return types.TokenUsage{}
 	}
 	return *v.Meta.Usage
 }
 
-func (v AssistantView) MergeUsage(delta modelclient.TokenUsage) {
+func (v AssistantView) MergeUsage(delta types.TokenUsage) {
 	if v.Meta.Usage == nil {
 		u := delta
 		v.Meta.Usage = &u

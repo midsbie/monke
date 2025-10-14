@@ -7,9 +7,12 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/chat"
+	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/tools"
+	"github.com/midsbie/monke/internal/types"
+	"github.com/midsbie/monke/internal/utf8util"
 	"github.com/rs/zerolog/log"
 )
 
@@ -18,13 +21,14 @@ const mainSystemPrompt = "agent"
 const defaultMaxRounds = 100
 const defaultTimeout = 180 * time.Second
 
-// Agent orchestrates tool-calling loops and manages conversation flow
-// It is the single source of truth for conversation state
+// Agent orchestrates tool-calling loops and manages conversation flow.
+// It is the single source of truth for conversation state.
+// Dependencies are defined as minimal interfaces (consumer defines interfaces).
 type Agent struct {
-	modelClient   modelclient.ModelClient
+	modelClient   ModelGenerator
 	toolRegistry  *tools.Registry
 	promptLoader  *prompts.Loader
-	store         chat.TranscriptStore
+	store         TranscriptStore
 	maxRounds     int
 	timeout       time.Duration
 	systemPrompts map[string]string
@@ -38,13 +42,13 @@ type Config struct {
 
 // Response contains the final result of a conversation
 type Response struct {
-	Status Status
-	Usage  modelclient.TokenUsage
+	StopReason types.StopReason
+	Usage      types.TokenUsage
 }
 
 // Stream handle allowing consumers to range over events and wait for a final summary
 type Stream struct {
-	C      <-chan Event
+	C      <-chan events.Event
 	cancel context.CancelFunc
 	wait   func() (*Response, error) // blocks until stream completes
 }
@@ -52,9 +56,10 @@ type Stream struct {
 func (s *Stream) Cancel()                  { s.cancel() }
 func (s *Stream) Wait() (*Response, error) { return s.wait() }
 
-// NewAgent creates a new agent with the given dependencies
-func NewAgent(modelClient modelclient.ModelClient, toolRegistry *tools.Registry,
-	promptLoader *prompts.Loader, store chat.TranscriptStore, config *Config) (*Agent, error) {
+// NewAgent creates a new agent with the given dependencies.
+// Accepts concrete implementations but depends on minimal interfaces internally.
+func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
+	promptLoader *prompts.Loader, store TranscriptStore, config *Config) (*Agent, error) {
 	log.Debug().Msg("Creating new agent")
 
 	if store == nil {
@@ -159,8 +164,8 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 
 	log.Info().Str("user_msg_id", string(userMsg.ID)).Msg("User message appended to transcript")
 
-	ch := make(chan Event, 8)
-	use := modelclient.TokenUsage{}
+	ch := make(chan events.Event, 8)
+	use := types.TokenUsage{}
 	ctx, cancel := context.WithCancel(ctx)
 
 	waitCh := make(chan struct{})
@@ -174,15 +179,23 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 
 		round := 1
 
-		bail := func(e error) {
-			ch <- evError(round, e)
+		bail := func(e error, code events.ErrorCode, userMessage string) {
+			// Log concrete error internally with full context
+			log.Error().
+				Err(e).
+				Int("round", round).
+				Str("error.code", string(code)).
+				Msg("Agent error occurred")
+
+			// Emit structured error event
+			ch <- evError(round, code, userMessage, nil)
 			finalErr = e
 		}
 
 		for ; round <= a.maxRounds; round++ {
 			msgs, err := a.assembleContext()
 			if err != nil {
-				bail(err)
+				bail(err, events.ErrorCodeContextAssembly, "Failed to prepare conversation context")
 				return
 			}
 
@@ -193,7 +206,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			roundCancel()
 
 			if err != nil {
-				bail(err)
+				bail(err, events.ErrorCodeModelGeneration, "Model API request failed")
 				return
 			}
 
@@ -209,10 +222,14 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 				Int("tokens.output", usage.Output).
 				Int("content.chars", len(resp.Content)).
 				Int("tool.calls", len(resp.ToolCalls)).
+				Str("content", utf8util.Ellipsis(resp.Content, 50)).
 				Msg("Model response received")
 
-			// Emit assistant message with current round usage
-			ch <- evAssistantMessage(round, resp, usage)
+			// Emit assistant output in ACP-aligned chunk/done form and usage
+			text := modelclient.TextFromMessage(resp)
+			ch <- evAssistantChunk(round, text)
+			ch <- evAssistantDone(round, use)
+			// Keep UsageUpdate during transition
 			ch <- evUsageUpdate(round, use)
 
 			// Append assistant message to transcript store
@@ -225,36 +242,35 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 				},
 			}
 			if appendErr := a.store.Append(assistantMsg); appendErr != nil {
-				log.Error().Err(appendErr).Msg("Failed to append assistant message")
-				bail(appendErr)
+				bail(appendErr, events.ErrorCodeStoreWrite, "Failed to save assistant message")
 				return
 			}
 
 			if !hasToolCalls(resp) {
-				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- evTerminated(round, use, StatusOK)
+				finalResp = &Response{StopReason: types.StopReasonEndTurn, Usage: use}
+				ch <- evTerminated(round, types.StopReasonEndTurn)
 				return
 			}
 
 			// Execute tool calls with authorization
 			shouldTerminate := a.executeToolCallsWithAuth(ctx, ch, round, resp.ToolCalls, auth)
 			if shouldTerminate {
-				finalResp = &Response{Status: StatusOK, Usage: use}
-				ch <- evTerminated(round, use, StatusOK)
+				finalResp = &Response{StopReason: types.StopReasonEndTurn, Usage: use}
+				ch <- evTerminated(round, types.StopReasonEndTurn)
 				return
 			}
 		}
 
 		// Max rounds reached
-		finalResp = &Response{Status: StatusToolExecutionExceeded, Usage: use}
-		ch <- evTerminated(round, use, StatusToolExecutionExceeded)
+		finalResp = &Response{StopReason: types.StopReasonMaxTurnExceeded, Usage: use}
+		ch <- evTerminated(round, types.StopReasonMaxTurnExceeded)
 	}()
 
+	startTime := time.Now()
 	return &Stream{
 		C:      ch,
 		cancel: cancel,
 		wait: func() (*Response, error) {
-			startTime := time.Now()
 			log.Debug().Msg("Waiting for conclusion of agent loop")
 			<-waitCh
 			duration := time.Since(startTime)
@@ -286,9 +302,12 @@ func (a *Agent) assembleContext() ([]*schema.Message, error) {
 // executeToolCallsWithAuth processes tool calls with authorization from the client
 // Returns whether the reasoning chain should terminate
 func (a *Agent) executeToolCallsWithAuth(
-	ctx context.Context, eventCh chan<- Event, round int, toolCalls []schema.ToolCall, auth Authorizer) bool {
+	ctx context.Context, eventCh chan<- events.Event, round int, toolCalls []schema.ToolCall, auth Authorizer) bool {
 	log.Debug().Int("tool.calls", len(toolCalls)).Msg("Processing tool calls with authorization")
 
+	// This flag turns true when a tool call indicates the *reasoning* chain should
+	// terminate. However, note that the *tool call* chain must still complete since each call
+	// requires a result.
 	shouldTerminate := false
 	for _, toolCall := range toolCalls {
 		tp, args, err := a.toolRegistry.PrepareToolCall(toolCall)
@@ -303,7 +322,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Msg("Synthesized tool error message for preparation failure")
 
 			schemaMsg := a.appendToolError(toolCall, "prep_error", err.Error())
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -321,12 +340,12 @@ func (a *Agent) executeToolCallsWithAuth(
 			preview = fmt.Sprintf("Preview unavailable: %v", err)
 		}
 
-		authResult, err := auth.Authorize(ctx, tp, preview)
+		authResult, err := auth.Authorize(ctx, tp, preview, toolCall.ID)
 		if err != nil {
 			log.Error().Err(err).Str("tool.name", toolCall.Function.Name).Msg("Authorization failed")
 
 			schemaMsg := a.appendToolError(toolCall, "auth_error", err.Error())
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -336,8 +355,8 @@ func (a *Agent) executeToolCallsWithAuth(
 		}
 
 		switch authResult.Status {
-		case ToolAuthApproved, ToolAuthInternalApproved:
-			if sendEvent(ctx, eventCh, evToolCallStart(round, tp, toolCall.ID, preview)) {
+		case ToolAuthApproved:
+			if sendEvent(ctx, eventCh, evToolCallStart(round, toolCall.ID, toolCall.Function.Name, preview)) {
 				return true
 			}
 
@@ -391,7 +410,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Int("content.chars", len(schemaMsg.Content)).
 				Msg("Tool result appended to transcript")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, duration, summary, metrics, ok)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.ID, toolCall.Function.Name, schemaMsg.Content, duration, summary, metrics, ok)) {
 				return true
 			}
 
@@ -405,7 +424,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Str("reason", authResult.Reason).
 				Msg("Synthesized tool error message for user denial")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -420,7 +439,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Err(authResult.Err).
 				Msg("Synthesized tool error message for input error")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -434,7 +453,7 @@ func (a *Agent) executeToolCallsWithAuth(
 				Int("status", int(authResult.Status)).
 				Msg("Synthesized tool error message for unknown status")
 
-			if sendEvent(ctx, eventCh, evToolResult(round, tp, toolCall.ID, schemaMsg, schemaMsg.Content, 0, "", nil, false)) {
+			if sendEvent(ctx, eventCh, evToolResult(round, toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 		}
