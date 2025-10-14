@@ -4,7 +4,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/pkg/transcript"
 )
 
 type Projector interface {
@@ -143,8 +143,7 @@ func (p *simpleProjector) Apply(evs []transcript.Event) {
 			p.busy = p.anyToolRunning() || p.openAsst != nil
 
 		case transcript.Terminated:
-			kind := transcript.MapTerminationToStatusKind(e.Status)
-			p.items = append(p.items, transcript.NewStatusEntry(p.nextID, kind, e.At))
+			p.items = append(p.items, transcript.NewStatusEntry(p.nextID, e.StopReason, e.At))
 			p.nextID++
 			p.busy = false
 		}

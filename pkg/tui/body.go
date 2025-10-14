@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/pkg/transcript"
 	"github.com/rs/zerolog/log"
 )
 
@@ -167,13 +167,15 @@ func (m *Body) refreshFromReadModel() tea.Cmd {
 
 		case transcript.StatusEntry:
 			var s string
-			switch v.Code {
-			case transcript.StatusDone:
+			switch v.StopReason {
+			case transcript.StopReasonEndTurn:
 				s = "[Done]"
-			case transcript.StatusAgentStoppedMaxRounds:
+			case transcript.StopReasonMaxTurns:
 				s = "[Stopped: max tool rounds exceeded]"
-			case transcript.StatusCancelled:
+			case transcript.StopReasonCancelled:
 				s = "[Cancelled]"
+			case transcript.StopReasonUnknown:
+				s = "[Unknown stop reason]"
 			}
 			b.WriteLine(s)
 

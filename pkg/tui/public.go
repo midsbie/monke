@@ -4,7 +4,7 @@ import (
 	"context"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/pkg/transcript"
 )
 
 // Intent is a sum type for user intents emitted by the TUI.

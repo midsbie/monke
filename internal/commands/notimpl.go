@@ -2,7 +2,7 @@ package commands
 
 import (
 	"context"
-	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/pkg/transcript"
 	"time"
 )
 

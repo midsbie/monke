@@ -47,8 +47,8 @@ type (
 		Msg string
 	}
 	Terminated struct {
-		At     time.Time
-		Status TerminationStatus
+		At         time.Time
+		StopReason StopReason
 	}
 )
 

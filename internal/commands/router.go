@@ -6,14 +6,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/midsbie/monke/internal/client/stdio"
 	"github.com/midsbie/monke/internal/prompts"
-	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/pkg/transcript"
 )
 
 type Deps struct {
 	Prompts *prompts.Loader
-	Client  *stdio.Client
 	Store   transcript.Store
 	OnQuit  func()
 }

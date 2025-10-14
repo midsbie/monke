@@ -56,9 +56,9 @@ type (
 		At           time.Time
 	}
 	StatusEntry struct {
-		id   EntryID
-		Code StatusKind
-		At   time.Time
+		id         EntryID
+		StopReason StopReason
+		At         time.Time
 	}
 	SystemEntry struct {
 		id   EntryID
@@ -98,18 +98,9 @@ func NewTool(id EntryID, corrID, name string, state ToolState, preview, summary,
 	return Tool{id: id, CorrID: corrID, Name: name, State: state, Preview: preview, Summary: summary, Output: output, Ms: ms, Metrics: metrics, At: at}
 }
 
-// StatusKind enumerates well-known status entry types for rendering
-type StatusKind int
-
-const (
-	StatusDone                  = iota + 1 // Generic completion message
-	StatusAgentStoppedMaxRounds            // Specific agent termination message
-	StatusCancelled                        // User or system cancellation
-)
-
-// NewStatusEntry constructs a status entry with an explicit kind and optional text
-func NewStatusEntry(id EntryID, kind StatusKind, at time.Time) StatusEntry {
-	return StatusEntry{id: id, Code: kind, At: at}
+// NewStatusEntry constructs a status entry with a stop reason
+func NewStatusEntry(id EntryID, stopReason StopReason, at time.Time) StatusEntry {
+	return StatusEntry{id: id, StopReason: stopReason, At: at}
 }
 
 func NewSystemEntry(id EntryID, text string, at time.Time) SystemEntry {
