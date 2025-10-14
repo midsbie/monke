@@ -106,7 +106,6 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		"HOME=" + os.Getenv("HOME"),
 		"USER=" + os.Getenv("USER"),
 		"EDITOR=dumb",
-		"GIT_PAGER=cat",
 		"LANG=en_US.UTF-8",
 		"LC_ALL=en_US.UTF-8",
 	}
