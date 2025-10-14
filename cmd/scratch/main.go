@@ -15,6 +15,11 @@ import (
 )
 
 func main() {
+	// runEditFile()
+	runCommand()
+}
+
+func runEditFile() {
 	cwd, err := os.Getwd()
 	if err != nil {
 		panic(err)
@@ -39,6 +44,59 @@ func main() {
 	commit  = "unknown"`,
 		"new_string": `	version = "0.1.0"
 	commit  = "abcd1234"`,
+	})
+
+	r, err := t.Preview(context.Background(), a)
+	if err != nil {
+		panic(err.Error())
+	}
+	fmt.Printf("Preview:\n----------------\n%s\n", r)
+
+	rt := t.Run(context.Background(), a)
+	fmt.Printf("\nRun:\n----------------\n")
+	switch r := rt.(type) {
+	case tools.ToolSuccess:
+		fmt.Println(r.Content)
+	case tools.ToolFailure:
+		fmt.Println(r.Error(), r.PartialContent)
+	}
+	fmt.Println()
+}
+
+func runCommand() {
+	// Accept cmd as a command-line argument
+	cmd := flag.String("cmd", "", "command to run")
+	flag.Parse()
+	if cmd == nil || *cmd == "" {
+		panic("cmd argument is required")
+	}
+
+	//	c := exec.Command("sh", "-c", *cmd)
+	// 	c := exec.Command("sh", "-c", "git shortlog -sn")
+	// 	output, err := c.CombinedOutput()
+	// 	if err != nil {
+	// 		panic(err)
+	// 	}
+	//
+	// 	fmt.Println("Output:", string(output))
+	// 	if true {
+	// 		panic("")
+	// 	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+
+	ws, err := workspace.New(cwd)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	t := tools.RunCommandTool{WS: ws}
+	a := tools.NewArgs(map[string]any{
+		"command": *cmd,
+		"workdir": ws.Root().Rel(),
 	})
 
 	r, err := t.Preview(context.Background(), a)
