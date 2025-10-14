@@ -33,6 +33,17 @@ type AssistantDoneEvent struct {
 
 func (AssistantDoneEvent) event() {}
 
+// ToolAuthRequestEvent signals that a tool requires user authorization.
+type ToolAuthRequestEvent struct {
+	At      time.Time
+	Round   int
+	CallID  string // Correlation ID for this tool call
+	Name    string // Tool name (e.g., "bash")
+	Preview string // Human-readable command preview
+}
+
+func (ToolAuthRequestEvent) event() {}
+
 // ToolCallStartEvent signals that a tool call is about to be executed.
 type ToolCallStartEvent struct {
 	At      time.Time

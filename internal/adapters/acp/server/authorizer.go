@@ -1,0 +1,102 @@
+package acp
+
+import (
+	"context"
+	"fmt"
+
+	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/midsbie/monke/internal/agent"
+	"github.com/midsbie/monke/internal/tools"
+)
+
+// rpcAuthorizer implements agent.Authorizer by forwarding requests to
+// the ACP client via RequestPermission RPC.
+type rpcAuthorizer struct {
+	conn         acpsdk.Client
+	sessionIDRef *string // Pointer to allow lazy initialization
+}
+
+func newRPCAuthorizer(conn acpsdk.Client, sessionID string) agent.Authorizer {
+	idCopy := sessionID
+	return &rpcAuthorizer{
+		conn:         conn,
+		sessionIDRef: &idCopy,
+	}
+}
+
+func newLazyRPCAuthorizer(conn acpsdk.Client, sessionIDRef *string) agent.Authorizer {
+	return &rpcAuthorizer{
+		conn:         conn,
+		sessionIDRef: sessionIDRef,
+	}
+}
+
+func (a *rpcAuthorizer) Authorize(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (agent.AuthorizationResult, error) {
+	// Build ACP request
+	title := fmt.Sprintf("%s: %s", tool.Name(), preview)
+	req := acpsdk.RequestPermissionRequest{
+		SessionId: acpsdk.SessionId(*a.sessionIDRef),
+		ToolCall: acpsdk.ToolCallUpdate{
+			ToolCallId: acpsdk.ToolCallId(callID),
+			Title:      &title,
+		},
+		Options: []acpsdk.PermissionOption{
+			{
+				OptionId: "approve",
+				Name:     "Approve",
+				Kind:     acpsdk.PermissionOptionKindAllowOnce,
+			},
+			{
+				OptionId: "deny",
+				Name:     "Deny",
+				Kind:     acpsdk.PermissionOptionKindRejectOnce,
+			},
+		},
+	}
+
+	// Make RPC call (this blocks until user responds)
+	resp, err := a.conn.RequestPermission(ctx, req)
+	if err != nil {
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthDeniedPrepError,
+			Reason: "RPC error",
+			Err:    err,
+		}, err
+	}
+
+	// Map ACP response to agent result
+	if resp.Outcome.Selected != nil {
+		// User selected an option
+		switch resp.Outcome.Selected.OptionId {
+		case "approve":
+			return agent.AuthorizationResult{
+				Status: agent.ToolAuthApproved,
+				Reason: "user approved",
+			}, nil
+
+		case "deny":
+			return agent.AuthorizationResult{
+				Status: agent.ToolAuthDeniedByUser,
+				Reason: "user denied",
+			}, nil
+
+		default:
+			return agent.AuthorizationResult{
+				Status: agent.ToolAuthDeniedPrepError,
+				Reason: fmt.Sprintf("unknown option: %v", resp.Outcome.Selected.OptionId),
+			}, fmt.Errorf("unknown permission option")
+		}
+	} else if resp.Outcome.Cancelled != nil {
+		// User cancelled the permission request
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthDeniedByUser,
+			Reason: "user cancelled",
+		}, nil
+	}
+
+	// Unknown outcome
+	return agent.AuthorizationResult{
+		Status: agent.ToolAuthDeniedPrepError,
+		Reason: "unknown outcome",
+	}, fmt.Errorf("unknown permission outcome")
+}

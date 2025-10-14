@@ -5,9 +5,7 @@ import (
 	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
-	"github.com/midsbie/monke/internal/agent"
 	appagent "github.com/midsbie/monke/internal/app/agent"
-	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/pkg/acp/server"
 )
 
@@ -31,18 +29,19 @@ func NewStore(factory appagent.SessionFactory) *Store {
 // Create creates a core session via the factory, wraps it in a transport-specific
 // adapter, and registers it.
 func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessionRequest) (server.ACPSession, error) {
-	// Temporary: allow-all authorizer. This can be replaced by a bridge that
-	// coordinates with the stdio client via RequestPermission.
-	allowAll := authorizerFunc(func(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (agent.AuthorizationResult, error) {
-		return agent.AuthorizationResult{Status: agent.ToolAuthApproved}, nil
-	})
+	// Create a lazy authorizer that will get the session ID after session creation
+	var sessionIDRef string
+	auth := newLazyRPCAuthorizer(conn, &sessionIDRef)
 
-	coreSess, err := s.factory.Create(ctx, allowAll)
+	coreSess, err := s.factory.Create(ctx, auth)
 	if err != nil {
 		return nil, err
 	}
 
 	adapter := NewSessionAdapter(coreSess, conn)
+
+	// Now set the session ID in the lazy authorizer
+	sessionIDRef = adapter.ID()
 
 	s.mu.Lock()
 	s.sessions[adapter.ID()] = adapter
@@ -85,11 +84,4 @@ func (s *Store) CloseAll() {
 	for _, sess := range sessionsToClose {
 		_ = sess.Close()
 	}
-}
-
-// authorizerFunc adapts a function to agent.Authorizer.
-type authorizerFunc func(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (agent.AuthorizationResult, error)
-
-func (f authorizerFunc) Authorize(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (agent.AuthorizationResult, error) {
-	return f(ctx, tool, preview, callID)
 }

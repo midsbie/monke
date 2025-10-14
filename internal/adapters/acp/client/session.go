@@ -2,9 +2,12 @@ package acpclient
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/coder/acp-go-sdk"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
+	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/pkg/acp/client"
 )
@@ -45,7 +48,72 @@ func (s *ClientSessionAdapter) WriteTextFile(ctx context.Context, params acp.Wri
 }
 
 func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
-	return acp.RequestPermissionResponse{}, ErrNotImplemented
+	callID := string(params.ToolCall.ToolCallId)
+	name := extractToolName(params.ToolCall)
+	preview := extractPreview(params.ToolCall)
+
+	ev := events.ToolAuthRequestEvent{
+		At:      time.Now(),
+		Round:   0, // TODO: track round properly if needed
+		CallID:  callID,
+		Name:    name,
+		Preview: preview,
+	}
+	if err := s.bus.Publish(ev); err != nil {
+		return acp.RequestPermissionResponse{}, fmt.Errorf("failed to publish auth request: %w", err)
+	}
+
+	// Begin authorization and wait for response
+	respCh, cancel := s.sess.Auth().Begin(callID, name, preview)
+	defer cancel()
+
+	select {
+	case allow, ok := <-respCh:
+		if !ok {
+			return acp.RequestPermissionResponse{}, fmt.Errorf("authorization cancelled")
+		}
+
+		var outcome acp.RequestPermissionOutcome
+		if allow {
+			outcome = acp.NewRequestPermissionOutcomeSelected("approve")
+		} else {
+			outcome = acp.NewRequestPermissionOutcomeSelected("deny")
+		}
+
+		return acp.RequestPermissionResponse{Outcome: outcome}, nil
+
+	case <-ctx.Done():
+		return acp.RequestPermissionResponse{}, ctx.Err()
+	}
+}
+
+func extractToolName(toolCall acp.ToolCallUpdate) string {
+	// If Title is provided, use it
+	if toolCall.Title != nil && *toolCall.Title != "" {
+		return *toolCall.Title
+	}
+
+	// Otherwise use the tool call ID as fallback
+	return string(toolCall.ToolCallId)
+}
+
+func extractPreview(toolCall acp.ToolCallUpdate) string {
+	// If Title is provided, use it as preview
+	if toolCall.Title != nil && *toolCall.Title != "" {
+		return *toolCall.Title
+	}
+
+	// Try to extract text from Content blocks
+	if len(toolCall.Content) > 0 {
+		for _, content := range toolCall.Content {
+			if content.Content != nil && content.Content.Content.Text != nil {
+				return content.Content.Content.Text.Text
+			}
+		}
+	}
+
+	// Fallback to tool call ID
+	return string(toolCall.ToolCallId)
 }
 
 func (s *ClientSessionAdapter) SessionUpdate(ctx context.Context, params acp.SessionNotification) error {

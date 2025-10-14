@@ -12,6 +12,7 @@ import (
 	clientadapter "github.com/midsbie/monke/internal/adapters/acp/client"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
 	"github.com/midsbie/monke/internal/commands"
+	"github.com/midsbie/monke/internal/events"
 	infrafs "github.com/midsbie/monke/internal/infra/fs"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/transcript"
@@ -117,7 +118,16 @@ Type /help for a list of commands or just start asking questions.
 				if !ok {
 					return
 				}
-				// Forward domain events to the TUI adapter
+
+				// Handle authorization requests specially - show modal instead of transcript
+				if authEv, ok := ev.(events.ToolAuthRequestEvent); ok {
+					ui.Events().ToolAuthRequest(authEv.Name, authEv.Preview, func(allow bool) {
+						c.sess.Auth().Respond(authEv.CallID, allow)
+					})
+					continue
+				}
+
+				// Forward other domain events to the TUI adapter
 				app.adapter.Forward(ev)
 			}
 		}
