@@ -45,11 +45,11 @@ Do not use this when:
 - still exploring or blocked.
 - tasks are simple and can be completed in less than 2 steps.`,
 			map[string]*schema.ParameterInfo{
-				"items": &schema.ParameterInfo{
+				"items": {
 					Type: schema.Array, Required: true,
 					ElemInfo: obj("The complete list of TODO items that replaces the existing list", true, map[string]*schema.ParameterInfo{
 						"description": str("Actionable description of the task", true),
-						"status": &schema.ParameterInfo{
+						"status": {
 							Type:     schema.String,
 							Desc:     "The status of the task",
 							Required: true,

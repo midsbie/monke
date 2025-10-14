@@ -1,0 +1,51 @@
+package tools
+
+import (
+	"context"
+	"github.com/cloudwego/eino/schema"
+)
+
+// ToolResult is the interface returned by tool executions
+type ToolResult interface{ toolResult() }
+
+// ToolSuccess represents a successful tool execution
+type ToolSuccess struct {
+	Content       string
+	IsTerminating bool
+	Summary       string
+	Metrics       map[string]int
+}
+
+func (ToolSuccess) toolResult() {}
+
+// ToolFailure represents a failed tool execution
+type ToolFailure struct {
+	Err            error
+	PartialContent string
+	Summary        string
+}
+
+func (ToolFailure) toolResult() {}
+
+// Error returns the error from ToolFailure (implements error for convenience)
+func (f ToolFailure) Error() string { return f.Err.Error() }
+
+// ToolProvider defines the interface that all tools must implement
+type ToolProvider interface {
+	// ToolInfo returns the schema information for this tool
+	ToolInfo() *schema.ToolInfo
+
+	// Name returns the unique name of the tool (e.g., "LIST_DIR")
+	Name() string
+	// Short, user-facing name (e.g., "Read file").
+	HumanName() string
+	// IsInternal indicates whether this is an internal tool.
+	IsInternal() bool
+	// IsSafe indicates whether this tool is safe to run in non-sandboxed environments.
+	IsSafe() bool
+
+	// Preview generates a dry-run description for the provided args (no side effects).
+	Preview(ctx context.Context, args *Args) (string, error)
+	// Run executes the tool with the provided arguments.
+	Run(ctx context.Context, args *Args) ToolResult
+}

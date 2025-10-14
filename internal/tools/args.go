@@ -8,9 +8,7 @@ type Args struct {
 }
 
 // NewArgs creates a new Args instance from a map
-func NewArgs(data map[string]any) *Args {
-	return &Args{data: data}
-}
+func NewArgs(data map[string]any) *Args { return &Args{data: data} }
 
 func (a *Args) Has(key string) bool {
 	_, exists := a.data[key]
@@ -89,7 +87,9 @@ func (a *Args) StringSlice(key string, defaultValue []string) []string {
 	return defaultValue
 }
 
-// Argv extracts argv from the nested object structure used by RUN_COMMAND
+// Argv extracts argv from a nested object structure.
+// Returns a []string if the given key has a value in the form:
+// { [key]: { items: []any } }
 func (a *Args) Argv(key string) ([]string, bool) {
 	if argvRaw, exists := a.data[key]; exists {
 		if argvMap, ok := argvRaw.(map[string]any); ok {
