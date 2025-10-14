@@ -61,7 +61,7 @@ func run(ctx context.Context, app *App) error {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return app.run(ctx)
+			return app.runTUI(ctx)
 		},
 	}
 
@@ -69,7 +69,6 @@ func run(ctx context.Context, app *App) error {
 	rootCmd.PersistentFlags().BoolVar(&logColorize, "log-colorize", false, "Colorize log output")
 	rootCmd.PersistentFlags().IntVar(&agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
 	rootCmd.PersistentFlags().IntVar(&agentTimeout, "agent-timeout", 180, "Agent timeout in seconds")
-	// rootCmd.PersistentFlags().StringVar(&configPath, "config", ".monke.yaml", "Path to the configuration file")
 	rootCmd.PersistentFlags().StringVar(&modelName, "model", "", "Name of the model to use (overrides config default)")
 
 	rootCmd.AddCommand(&cobra.Command{
@@ -77,6 +76,15 @@ func run(ctx context.Context, app *App) error {
 		Short: "Print version information",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Printf("monke version %s (commit %s)\n", version, commit)
+		},
+	})
+
+	rootCmd.AddCommand(&cobra.Command{
+		Use:   "daemon",
+		Short: "Run as ACP stdio server",
+		Long:  "Start monke in daemon mode, accepting ACP protocol over stdin/stdout for external clients",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runDaemon(ctx)
 		},
 	})
 
