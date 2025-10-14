@@ -106,6 +106,8 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		"HOME=" + os.Getenv("HOME"),
 		"USER=" + os.Getenv("USER"),
 		"EDITOR=dumb",
+		"NO_COLOR=1",
+		"DEBIAN_FRONTEND=noninteractive",
 		"LANG=en_US.UTF-8",
 		"LC_ALL=en_US.UTF-8",
 	}
