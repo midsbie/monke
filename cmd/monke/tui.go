@@ -34,8 +34,7 @@ var ErrQuit = errors.New("quit requested")
 var ErrTerminated = errors.New("terminated")
 
 type App struct {
-	cancel  context.CancelCauseFunc
-	adapter *adapters.TUIAdapter
+	cancel context.CancelCauseFunc
 }
 
 func (app *App) runTUI(parent context.Context) error {
@@ -100,9 +99,6 @@ Type /help for a list of commands or just start asking questions.
 	}
 	router := commands.NewRouter(deps)
 
-	// Build adapter to forward client events from the session bus into the TUI
-	app.adapter = adapters.NewTUIAdapter(store, ui.Events())
-
 	ctx, cancel := context.WithCancelCause(parent)
 	app.cancel = cancel
 	defer func() {
@@ -111,37 +107,9 @@ Type /help for a list of commands or just start asking questions.
 	}()
 
 	// Wire session event bus to TUI adapter
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case ev, ok := <-c.sess.Bus().C():
-				if !ok {
-					return
-				}
-
-				// Handle authorization requests specially - show modal instead of transcript
-				if authEv, ok := ev.(events.ToolAuthRequestEvent); ok {
-					ui.Events().ToolAuthRequest(authEv.Name, authEv.Preview, func(allow bool) {
-						c.sess.Auth().Respond(authEv.CallID, allow)
-					})
-					continue
-				}
-
-				// Forward other domain events to the TUI adapter
-				app.adapter.Forward(ev)
-			}
-		}
-	}()
-
-	// Start TUI adapter goroutine (for cleanup on context done)
-	go app.adapter.Run(ctx)
-
-	// Start TUI intents to router/client adapter goroutine
+	tuiAdapter := adapters.NewTUIAdapter(store, ui.Events())
+	go app.forwardEvents(ctx, ui, tuiAdapter, c)
 	go app.processIntents(ctx, ui, router, store, c)
-
-	// Initialize seed events (no-op in release builds)
 	app.initSeedEvents()
 
 	if err := ui.Run(ctx); err != nil {
@@ -150,8 +118,38 @@ Type /help for a list of commands or just start asking questions.
 	return context.Cause(ctx)
 }
 
+func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, adapter *adapters.TUIAdapter, c *client) {
+	logger := log.With().Str("component", "App.forwardEvents").Logger()
+	logger.Info().Msg("Starting")
+	defer logger.Info().Msg("Event")
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case ev, ok := <-c.sess.Bus().C():
+			if !ok {
+				return
+			}
+
+			// Special case for handling authorization requests
+			if authEv, ok := ev.(events.ToolAuthRequestEvent); ok {
+				ui.Events().ToolAuthRequest(authEv.Name, authEv.Preview, func(allow bool) {
+					c.sess.Auth().Respond(authEv.CallID, allow)
+				})
+				continue
+			}
+
+			adapter.Forward(ev)
+		}
+	}
+}
+
 func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, store *transcript.MemStore, c *client) {
 	logger := log.With().Str("component", "App.processIntents").Logger()
+	logger.Info().Msg("Starting")
+	defer logger.Info().Msg("Exiting")
 
 	for {
 		select {

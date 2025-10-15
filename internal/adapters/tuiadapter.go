@@ -1,8 +1,6 @@
 package adapters
 
 import (
-	"context"
-
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/pkg/transcript"
@@ -20,17 +18,8 @@ func NewTUIAdapter(store transcript.Store, ui tui.Events) *TUIAdapter {
 	return &TUIAdapter{store: store, ui: ui}
 }
 
-// Run keeps the adapter alive until context is cancelled.
-// Event forwarding happens via Forward(), which is called from the main event loop.
-func (a *TUIAdapter) Run(ctx context.Context) {
-	<-ctx.Done()
-	log.Info().Msg("TUI adapter context done")
-}
-
 // Forward maps a single client event to transcript entries.
-func (a *TUIAdapter) Forward(ev any) { a.forward(ev) }
-
-func (a *TUIAdapter) forward(ev any) {
+func (a *TUIAdapter) Forward(ev any) {
 	log.Debug().Interface("event", ev).Msg("TUI adapter forwarding event")
 
 	switch e := ev.(type) {
