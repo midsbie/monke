@@ -14,6 +14,8 @@ import (
 	"github.com/midsbie/monke/internal/commands"
 	"github.com/midsbie/monke/internal/events"
 	infrafs "github.com/midsbie/monke/internal/infra/fs"
+	"github.com/midsbie/monke/internal/mappings"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/transcript"
 	proj "github.com/midsbie/monke/pkg/transcript/projector"
@@ -137,40 +139,7 @@ Type /help for a list of commands or just start asking questions.
 	go app.adapter.Run(ctx)
 
 	// Start TUI intents to router/client adapter goroutine
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				log.Info().Msg("TUI intents adapter context done")
-				return
-
-			case in, ok := <-ui.Intents():
-				if !ok {
-					log.Info().Msg("TUI intents channel closed")
-					return
-				}
-
-				switch it := in.(type) {
-				case tui.QuitIntent:
-					log.Info().Msg("Quit intent received")
-					app.cancel(ErrQuit)
-					ui.Close()
-
-				case tui.CommandLineIntent:
-					_ = router.Exec(ctx, it.Text)
-
-				case tui.SubmitTextIntent:
-					store.Append(transcript.UserText{At: time.Now(), Text: it.Text})
-					if _, err := c.sess.Prompt(ctx, it.Text); err != nil {
-						store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
-					}
-
-				default:
-					// Unknown intent type; ignore
-				}
-			}
-		}
-	}()
+	go app.processIntents(ctx, ui, router, store, c)
 
 	// Initialize seed events (no-op in release builds)
 	app.initSeedEvents()
@@ -179,6 +148,58 @@ Type /help for a list of commands or just start asking questions.
 		return err
 	}
 	return context.Cause(ctx)
+}
+
+func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, store *transcript.MemStore, c *client) {
+	logger := log.With().Str("component", "App.processIntents").Logger()
+
+	for {
+		select {
+		case <-ctx.Done():
+			logger.Info().Msg("Adapter context done")
+			return
+
+		case in, ok := <-ui.Intents():
+			if !ok {
+				logger.Info().Msg("Channel closed")
+				return
+			}
+
+			switch it := in.(type) {
+			case tui.QuitIntent:
+				logger.Info().Msg("Quit intent received")
+				app.cancel(ErrQuit)
+				ui.Close()
+
+			case tui.CommandLineIntent:
+				logger.Debug().Str("text", it.Text).Msg("Command line intent received")
+				_ = router.Exec(ctx, it.Text)
+
+			case tui.SubmitTextIntent:
+				logger.Debug().Str("text", it.Text).Msg("Submit text intent received")
+				store.Append(transcript.UserText{At: time.Now(), Text: it.Text})
+
+				sr, err := c.sess.Prompt(ctx, it.Text)
+				if err != nil {
+					logger.Error().Err(err).Msg("Prompt failed")
+					store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
+					sr = types.StopReasonCancelled
+				} else {
+					logger.Debug().
+						Str("stop_reason", string(mappings.StopReasonToACP(sr))).
+						Msg("Prompt completed")
+				}
+
+				c.sess.Bus().Publish(events.TerminatedEvent{
+					At:         time.Now(),
+					StopReason: sr,
+				})
+
+			default:
+				logger.Warn().Interface("intent", in).Msg("Unknown intent type; ignoring")
+			}
+		}
+	}
 }
 
 type client struct {
