@@ -87,7 +87,7 @@ func (app *App) runTUI(parent context.Context) error {
 
 	go app.forwardEvents(ctx, ui, store, es.c)
 	go app.processIntents(ctx, ui, router, store, es.c)
-	app.initSeedEvents()
+	app.initSeedEvents(store)
 
 	if err := ui.Run(ctx); err != nil {
 		return err
