@@ -52,11 +52,16 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
 
+	logger := log.With().Str("component", "SessionAdapter.Prompt").Str("session_id", s.sess.ID()).Logger()
+
 	defer func() {
+		logger.Info().Msg("Turn ending")
 		turn.Cancel()
 		_ = turn.Wait()
+		logger.Debug().Msg("Turn ended")
 	}()
 
+	logger.Info().Msg("Started turn")
 	for {
 		select {
 		case <-ctx.Done():
@@ -66,15 +71,19 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 
 		case ev, ok := <-turn.Events():
 			if !ok {
+				logger.Debug().Msg("Turn event channel closed")
 				// Channel closed, turn is over.
 				res := turn.Wait()
+				logger.Debug().Interface("response", res).Msg("Returning turn response")
 				return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason)}, res.Err
 			}
 
-			// Handle the event by sending an ACP update.
+			logger.Debug().Interface("event", ev).Msg("Received agent event")
+
+			// Handle the event by sending an ACP update, continuing to process other
+			// events even if handling fails.
 			if err := s.handleEvent(ctx, string(params.SessionId), ev); err != nil {
-				log.Error().Err(err).Msg("Failed to handle agent event")
-				// Even if handling fails, we continue processing other events.
+				logger.Error().Err(err).Msg("Failed to handle agent event")
 			}
 		}
 	}
@@ -95,8 +104,10 @@ func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev e
 		if e.Text != "" {
 			update = mappings.EventToACPUpdate(e)
 		}
+
 	case events.ToolCallStartEvent, events.ToolResultEvent:
 		update = mappings.EventToACPUpdate(e)
+
 	case events.ErrorEvent:
 		msg := fmt.Sprintf("Error: %s", e.Message)
 		if e.Code != "" {
@@ -104,9 +115,11 @@ func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev e
 		}
 		u := acp.UpdateAgentMessageText(msg)
 		update = &u
+
 	case events.TerminatedEvent:
 		// This event now signals the end, the main loop will handle it.
 		return nil
+
 	default:
 		log.Warn().Interface("event", e).Msg("Unhandled agent event type")
 		return nil
@@ -115,6 +128,7 @@ func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev e
 	if update != nil {
 		return s.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: acp.SessionId(sessionID), Update: *update})
 	}
+
 	return nil
 }
 
