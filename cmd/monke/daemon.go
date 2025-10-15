@@ -28,12 +28,19 @@ type daemon struct {
 }
 
 func (d *daemon) Run() error {
+	log.Info().Msg("Server starting")
 	if err := d.srv.Run(); err != nil {
 		return fmt.Errorf("server error: %w", err)
 	}
 
 	log.Info().Msg("Server stopped")
 	return nil
+}
+
+func (d *daemon) Wait() {
+	// There is no graceful shutdown for stdio server, just run until EOF. Server shutdown is
+	// achieved by closing the pipe(s).
+	d.srv.Run()
 }
 
 func createDaemon(in io.Reader, out io.Writer) (*daemon, error) {

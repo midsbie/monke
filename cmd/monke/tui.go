@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -17,8 +18,9 @@ import (
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
+	"github.com/midsbie/monke/pkg/concurrency"
 	"github.com/midsbie/monke/pkg/transcript"
-	proj "github.com/midsbie/monke/pkg/transcript/projector"
+	"github.com/midsbie/monke/pkg/transcript/projector"
 	"github.com/midsbie/monke/pkg/tui"
 	"github.com/rs/zerolog/log"
 )
@@ -33,51 +35,122 @@ const (
 var ErrQuit = errors.New("quit requested")
 var ErrTerminated = errors.New("terminated")
 
+type embeddedSession struct {
+	d         *daemon
+	c         *client
+	closeOnce sync.Once
+
+	clientIn  *io.PipeReader
+	clientOut *io.PipeWriter
+}
+
+func (es *embeddedSession) Close() {
+	es.closeOnce.Do(func() {
+		_ = es.clientOut.Close()
+		_ = es.clientIn.Close()
+
+		_ = es.c.sess.Close()
+		_ = es.c.conn.Close()
+
+		if !concurrency.RunDeadline(time.Second, func() { es.d.Wait() }) {
+			log.Warn().Msg("Daemon did not exit in time")
+		}
+	})
+}
+
 type App struct {
 	cancel context.CancelCauseFunc
 }
 
 func (app *App) runTUI(parent context.Context) error {
-	// Create in-process server with bidirectional pipes
+	ctx, cancel := context.WithCancelCause(parent)
+	app.cancel = cancel
+	defer cancel(nil)
+
+	es, err := app.startEmbeddedSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer es.Close()
+
+	ui, store, err := app.initUI(ctx)
+	if err != nil {
+		return err
+	}
+
+	deps := commands.Deps{
+		Prompts: es.d.promptsLoader,
+		Store:   store,
+		OnQuit:  func() { app.cancel(ErrQuit); ui.Close() },
+	}
+	router := commands.NewRouter(deps)
+
+	go app.forwardEvents(ctx, ui, store, es.c)
+	go app.processIntents(ctx, ui, router, store, es.c)
+	app.initSeedEvents()
+
+	if err := ui.Run(ctx); err != nil {
+		return err
+	}
+
+	return context.Cause(ctx)
+}
+
+func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, error) {
 	serverIn, clientOut := io.Pipe()
 	clientIn, serverOut := io.Pipe()
 
-	d, err := createDaemon(serverIn, serverOut)
-	if err != nil {
-		return err
+	cleanup := func() {
+		_ = clientIn.Close()
+		_ = clientOut.Close()
 	}
 
-	go func() {
-		d.Run()
-	}()
+	d, err := createDaemon(serverIn, serverOut)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
 
-	// Create client connection to the in-process server
+	// d.Run must exit on io.EOF / io.ErrClosedPipe from serverIn/serverOut.
+	// Close order: clientOut then clientIn.
+	go d.Run()
+
 	c, err := createClient(parent, clientOut, clientIn, d.ws)
 	if err != nil {
-		return err
+		cleanup()
+		return nil, err
 	}
 
 	log.Info().Str("session.id", c.sess.ID()).Str("cwd", d.ws.Root().Abs()).Msg("Client session started")
+	es := &embeddedSession{
+		d:         d,
+		c:         c,
+		clientIn:  clientIn,
+		clientOut: clientOut,
+	}
+	return es, nil
+}
 
-	// Create transcript store and projector
+func (app *App) initUI(parent context.Context) (*tui.AppUI, *transcript.MemStore, error) {
 	store := transcript.NewMemStore()
-	projr := proj.NewSimple()
+	projr := projector.NewSimple()
 
-	// Start projector subscription to store
-	{
-		ch, err := store.Subscribe(parent)
-		if err != nil {
-			return fmt.Errorf("failed to subscribe to store: %w", err)
-		}
-		go func() {
-			for change := range ch {
-				evs := store.ReadRange(change.From, change.To)
-				projr.Apply(evs)
-			}
-		}()
+	ch, err := store.Subscribe(parent)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to start projector: %w", err)
 	}
 
-	// Seed intro message
+	go func() {
+		logger := log.With().Str("component", "App.initUI.projector").Logger()
+		logger.Info().Msg("Starting")
+		defer logger.Info().Msg("Exiting")
+
+		for change := range ch {
+			evs := store.ReadRange(change.From, change.To)
+			projr.Apply(evs)
+		}
+	}()
+
 	store.Append(transcript.System{
 		At: time.Now(),
 		Text: `Monke interactive session started
@@ -88,40 +161,17 @@ Type /help for a list of commands or just start asking questions.
 	// Build TUI facade with read model
 	ui, err := tui.New(projr.ReadModel())
 	if err != nil {
-		return fmt.Errorf("failed to initialize TUI: %w", err)
+		return nil, nil, fmt.Errorf("failed to initialize TUI: %w", err)
 	}
-
-	// Build command router
-	deps := commands.Deps{
-		Prompts: d.promptsLoader,
-		Store:   store,
-		OnQuit:  func() { app.cancel(ErrQuit); ui.Close() },
-	}
-	router := commands.NewRouter(deps)
-
-	ctx, cancel := context.WithCancelCause(parent)
-	app.cancel = cancel
-	defer func() {
-		cancel(nil)
-		_ = c.sess.Close()
-	}()
-
-	// Wire session event bus to TUI adapter
-	tuiAdapter := adapters.NewTUIAdapter(store, ui.Events())
-	go app.forwardEvents(ctx, ui, tuiAdapter, c)
-	go app.processIntents(ctx, ui, router, store, c)
-	app.initSeedEvents()
-
-	if err := ui.Run(ctx); err != nil {
-		return err
-	}
-	return context.Cause(ctx)
+	return ui, store, nil
 }
 
-func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, adapter *adapters.TUIAdapter, c *client) {
+func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, store transcript.Store, c *client) {
 	logger := log.With().Str("component", "App.forwardEvents").Logger()
 	logger.Info().Msg("Starting")
-	defer logger.Info().Msg("Event")
+	defer logger.Info().Msg("Exiting")
+
+	adapter := adapters.NewTUIAdapter(store, ui.Events())
 
 	for {
 		select {
@@ -136,7 +186,9 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, adapter *adapt
 			// Special case for handling authorization requests
 			if authEv, ok := ev.(events.ToolAuthRequestEvent); ok {
 				ui.Events().ToolAuthRequest(authEv.Name, authEv.Preview, func(allow bool) {
-					c.sess.Auth().Respond(authEv.CallID, allow)
+					if ctx.Err() == nil {
+						c.sess.Auth().Respond(authEv.CallID, allow)
+					}
 				})
 				continue
 			}
@@ -177,7 +229,9 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 				logger.Debug().Str("text", it.Text).Msg("Submit text intent received")
 				store.Append(transcript.UserText{At: time.Now(), Text: it.Text})
 
-				sr, err := c.sess.Prompt(ctx, it.Text)
+				pctx, pcancel := context.WithCancel(ctx)
+				defer pcancel()
+				sr, err := c.sess.Prompt(pctx, it.Text)
 				if err != nil {
 					logger.Error().Err(err).Msg("Prompt failed")
 					store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
@@ -220,6 +274,7 @@ func createClient(ctx context.Context, in io.Writer, out io.Reader, ws *workspac
 		McpServers: []acp.McpServer{}, // No MCP servers for now
 	})
 	if err != nil {
+		_ = conn.Close()
 		return nil, fmt.Errorf("failed to create session: %w", err)
 	}
 

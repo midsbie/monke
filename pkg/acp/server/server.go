@@ -41,6 +41,7 @@ func (s *Server) Run() error {
 	<-s.conn.Done()
 	// Ensure all sessions are closed on disconnect.
 	s.store.CloseAll()
+
 	return nil
 }
 
