@@ -160,33 +160,14 @@ func (m *MemReadModel) Subscribe(ctx context.Context) <-chan struct{} {
 
 	go func() {
 		<-ctx.Done()
-
-		m.subsMu.Lock()
-		defer m.subsMu.Unlock()
-
-		for i, c := range m.subs {
-			if c == ch {
-				m.unsubscribeAt(i)
-				break
-			}
-		}
+		m.unsubscribe(ch)
 	}()
 
 	return ch
 }
 
 func (m *MemReadModel) Unsubscribe(ch <-chan struct{}) bool {
-	m.subsMu.Lock()
-	defer m.subsMu.Unlock()
-
-	for i, c := range m.subs {
-		if c == ch {
-			m.unsubscribeAt(i)
-			return true
-		}
-	}
-
-	return false
+	return m.unsubscribe(ch)
 }
 
 func (m *MemReadModel) Publish(s Slice) {
@@ -205,9 +186,17 @@ func (m *MemReadModel) Publish(s Slice) {
 	}
 }
 
-// Assumes m.subsMu is locked
-func (m *MemReadModel) unsubscribeAt(i int) {
-	ch := m.subs[i]
-	m.subs = append(m.subs[:i], m.subs[i+1:]...)
-	close(ch)
+func (m *MemReadModel) unsubscribe(ch <-chan struct{}) bool {
+	m.subsMu.Lock()
+	defer m.subsMu.Unlock()
+
+	for i, c := range m.subs {
+		if c == ch {
+			m.subs = append(m.subs[:i], m.subs[i+1:]...)
+			close(c)
+			return true
+		}
+	}
+
+	return false
 }
