@@ -16,6 +16,19 @@ import (
 // TODO: make this configurable
 const defaultTimeoutSec = 180
 
+var noOutputProduced = strings.TrimSpace(`
+The command ran but produced no capturable output.
+
+Possible causes:
+- Non-interactive execution: no TTY and stdin is closed; commands that key off isatty(0) or consume
+  stdin emit nothing (e.g., "git shortlog -sn" requires an explicit revision like "HEAD" here).
+- Incorrect or incomplete command line.
+- Output was redirected to a pager or to files/sockets by the program.
+- The program exited before flushing output or buffered everything.
+- Environment/working directory mismatch or missing dependencies.
+
+You may need to adjust the command and try again.`)
+
 var _ ToolProvider = (*RunCommandTool)(nil)
 
 // RunCommandTool implements sandboxed command execution
@@ -31,18 +44,26 @@ type runCommandArgs struct {
 
 // NewRunCommandTool creates a new RunCommandTool with cached schema
 func NewRunCommandTool(ws *workspace.Workspace) *RunCommandTool {
-	return &RunCommandTool{
-		WS: ws,
-		toolInfo: makeToolInfo("RUN_COMMAND",
-			`
+	description := fmt.Sprintf(`
 Execute commands inside workspace.
 
 You should use this tool if you must compile, run tests, lint, or inspect via CLI (go, npm, git,
 etc.)
 
 You should NOT use this tool to run commands that produce external side effects beyond the
-repository."
-`,
+repository.
+
+Execution notes:
+- Commands never run under a TTY; no PTY is allocated.
+- stdin is not attached; interactive prompts, REPLs, or pager-driven commands will not behave as
+  they would in a terminal.
+- Large outputs are capped; a "%s" suffix will indicate clipping.
+`, execx.PrefixTruncated)
+
+	return &RunCommandTool{
+		WS: ws,
+		toolInfo: makeToolInfo("RUN_COMMAND",
+			description,
 			map[string]*schema.ParameterInfo{
 				"command": str("Command to run", true),
 				"workdir": str("Working directory within workspace (defaults to root)", false),
@@ -120,7 +141,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 
 	output := result.Combined
 	if output == "" {
-		output = "No output produced."
+		output = noOutputProduced
 	}
 
 	// Log all output

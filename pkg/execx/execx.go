@@ -23,7 +23,7 @@ const (
 
 const (
 	DefaultMaxCaptureB = 512 << 10 // 512 KiB
-	ErrPrefixTruncated = "\n\n[output truncated]"
+	PrefixTruncated    = "\n\n[output truncated]"
 )
 
 type Spec struct {
@@ -194,7 +194,7 @@ func plumbCapture(cmd *exec.Cmd, mode Mode, max int) (closeW func(), finalize fu
 			<-done
 			res.Combined = capCombined.buf.String()
 			if capCombined.truncated {
-				res.Combined += ErrPrefixTruncated
+				res.Combined += PrefixTruncated
 			}
 		}
 		return closeW, finalize, nil
@@ -238,10 +238,10 @@ func plumbCapture(cmd *exec.Cmd, mode Mode, max int) (closeW func(), finalize fu
 			res.Stdout = capOut.buf.String()
 			res.Stderr = capErr.buf.String()
 			if capOut.truncated {
-				res.Stdout += ErrPrefixTruncated
+				res.Stdout += PrefixTruncated
 			}
 			if capErr.truncated {
-				res.Stderr += ErrPrefixTruncated
+				res.Stderr += PrefixTruncated
 			}
 		}
 		return closeW, finalize, nil

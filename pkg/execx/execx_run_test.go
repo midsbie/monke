@@ -213,7 +213,7 @@ func TestRun_Truncation_Combine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	if !strings.HasSuffix(res.Combined, ErrPrefixTruncated) {
+	if !strings.HasSuffix(res.Combined, PrefixTruncated) {
 		t.Fatalf("expected truncation suffix; got %q", tail(res.Combined, 40))
 	}
 }
@@ -229,7 +229,7 @@ func TestRun_Truncation_Split(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	if !strings.HasSuffix(res.Stderr, ErrPrefixTruncated) {
+	if !strings.HasSuffix(res.Stderr, PrefixTruncated) {
 		t.Fatalf("expected truncation suffix on stderr; got %q", tail(res.Stderr, 40))
 	}
 	// Stdout should be empty.
@@ -428,7 +428,7 @@ func TestRun_Truncation_BoundaryExact(t *testing.T) {
 	}
 	// At exact boundary, copyWithLimit will read exactly MaxCaptureBytes and then try to read more.
 	// Since it read exactly max bytes, it will mark as truncated. This is expected behavior.
-	if len(res.Combined) != 1000+len(ErrPrefixTruncated) {
+	if len(res.Combined) != 1000+len(PrefixTruncated) {
 		t.Fatalf("expected 1000 bytes + truncation suffix; got %d", len(res.Combined))
 	}
 }
@@ -444,10 +444,10 @@ func TestRun_Truncation_BothStreams_Split(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run error: %v", err)
 	}
-	if !strings.HasSuffix(res.Stdout, ErrPrefixTruncated) {
+	if !strings.HasSuffix(res.Stdout, PrefixTruncated) {
 		t.Fatalf("expected stdout truncation; got %q", tail(res.Stdout, 40))
 	}
-	if !strings.HasSuffix(res.Stderr, ErrPrefixTruncated) {
+	if !strings.HasSuffix(res.Stderr, PrefixTruncated) {
 		t.Fatalf("expected stderr truncation; got %q", tail(res.Stderr, 40))
 	}
 }
