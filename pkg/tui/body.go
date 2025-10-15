@@ -232,7 +232,7 @@ func (m *Body) recalcLayout() {
 	m.vp.Width = m.width
 	m.vp.Height = bodyH
 
-	log.Debug().
+	log.Trace().
 		Int("s.w", m.width).
 		Int("s.h", m.height).
 		Bool("modal", m.modal).
@@ -246,5 +246,5 @@ func (m *Body) recalcLayout() {
 			return 0
 		}()).
 		Int("ta.height", inputH).
-		Msg("layout recalculated")
+		Msg("Layout recalculated")
 }
