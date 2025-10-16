@@ -214,9 +214,14 @@ func (m *Body) composeContent() string {
 func (m *Body) renderEntry(e transcript.Entry) string {
 	switch v := e.(type) {
 	case transcript.User:
+		if strings.HasPrefix(v.Text, "/") {
+			return styleCommand.Render(v.Text)
+		}
 		return v.Text
+
 	case transcript.Assistant:
 		return v.Text
+
 	case transcript.Tool:
 		switch v.State {
 		case transcript.ToolPending, transcript.ToolRunning:
@@ -226,6 +231,7 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 				lb.Write(": " + v.Preview)
 			}
 			return styleTool.Render(lb.String())
+
 		case transcript.ToolDone:
 			var lb StringBuilder
 			lb.Write(fmt.Sprintf("• [%s] ", v.Name))
@@ -237,11 +243,13 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 			sb.WriteLine(styleTool.Render(lb.String()))
 			sb.Write(v.Output)
 			return sb.String()
+
 		default:
 			log.Warn().Interface("entry", e).
 				Interface("tool", v).
 				Msg("Unknown tool state found while rendering transcript entry")
 		}
+
 	case transcript.StatusEntry:
 		var s string
 		switch v.StopReason {
@@ -255,17 +263,21 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 			s = "[Unknown stop reason]"
 		}
 		return s
+
 	case transcript.SystemEntry:
 		return v.Text
+
 	case transcript.ErrorEntry:
 		var sb StringBuilder
 		sb.Write(styleError.Render("Error: "))
 		sb.Write(v.Msg)
 		return sb.String()
+
 	default:
 		log.Warn().Interface("entry", e).
 			Msg("Unknown type found while rendering transcript entry")
 	}
+
 	return ""
 }
 

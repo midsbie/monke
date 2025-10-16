@@ -170,6 +170,7 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector
 				})
 				// Also project the event so the UI shows pending tool
 			}
+
 			proj.Apply([]events.Event{ev})
 		}
 	}
@@ -200,6 +201,8 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 
 			case tui.CommandLineIntent:
 				logger.Debug().Str("text", it.Text).Msg("Command line intent received")
+				// Echo the command into the transcript for user visibility
+				_ = c.sess.Bus().Publish(events.UserTextEvent{At: time.Now(), Text: it.Text})
 				_ = router.Exec(ctx, it.Text)
 
 			case tui.SubmitTextIntent:
