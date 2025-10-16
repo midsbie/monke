@@ -6,10 +6,10 @@ import (
 
 // KeyMap holds key bindings for the TUI.
 type KeyMap struct {
-	Submit  key.Binding // Enter to submit
-	Newline key.Binding // Ctrl+J insert newline
-	Quit    key.Binding // Ctrl+C quit
-	Cancel  key.Binding // Esc cancel modal/deny
+	Submit  key.Binding
+	Newline key.Binding
+	Quit    key.Binding
+	Cancel  key.Binding
 }
 
 func DefaultKeyMap() KeyMap {

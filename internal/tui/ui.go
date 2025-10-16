@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	overlay "github.com/rmhubbert/bubbletea-overlay"
 	"github.com/rs/zerolog/log"
@@ -9,6 +10,7 @@ import (
 // UI implements tea.Model, and manages the browser UI.
 type UI struct {
 	width, height int
+	keymap        KeyMap
 
 	body  tea.Model
 	frame tea.Model
@@ -20,7 +22,8 @@ type UI struct {
 
 func NewUI(body *Body, opts ...UIOption) *UI {
 	m := &UI{
-		body: body,
+		keymap: DefaultKeyMap(),
+		body:   body,
 	}
 
 	for _, o := range opts {
@@ -48,8 +51,8 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "ctrl+c":
+		switch {
+		case key.Matches(msg, m.keymap.Quit):
 			return m, Dispatch(QuitMsg{})
 		}
 

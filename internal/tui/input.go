@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
@@ -13,24 +14,20 @@ import (
 // a hint line, and a textarea. It implements tea.Model and exposes Enable/Disable
 // to control interaction when a modal is active.
 type InputArea struct {
-	width int
-
-	// Interaction
+	width   int
 	enabled bool
+	keymap  KeyMap
 
-	// UI parts
 	ta       textarea.Model
 	sp       spinner.Model
 	spActive bool
 
-	// Data used for header
 	header string
 	usage  struct {
 		In, Out, Cached              int
 		MsgsUser, MsgsAsst, MsgsTool int
 	}
 
-	// Callbacks
 	onSubmit func(s string) tea.Cmd
 }
 
@@ -48,6 +45,7 @@ func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
 	sp.Spinner = spinner.Dot
 
 	m := &InputArea{
+		keymap:   DefaultKeyMap(),
 		ta:       ta,
 		sp:       sp,
 		enabled:  true,
@@ -73,15 +71,16 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		switch t.String() {
-		case "ctrl+j":
+		switch {
+		case key.Matches(t, m.keymap.Newline):
 			// Must preempt height increase or the newline will not be visible.
 			m.ta.SetHeight(m.ta.LineCount() + 1)
 			m.ta.InsertString("\n")
-		case "esc":
+
+		case key.Matches(t, m.keymap.Cancel):
 			m.ta.Reset()
 
-		case "enter":
+		case key.Matches(t, m.keymap.Submit):
 			s := m.ta.Value()
 			m.Reset()
 			if m.onSubmit != nil {

@@ -21,17 +21,14 @@ type snapshot struct {
 }
 
 type Body struct {
-	// Layout
 	width, height int
 	vp            viewport.Model // transcript
 	input         *InputArea     // input area component
 	modal         bool
 	rm            transcript.ReadModel
-	keys          KeyMap
 	emit          func(Intent) tea.Cmd
 	last          snapshot
 
-	// Delta-driven render cache
 	rendered    []string
 	openAsstBuf strings.Builder
 }
@@ -43,9 +40,8 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *Body
 
 func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
 	m := &Body{
-		vp:   viewport.New(80, 3),
-		rm:   rm,
-		keys: DefaultKeyMap(),
+		vp: viewport.New(80, 0),
+		rm: rm,
 	}
 
 	m.input = NewInputArea(m.handleSubmit)
