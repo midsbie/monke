@@ -137,19 +137,25 @@ func (tx *Txn) ToolAuthPending(callID, name, preview string, at time.Time) {
 }
 
 func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
-	if t, idx := tx.getActiveTool(callID); t != nil {
+	// If this call is already known, update it in-place without warning.
+	if idx, ok := tx.p.activeTools[callID]; ok {
 		log.Debug().Str("callID", callID).Msg("ToolStart on existing active tool; updating")
 
 		tx.mutate(func() {
-			t.State = transcript.ToolRunning
-			t.Preview = preview
-			t.Name = name
-			t.At = at
-			tx.updateTool(&tx.d, t, idx)
+			if t, ok2 := tx.p.items[idx].(transcript.Tool); ok2 {
+				t.State = transcript.ToolRunning
+				t.Preview = preview
+				t.Name = name
+				t.At = at
+				tx.updateTool(&tx.d, &t, idx)
+			} else {
+				log.Warn().Str("corrID", callID).Int("idx", idx).Msg("active tool index points to non-tool entry")
+			}
 		})
 		return
 	}
 
+	// Otherwise, create a new active tool entry.
 	tx.mutate(func() {
 		ent := transcript.NewTool(tx.p.nextEntryID(), callID, name, transcript.ToolRunning, preview, "", "", 0, nil, at)
 		idx := len(tx.p.items)

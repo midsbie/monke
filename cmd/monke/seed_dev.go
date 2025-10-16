@@ -29,10 +29,11 @@ func (app *App) initSeedEvents(projr projector.Projector) {
 
 // sendSeedEvents sends development seed events to populate the TUI
 func (app *App) sendSeedEvents(mode string, proj projector.Projector) {
-	log.Info().Str("mode", mode).Msg("Sending seed events")
-
 	if seed, ok := seededEvents[mode]; ok {
+		log.Info().Str("mode", mode).Msg("Sending seed events")
 		seed(proj, time.Now())
+	} else {
+		log.Warn().Str("mode", mode).Msg("Unknown seed mode, skipping")
 	}
 }
 
