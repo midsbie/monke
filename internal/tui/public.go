@@ -4,7 +4,7 @@ import (
 	"context"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/midsbie/monke/pkg/transcript"
+	"github.com/midsbie/monke/internal/transcript"
 )
 
 // Intent is a sum type for user intents emitted by the TUI.
@@ -78,16 +78,15 @@ func New(rm transcript.ReadModel) (*AppUI, error) {
 // Run starts the Bubble Tea program and blocks until it exits.
 func (u *AppUI) Run(ctx context.Context) error {
 	// Listen for read-model updates and trigger redraws
-	if u.rm != nil {
-		ch := u.rm.Subscribe(ctx)
-		go func() {
-			for range ch {
-				if u.p != nil {
-					u.p.Send(RedrawMsg{})
-				}
+	ch := u.rm.Subscribe(ctx)
+	go func() {
+		for d := range ch {
+			if u.p != nil {
+				u.p.Send(ReadModelDeltaMsg{D: d})
 			}
-		}()
-	}
+		}
+	}()
+
 	_, err := u.p.Run()
 	return err
 }

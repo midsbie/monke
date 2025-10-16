@@ -3,29 +3,27 @@ package commands
 import (
 	"context"
 	"fmt"
-	"github.com/midsbie/monke/pkg/transcript"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/midsbie/monke/internal/events"
 )
 
 // Prompts handles `/prompts` and subcommands like `reload`.
 func Prompts(_ context.Context, args []string, d Deps) error {
 	if len(args) > 0 && args[0] == "reload" {
 		d.Prompts.Reload()
-		d.Store.Append(transcript.System{At: time.Now(), Text: "Prompts reloaded from files."})
-		return nil
+		return d.Bus.Publish(events.SystemEvent{At: time.Now(), Text: "Prompts reloaded from files."})
 	}
 
 	list, err := d.Prompts.List()
 	if err != nil {
-		d.Store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
-		return nil
+		return d.Bus.Publish(events.ErrorEvent{At: time.Now(), Message: err.Error(), Code: events.ErrorCodeUnknown})
 	}
 
 	if len(list) == 0 {
-		d.Store.Append(transcript.System{At: time.Now(), Text: "No prompts available."})
-		return nil
+		return d.Bus.Publish(events.SystemEvent{At: time.Now(), Text: "No prompts available."})
 	}
 
 	b := strings.Builder{}
@@ -48,6 +46,5 @@ func Prompts(_ context.Context, args []string, d Deps) error {
 		b.WriteString("\nSet MONKE_PROMPTS_DIR to use custom prompts.\n")
 	}
 
-	d.Store.Append(transcript.System{At: time.Now(), Text: b.String()})
-	return nil
+	return d.Bus.Publish(events.SystemEvent{At: time.Now(), Text: b.String()})
 }

@@ -6,13 +6,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/prompts"
-	"github.com/midsbie/monke/pkg/transcript"
 )
+
+// Publisher is a minimal event publisher dependency for commands.
+type Publisher interface{ Publish(ev events.Event) error }
 
 type Deps struct {
 	Prompts *prompts.Loader
-	Store   transcript.Store
+	Bus     Publisher
 	OnQuit  func()
 }
 
@@ -61,20 +64,21 @@ func (r *Router) Exec(ctx context.Context, line string) error {
 
 	h, ok := r.h[cmd]
 	if !ok {
-		r.d.Store.Append(transcript.Error{At: time.Now(), Msg: fmt.Sprintf("Unknown command: /%s\nType /help for available commands.", cmd)})
-		return nil
+		return r.d.Bus.Publish(events.ErrorEvent{At: time.Now(), Message: fmt.Sprintf("Unknown command: /%s\nType /help for available commands.", cmd), Code: events.ErrorCodeUnknown})
 	}
+
 	if err := h(ctx, args, r.d); err != nil {
 		if ue, ok := err.(*UserError); ok {
 			msg := ue.Public
 			if msg == "" {
 				msg = "Command failed."
 			}
-			r.d.Store.Append(transcript.Error{At: time.Now(), Msg: msg})
-			return nil
+
+			return r.d.Bus.Publish(events.ErrorEvent{At: time.Now(), Message: msg, Code: events.ErrorCodeUnknown})
 		}
-		r.d.Store.Append(transcript.Error{At: time.Now(), Msg: "Command failed. See logs for details."})
-		return nil
+
+		return r.d.Bus.Publish(events.ErrorEvent{At: time.Now(), Message: "Command failed. See logs for details.", Code: events.ErrorCodeUnknown})
 	}
+
 	return nil
 }

@@ -30,3 +30,10 @@ func (sb *StringBuilder) WriteLine(s string) {
 func (sb *StringBuilder) String() string {
 	return sb.b.String()
 }
+
+func CountLines(s string) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
+}

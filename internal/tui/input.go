@@ -36,6 +36,7 @@ type InputArea struct {
 
 func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
 	ta := textarea.New()
+
 	ta.Placeholder = "Ask Monke..."
 	ta.ShowLineNumbers = false
 	ta.SetWidth(80)

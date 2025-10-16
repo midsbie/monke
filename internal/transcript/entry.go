@@ -2,6 +2,8 @@ package transcript
 
 import (
 	"time"
+
+	"github.com/midsbie/monke/internal/types"
 )
 
 type EntryID uint64
@@ -24,6 +26,10 @@ const (
 	ToolRunning
 	ToolDone
 )
+
+func (s ToolState) IsRunning() bool {
+	return s == ToolPending || s == ToolRunning
+}
 
 // Entry is an immutable value object for rendering
 type Entry interface {
@@ -55,7 +61,7 @@ type (
 	}
 	StatusEntry struct {
 		id         EntryID
-		StopReason StopReason
+		StopReason types.StopReason
 		At         time.Time
 	}
 	SystemEntry struct {
@@ -97,7 +103,7 @@ func NewTool(id EntryID, corrID, name string, state ToolState, preview, summary,
 }
 
 // NewStatusEntry constructs a status entry with a stop reason
-func NewStatusEntry(id EntryID, stopReason StopReason, at time.Time) StatusEntry {
+func NewStatusEntry(id EntryID, stopReason types.StopReason, at time.Time) StatusEntry {
 	return StatusEntry{id: id, StopReason: stopReason, At: at}
 }
 

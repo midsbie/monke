@@ -9,19 +9,17 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
-	"github.com/midsbie/monke/internal/adapters"
 	clientadapter "github.com/midsbie/monke/internal/adapters/acp/client"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
 	"github.com/midsbie/monke/internal/commands"
 	"github.com/midsbie/monke/internal/events"
 	infrafs "github.com/midsbie/monke/internal/infra/fs"
 	"github.com/midsbie/monke/internal/mappings"
+	"github.com/midsbie/monke/internal/transcript/projector"
+	"github.com/midsbie/monke/internal/tui"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/concurrency"
-	"github.com/midsbie/monke/pkg/transcript"
-	"github.com/midsbie/monke/pkg/transcript/projector"
-	"github.com/midsbie/monke/pkg/tui"
 	"github.com/rs/zerolog/log"
 )
 
@@ -73,21 +71,27 @@ func (app *App) runTUI(parent context.Context) error {
 	}
 	defer es.Close()
 
-	ui, store, err := app.initUI(ctx)
+	ui, projr, err := app.initUI()
 	if err != nil {
 		return err
 	}
 
 	deps := commands.Deps{
 		Prompts: es.d.promptsLoader,
-		Store:   store,
+		Bus:     es.c.sess.Bus(),
 		OnQuit:  func() { app.cancel(ErrQuit); ui.Close() },
 	}
 	router := commands.NewRouter(deps)
 
-	go app.forwardEvents(ctx, ui, store, es.c)
-	go app.processIntents(ctx, ui, router, store, es.c)
-	app.initSeedEvents(store)
+	go app.forwardEvents(ctx, ui, projr, es.c)
+	go app.processIntents(ctx, ui, router, es.c)
+
+	projr.Update(func(tx *projector.Txn) {
+		tx.AddSystem(`Monke interactive session started
+
+Type /help for a list of commands or just start asking questions.`, time.Now())
+	})
+	app.initSeedEvents(projr)
 
 	if err := ui.Run(ctx); err != nil {
 		return err
@@ -131,47 +135,21 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 	return es, nil
 }
 
-func (app *App) initUI(parent context.Context) (*tui.AppUI, *transcript.MemStore, error) {
-	store := transcript.NewMemStore()
+func (app *App) initUI() (*tui.AppUI, projector.Projector, error) {
 	projr := projector.NewSimple()
-
-	ch, err := store.Subscribe(parent)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to start projector: %w", err)
-	}
-
-	go func() {
-		logger := log.With().Str("component", "App.initUI.projector").Logger()
-		logger.Info().Msg("Starting")
-		defer logger.Info().Msg("Exiting")
-
-		for change := range ch {
-			evs := store.ReadRange(change.From, change.To)
-			projr.Apply(evs)
-		}
-	}()
-
-	store.Append(transcript.System{
-		At: time.Now(),
-		Text: `Monke interactive session started
-
-Type /help for a list of commands or just start asking questions.
-`})
 
 	// Build TUI facade with read model
 	ui, err := tui.New(projr.ReadModel())
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to initialize TUI: %w", err)
 	}
-	return ui, store, nil
+	return ui, projr, nil
 }
 
-func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, store transcript.Store, c *client) {
+func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector.Projector, c *client) {
 	logger := log.With().Str("component", "App.forwardEvents").Logger()
 	logger.Info().Msg("Starting")
 	defer logger.Info().Msg("Exiting")
-
-	adapter := adapters.NewTUIAdapter(store, ui.Events())
 
 	for {
 		select {
@@ -190,15 +168,14 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, store transcri
 						c.sess.Auth().Respond(authEv.CallID, allow)
 					}
 				})
-				continue
+				// Also project the event so the UI shows pending tool
 			}
-
-			adapter.Forward(ev)
+			proj.Apply([]events.Event{ev})
 		}
 	}
 }
 
-func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, store *transcript.MemStore, c *client) {
+func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, c *client) {
 	logger := log.With().Str("component", "App.processIntents").Logger()
 	logger.Info().Msg("Starting")
 	defer logger.Info().Msg("Exiting")
@@ -227,14 +204,14 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 
 			case tui.SubmitTextIntent:
 				logger.Debug().Str("text", it.Text).Msg("Submit text intent received")
-				store.Append(transcript.UserText{At: time.Now(), Text: it.Text})
+				_ = c.sess.Bus().Publish(events.UserTextEvent{At: time.Now(), Text: it.Text})
 
 				pctx, pcancel := context.WithCancel(ctx)
 				defer pcancel()
 				sr, err := c.sess.Prompt(pctx, it.Text)
 				if err != nil {
 					logger.Error().Err(err).Msg("Prompt failed")
-					store.Append(transcript.Error{At: time.Now(), Msg: err.Error()})
+					_ = c.sess.Bus().Publish(events.ErrorEvent{At: time.Now(), Message: err.Error(), Code: events.ErrorCodeUnknown})
 					sr = types.StopReasonCancelled
 				} else {
 					logger.Debug().

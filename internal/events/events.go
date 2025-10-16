@@ -14,6 +14,23 @@ type AssistantMeta struct {
 	Usage *types.TokenUsage
 }
 
+// SystemEvent is a UI-facing informational message (non-error).
+type SystemEvent struct {
+	At   time.Time
+	Text string
+}
+
+func (SystemEvent) event() {}
+
+// UserTextEvent represents a user-submitted text message.
+type UserTextEvent struct {
+	At    time.Time
+	Round int
+	Text  string
+}
+
+func (UserTextEvent) event() {}
+
 // AssistantChunkEvent represents a chunk of assistant text output.
 type AssistantChunkEvent struct {
 	At    time.Time

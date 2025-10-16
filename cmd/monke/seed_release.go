@@ -2,10 +2,10 @@
 
 package main
 
-import "github.com/midsbie/monke/pkg/transcript"
+import "github.com/midsbie/monke/internal/transcript/projector"
 
 // initSeedEvents is a no-op in release builds
 // Seed events are disabled for production use
-func (app *App) initSeedEvents(store transcript.Store) {
+func (app *App) initSeedEvents(projr projector.Projector) {
 	// No-op in release builds
 }

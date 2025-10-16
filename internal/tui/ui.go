@@ -35,9 +35,7 @@ type UIOption func(*UI)
 func WithQuit(fn func() tea.Cmd) UIOption { return func(m *UI) { m.onQuit = fn } }
 
 // Init initialises the UI on program load.
-func (m *UI) Init() tea.Cmd {
-	return Dispatch(RedrawMsg{})
-}
+func (m *UI) Init() tea.Cmd { return m.body.Init() }
 
 // Update handles event and manages internal state.
 func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -86,10 +84,6 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Dispatch(ModalChangeMsg{Modal: true}),
 		)
 
-	case RedrawMsg:
-		log.Debug().Msg("Redraw message received")
-		// propagate redraw to body and frame for re-rendering
-		// no-op here; sub-models will refresh on their own in Update
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {

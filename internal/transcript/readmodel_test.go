@@ -6,22 +6,25 @@ import (
 	"time"
 )
 
-// helper: wait for a notification or time out
-func waitForSignal(t *testing.T, ch <-chan struct{}, d time.Duration) bool {
+// helper: wait for a delta or time out
+func waitForDelta[T any](t *testing.T, ch <-chan T, d time.Duration) (T, bool) {
 	t.Helper()
+	var zero T
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
-	case _, ok := <-ch:
-		// ok==false means channel is closed; treat as "signaled" for tests that expect closure
-		return ok || !ok
+	case v, ok := <-ch:
+		if !ok {
+			return zero, true
+		}
+		return v, true
 	case <-timer.C:
-		return false
+		return zero, false
 	}
 }
 
 // helper: drain a channel non-blocking; returns how many items were drained
-func drain(ch <-chan struct{}) int {
+func drainDeltas[T any](ch <-chan T) int {
 	n := 0
 	for {
 		select {
@@ -43,7 +46,7 @@ func TestSnapshot_IsIndependentCopyOfItemsSlice(t *testing.T) {
 	now := time.Now()
 	user := NewUser(1, "hi", now)
 	asst := NewAssistant(2, "yo", now)
-	m.Publish(Slice{Items: []Entry{user, asst}})
+	m.Set(Slice{Items: []Entry{user, asst}})
 
 	s1 := m.Snapshot()
 	if len(s1.Items) != 2 {
@@ -64,7 +67,7 @@ func TestSnapshot_IsIndependentCopyOfItemsSlice(t *testing.T) {
 	}
 }
 
-func TestPublish_UpdatesSnapshotAndNotifiesAllSubscribers(t *testing.T) {
+func TestPublishDelta_NotifiesAllSubscribers(t *testing.T) {
 	m := NewMemReadModel()
 	ctx1, cancel1 := context.WithCancel(t.Context())
 	defer cancel1()
@@ -74,26 +77,18 @@ func TestPublish_UpdatesSnapshotAndNotifiesAllSubscribers(t *testing.T) {
 	sub1 := m.Subscribe(ctx1)
 	sub2 := m.Subscribe(ctx2)
 
-	// initial publish
-	now := time.Now()
-	m.Publish(Slice{Items: []Entry{NewUser(1, "a", now)}})
+	// publish a delta; both subscribers should receive one
+	m.Publish(Delta{})
 
-	// each subscriber should receive exactly one notification (the channel is buffered size 1)
-	if ok := waitForSignal(t, sub1, 200*time.Millisecond); !ok {
-		t.Fatalf("sub1 did not receive notification")
+	if _, ok := waitForDelta(t, sub1, 200*time.Millisecond); !ok {
+		t.Fatalf("sub1 did not receive delta")
 	}
-	if ok := waitForSignal(t, sub2, 200*time.Millisecond); !ok {
-		t.Fatalf("sub2 did not receive notification")
-	}
-
-	// snapshot reflects what we published
-	s := m.Snapshot()
-	if len(s.Items) != 1 || s.Items[0].Kind() != KUser || s.Items[0].ID() != 1 {
-		t.Fatalf("snapshot does not match published slice")
+	if _, ok := waitForDelta(t, sub2, 200*time.Millisecond); !ok {
+		t.Fatalf("sub2 did not receive delta")
 	}
 }
 
-func TestPublish_DoesNotBlockWhenSubscriberBufferFull_CoalescesToSingleSignal(t *testing.T) {
+func TestPublishDelta_DoesNotBlockWhenSubscriberBufferFull_CoalescesToSingleSignal(t *testing.T) {
 	m := NewMemReadModel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -101,13 +96,13 @@ func TestPublish_DoesNotBlockWhenSubscriberBufferFull_CoalescesToSingleSignal(t 
 	sub := m.Subscribe(ctx)
 
 	// Publish twice without reading; second send should be dropped (non-blocking) due to full buffer
-	m.Publish(Slice{})
-	m.Publish(Slice{})
+	m.Publish(Delta{})
+	m.Publish(Delta{})
 
 	// Drain: there should be exactly one item to read
-	n := drain(sub)
+	n := drainDeltas(sub)
 	if n != 1 {
-		t.Fatalf("expected 1 queued notification, got %d", n)
+		t.Fatalf("expected 1 queued delta, got %d", n)
 	}
 }
 
@@ -132,18 +127,18 @@ func TestUnsubscribe_RemovesAndClosesChannel(t *testing.T) {
 		t.Fatalf("expected immediate receive from closed channel")
 	}
 
-	// Subsequent Unsubscribe should return false (already removed)
+	// Subsequent Unsubscribe should return false (already-removed)
 	if ok := m.Unsubscribe(sub); ok {
 		t.Fatalf("expected Unsubscribe to return false for already-removed channel")
 	}
 
 	// Publish should not panic or attempt to write to the closed channel
-	m.Publish(Slice{Seq: 1})
+	m.Publish(Delta{})
 }
 
 func TestUnsubscribe_NilChannelIsNoop(t *testing.T) {
 	m := NewMemReadModel()
-	var nilCh <-chan struct{}
+	var nilCh <-chan Delta
 	if ok := m.Unsubscribe(nilCh); ok {
 		t.Fatalf("expected false when unsubscribing nil channel")
 	}
@@ -171,7 +166,7 @@ func TestSubscribe_AutoUnsubscribeOnContextCancel(t *testing.T) {
 	}
 
 	// Confirm that publishing no longer attempts to send to the closed channel
-	m.Publish(Slice{Seq: 2})
+	m.Publish(Delta{})
 }
 
 func TestSnapshot_InitialIsZeroValueCopySafe(t *testing.T) {
@@ -189,7 +184,7 @@ func TestMultipleSubscribers_AllReceiveEachPublish(t *testing.T) {
 	const nSubs = 10
 	ctxs := make([]context.Context, 0, nSubs)
 	cancels := make([]context.CancelFunc, 0, nSubs)
-	subs := make([]<-chan struct{}, 0, nSubs)
+	subs := make([]<-chan Delta, 0, nSubs)
 
 	for range nSubs {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -204,26 +199,20 @@ func TestMultipleSubscribers_AllReceiveEachPublish(t *testing.T) {
 	}()
 
 	// Single publish should wake all subscribers (each gets one buffered signal)
-	m.Publish(Slice{Seq: 42})
+	m.Publish(Delta{})
 
 	for i, ch := range subs {
-		if ok := waitForSignal(t, ch, 300*time.Millisecond); !ok {
+		if _, ok := waitForDelta(t, ch, 300*time.Millisecond); !ok {
 			t.Fatalf("subscriber %d did not receive notification", i)
 		}
 	}
 }
 
-func TestPublish_ReplacesEntireSnapshotValue(t *testing.T) {
+func TestPublishInitial_ReplacesEntireSnapshotValue(t *testing.T) {
 	m := NewMemReadModel()
 	now := time.Now()
-	m.Publish(Slice{
-		Items: []Entry{NewUser(1, "u1", now)},
-		Seq:   1,
-	})
-	m.Publish(Slice{
-		Items: []Entry{NewAssistant(2, "a1", now), NewSystemEntry(3, "s", now)},
-		Seq:   2,
-	})
+	m.Set(Slice{Items: []Entry{NewUser(1, "u1", now)}, Seq: 1})
+	m.Set(Slice{Items: []Entry{NewAssistant(2, "a1", now), NewSystemEntry(3, "s", now)}, Seq: 2})
 
 	s := m.Snapshot()
 	if s.Seq != 2 {
@@ -257,11 +246,12 @@ func TestNotificationDoesNotAccumulateBeyondBuffer(t *testing.T) {
 
 	// Burst of publishes; buffer size is 1, non-blocking send with default ensures at most 1 queued
 	for i := range 100 {
-		m.Publish(Slice{Seq: Seq(i + 1)})
+		_ = i
+		m.Publish(Delta{})
 	}
 
 	// Exactly one pending notification expected
-	if n := drain(ch); n != 1 {
+	if n := drainDeltas(ch); n != 1 {
 		t.Fatalf("expected buffer to coalesce to 1 notification, got %d", n)
 	}
 }
