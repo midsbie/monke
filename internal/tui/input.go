@@ -198,10 +198,10 @@ func (m *InputArea) SetSpinner(on bool) tea.Cmd {
 
 func (m *InputArea) helpInputLine() string {
 	parts := []string{
-		helpItem("RET", "submit"),
-		helpItem("C-j", "newline"),
-		helpItem("ESC", "clear"),
-		helpItem("C-c", "quit"),
+		helpItem(m.keymap.Submit.Help().Key, "submit"),
+		helpItem(m.keymap.Newline.Help().Key, "newline"),
+		helpItem(m.keymap.Cancel.Help().Key, "clear"),
+		helpItem(m.keymap.Quit.Help().Key, "quit"),
 	}
 	return styleHelp.Render("  " + strings.Join(parts, "   "))
 }

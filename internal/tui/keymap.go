@@ -14,9 +14,9 @@ type KeyMap struct {
 
 func DefaultKeyMap() KeyMap {
 	return KeyMap{
-		Submit:  key.NewBinding(key.WithKeys("enter")),
-		Newline: key.NewBinding(key.WithKeys("ctrl+j")),
-		Quit:    key.NewBinding(key.WithKeys("ctrl+c")),
-		Cancel:  key.NewBinding(key.WithKeys("esc")),
+		Submit:  key.NewBinding(key.WithKeys("enter"), key.WithHelp("RET", "")),
+		Newline: key.NewBinding(key.WithKeys("ctrl+j"), key.WithHelp("C-j", "")),
+		Quit:    key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("C-c", "")),
+		Cancel:  key.NewBinding(key.WithKeys("esc"), key.WithHelp("ESC", "")),
 	}
 }
