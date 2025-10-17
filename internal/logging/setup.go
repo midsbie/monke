@@ -25,21 +25,13 @@ func SetupLogger(path string) (io.Closer, error) {
 		return nil, err
 	}
 
-	zerolog.SetGlobalLevel(zerolog.DebugLevel)
+	zerolog.SetGlobalLevel(zerolog.TraceLevel)
+	zerolog.TimeFieldFormat = time.RFC3339Nano
+
 	log.Logger = log.Output(zerolog.ConsoleWriter{
-		Out:     zerolog.SyncWriter(f),
-		NoColor: true,
-		// Human-friendly timestamp with milliseconds
-		FormatTimestamp: func(t any) string {
-			switch tt := t.(type) {
-			case string:
-				return tt
-			case time.Time:
-				return tt.Format("2006-01-02 15:04:05.000")
-			default:
-				return ""
-			}
-		},
+		Out:        zerolog.SyncWriter(f),
+		NoColor:    true,
+		TimeFormat: "2006-01-02T15:04:05.000000000Z07:00",
 	})
 
 	return f, nil
