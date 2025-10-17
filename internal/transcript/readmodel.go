@@ -69,9 +69,32 @@ type MemReadModel struct {
 	subs   []chan Delta
 	// For first paint only; published rarely via PublishInitial.
 	snap atomic.Value // stores Slice
+	opts memReadModelOpts
 }
 
-func NewMemReadModel() *MemReadModel { return &MemReadModel{} }
+type memReadModelOpts struct {
+	subBufCap int
+}
+
+type memReadModelOptFn func(*memReadModelOpts)
+
+func NewMemReadModel(opts ...memReadModelOptFn) *MemReadModel {
+	o := &memReadModelOpts{
+		subBufCap: 16,
+	}
+	for _, opt := range opts {
+		opt(o)
+	}
+
+	return &MemReadModel{opts: *o}
+}
+
+func WithDefaultBuffer(n int) memReadModelOptFn {
+	if n < 1 {
+		n = 1
+	}
+	return func(o *memReadModelOpts) { o.subBufCap = n }
+}
 
 func (m *MemReadModel) Snapshot() Slice {
 	v := m.snap.Load()
@@ -92,7 +115,11 @@ func (m *MemReadModel) Snapshot() Slice {
 func (m *MemReadModel) Set(s Slice) { m.snap.Store(s) }
 
 func (m *MemReadModel) Subscribe(ctx context.Context) <-chan Delta {
-	ch := make(chan Delta, 1)
+	return m.SubscribeWithCap(ctx, m.opts.subBufCap)
+}
+
+func (m *MemReadModel) SubscribeWithCap(ctx context.Context, cap int) <-chan Delta {
+	ch := make(chan Delta, cap)
 	m.subsMu.Lock()
 	m.subs = append(m.subs, ch)
 	m.subsMu.Unlock()

@@ -93,7 +93,8 @@ func TestPublishDelta_DoesNotBlockWhenSubscriberBufferFull_CoalescesToSingleSign
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	sub := m.Subscribe(ctx)
+	// Explicitly use a buffer of 1 to ensure coalescing semantics
+	sub := m.SubscribeWithCap(ctx, 1)
 
 	// Publish twice without reading; second send should be dropped (non-blocking) due to full buffer
 	m.Publish(Delta{})
@@ -242,7 +243,8 @@ func TestNotificationDoesNotAccumulateBeyondBuffer(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	ch := m.Subscribe(ctx)
+	// Explicitly use a buffer of 1 to ensure at most 1 queued notification
+	ch := m.SubscribeWithCap(ctx, 1)
 
 	// Burst of publishes; buffer size is 1, non-blocking send with default ensures at most 1 queued
 	for i := range 100 {
@@ -253,5 +255,38 @@ func TestNotificationDoesNotAccumulateBeyondBuffer(t *testing.T) {
 	// Exactly one pending notification expected
 	if n := drainDeltas(ch); n != 1 {
 		t.Fatalf("expected buffer to coalesce to 1 notification, got %d", n)
+	}
+}
+
+func TestSubscribeWithCap_RespectsChannelCapacity(t *testing.T) {
+	m := NewMemReadModel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Use a larger buffer and verify that at most 'cap' notifications accumulate
+	const capSize = 3
+	ch := m.SubscribeWithCap(ctx, capSize)
+
+	for i := 0; i < 10; i++ {
+		m.Publish(Delta{})
+	}
+
+	if n := drainDeltas(ch); n != capSize {
+		t.Fatalf("expected up to %d queued notifications, got %d", capSize, n)
+	}
+}
+
+func TestNewMemReadModel_WithDefaultBuffer_ConfiguresSubscribeCapacity(t *testing.T) {
+	const defaultCap = 5
+	m := NewMemReadModel(WithDefaultBuffer(defaultCap))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	ch := m.Subscribe(ctx)
+	for i := 0; i < 20; i++ {
+		m.Publish(Delta{})
+	}
+	if n := drainDeltas(ch); n != defaultCap {
+		t.Fatalf("expected default buffer capacity of %d, got %d", defaultCap, n)
 	}
 }
