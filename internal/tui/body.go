@@ -191,8 +191,14 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		m.input.SetUsage(m.last.tokens, m.last.messages)
 	}
 
-	if d.Busy != nil && m.last.busy != *d.Busy {
-		m.last.busy = *d.Busy
+	nextBusy := (func() bool {
+		if d.Busy == nil {
+			return false
+		}
+		return *d.Busy
+	})()
+	if m.last.busy != nextBusy {
+		m.last.busy = nextBusy
 		cb.Append(m.input.SetSpinner(m.last.busy))
 	}
 
