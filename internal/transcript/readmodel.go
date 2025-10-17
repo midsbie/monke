@@ -32,6 +32,7 @@ type Delta struct {
 	Msgs           *struct{ User, Asst, Tool int }
 	OpenAsstAppend string
 	OpenAsstReset  bool
+	Full           bool // true when delta represents a full snapshot refresh
 }
 
 // AsDelta converts a full snapshot into a Delta representing the entire state
@@ -45,7 +46,8 @@ func (s Slice) AsDelta() Delta {
 		Usage:          func() *types.TokenUsage { u := s.Usage; return &u }(),
 		Msgs:           func() *struct{ User, Asst, Tool int } { m := s.Msgs; return &m }(),
 		OpenAsstAppend: s.OpenAssistant,
-		OpenAsstReset:  false,
+		OpenAsstReset:  true,
+		Full:           true,
 	}
 	copy(d.Appended, s.Items)
 	return d

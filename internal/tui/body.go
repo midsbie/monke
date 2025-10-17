@@ -66,7 +66,7 @@ func (m *Body) Init() tea.Cmd {
 func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
 
-	log.Trace().Interface("msg", msg).Msg("Body Update")
+	log.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -135,7 +135,27 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 	cb := NewCmdBuilder()
 	changed := false
 
-	// Appended
+	// Full snapshot refresh replaces current content and open assistant buffer.
+	if d.Full {
+		if len(d.Updated) > 0 {
+			log.Warn().Int("count", len(d.Updated)).Msg("Full delta update cannot contain updated entries")
+			d.Updated = nil
+		}
+
+		if !d.OpenAsstReset {
+			log.Warn().Msg("Full delta update must reset open assistant buffer")
+			d.OpenAsstReset = true
+		}
+
+		m.rendered = m.rendered[:0]
+		if cap(m.rendered) < len(d.Appended) {
+			m.rendered = make([]string, 0, len(d.Appended))
+		}
+
+		// Always force viewport refresh
+		changed = true
+	}
+
 	if len(d.Appended) > 0 {
 		for _, e := range d.Appended {
 			m.rendered = append(m.rendered, m.renderEntry(e))
@@ -143,7 +163,6 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		changed = true
 	}
 
-	// Updated
 	if len(d.Updated) > 0 {
 		for idx, e := range d.Updated {
 			if idx >= 0 && idx < len(m.rendered) {
@@ -153,14 +172,12 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		}
 	}
 
-	// Open assistant streaming
-	if d.OpenAsstAppend != "" {
-		m.openAsstBuf.WriteString(d.OpenAsstAppend)
-		changed = true
-	}
-
 	if d.OpenAsstReset {
 		m.openAsstBuf.Reset()
+		changed = true
+	}
+	if d.OpenAsstAppend != "" {
+		m.openAsstBuf.WriteString(d.OpenAsstAppend)
 		changed = true
 	}
 
@@ -193,8 +210,6 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		m.last.lineCount = CountLines(content)
 		m.recalcLayout()
 		log.Trace().Int("lines", m.last.lineCount).Msg("Viewport content updated")
-	} else {
-		log.Trace().Msg("No changes to viewport content")
 	}
 
 	return cb.Batch()

@@ -16,7 +16,6 @@ type Txn struct {
 	dirty bool
 }
 
-// Generic entry append; adjusts counters by kind.
 func (tx *Txn) AddEntry(e transcript.Entry) {
 	switch v := e.(type) {
 	case transcript.User:
@@ -58,7 +57,6 @@ func (tx *Txn) AddEntry(e transcript.Entry) {
 	tx.dirty = true
 }
 
-// Assistant streaming helpers
 func (tx *Txn) OpenAssistantAppend(s string) {
 	if s == "" {
 		return
@@ -90,7 +88,6 @@ func (tx *Txn) OpenAssistantClose(at time.Time) {
 	})
 }
 
-// Convenience typed appenders to avoid constructing entries with dummy IDs
 func (tx *Txn) AddSystem(text string, at time.Time) {
 	tx.mutate(func() {
 		ent := transcript.NewSystemEntry(tx.p.nextEntryID(), text, at)
@@ -117,14 +114,15 @@ func (tx *Txn) AddError(msg string, at time.Time) {
 }
 
 func (tx *Txn) AddStatus(reason types.StopReason, at time.Time) {
+	// Before appending status, finalize any running tools so Busy can drop to false.
+	tx.cancelActiveTools("Cancelled", at)
+
 	tx.mutate(func() {
 		ent := transcript.NewStatusEntry(tx.p.nextEntryID(), reason, at)
 		tx.p.items = append(tx.p.items, ent)
 		tx.d.Appended = append(tx.d.Appended, ent)
 	})
 }
-
-// Tool lifecycle
 
 func (tx *Txn) ToolAuthPending(callID, name, preview string, at time.Time) {
 	tx.mutate(func() {
@@ -240,6 +238,29 @@ func (tx *Txn) updateTool(d *transcript.Delta, t *transcript.Tool, idx int) {
 func (tx *Txn) mutate(fn func()) {
 	fn()
 	tx.dirty = true
+}
+
+// cancelActiveTools marks any active tool entries as done with a summary and
+// removes them from the active set. Safe under projector mutex via Txn.
+func (tx *Txn) cancelActiveTools(summary string, at time.Time) {
+	if len(tx.p.activeTools) == 0 {
+		return
+	}
+
+	for callID, idx := range tx.p.activeTools {
+		if t, ok := tx.p.items[idx].(transcript.Tool); ok {
+			// Only update running/pending tools
+			if t.State.IsRunning() {
+				t.State = transcript.ToolDone
+				if t.Summary == "" {
+					t.Summary = summary
+				}
+				t.At = at
+				tx.updateTool(&tx.d, &t, idx)
+			}
+		}
+		delete(tx.p.activeTools, callID)
+	}
 }
 
 // anyToolRunning reports whether any active tool is in a running/pending state.
