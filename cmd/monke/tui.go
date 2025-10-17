@@ -91,7 +91,8 @@ func (app *App) runTUI(parent context.Context) error {
 
 Type /help for a list of commands or just start asking questions.`, time.Now())
 	})
-	app.initSeedEvents(projr)
+
+	go app.initSeedEvents(projr)
 
 	if err := ui.Run(ctx); err != nil {
 		return err
