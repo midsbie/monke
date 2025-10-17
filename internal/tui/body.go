@@ -15,8 +15,8 @@ const maxInputHeight = 10
 
 type snapshot struct {
 	lineCount int
-	usage     types.TokenUsage
-	msgs      struct{ User, Asst, Tool int }
+	tokens    types.TokenUsage
+	messages  types.MessageCounters
 	busy      bool
 }
 
@@ -181,22 +181,14 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		changed = true
 	}
 
-	// Header updates (nil-safe; coalesce into last and then render)
 	if d.Usage != nil {
-		m.last.usage = *d.Usage
+		m.last.tokens = *d.Usage
 	}
 	if d.Msgs != nil {
-		m.last.msgs = *d.Msgs
+		m.last.messages = *d.Msgs
 	}
 	if d.Usage != nil || d.Msgs != nil {
-		m.input.SetUsage(
-			m.last.usage.Input,
-			m.last.usage.Output,
-			m.last.usage.Cached,
-			m.last.msgs.User,
-			m.last.msgs.Asst,
-			m.last.msgs.Tool,
-		)
+		m.input.SetUsage(m.last.tokens, m.last.messages)
 	}
 
 	if d.Busy != nil && m.last.busy != *d.Busy {

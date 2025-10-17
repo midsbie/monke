@@ -33,7 +33,7 @@ type deltaProjector struct {
 	activeTools map[string]int // corrID -> index in items
 	busy        bool
 	usage       types.TokenUsage
-	msgs        struct{ User, Asst, Tool int }
+	msgs        types.MessageCounters
 }
 
 func NewSimple() Projector {
@@ -57,7 +57,7 @@ func (p *deltaProjector) Reset() {
 		p.activeTools = make(map[string]int)
 		p.busy = false
 		p.usage = types.TokenUsage{}
-		p.msgs = struct{ User, Asst, Tool int }{}
+		p.msgs = types.MessageCounters{}
 	})
 }
 

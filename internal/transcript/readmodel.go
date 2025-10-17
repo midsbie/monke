@@ -19,7 +19,7 @@ type Slice struct {
 	// Derived UI-friendly signals
 	Busy          bool
 	Usage         types.TokenUsage
-	Msgs          struct{ User, Asst, Tool int }
+	Msgs          types.MessageCounters
 	OpenAssistant string // current open assistant text (not yet finalized)
 }
 
@@ -29,7 +29,7 @@ type Delta struct {
 	Updated        map[int]Entry // sparse in-place updates by index
 	Busy           *bool
 	Usage          *types.TokenUsage
-	Msgs           *struct{ User, Asst, Tool int }
+	Msgs           *types.MessageCounters
 	OpenAsstAppend string
 	OpenAsstReset  bool
 	Full           bool // true when delta represents a full snapshot refresh
@@ -44,7 +44,7 @@ func (s Slice) AsDelta() Delta {
 		Updated:        nil,
 		Busy:           func() *bool { b := s.Busy; return &b }(),
 		Usage:          func() *types.TokenUsage { u := s.Usage; return &u }(),
-		Msgs:           func() *struct{ User, Asst, Tool int } { m := s.Msgs; return &m }(),
+		Msgs:           func() *types.MessageCounters { m := s.Msgs; return &m }(),
 		OpenAsstAppend: s.OpenAssistant,
 		OpenAsstReset:  true,
 		Full:           true,

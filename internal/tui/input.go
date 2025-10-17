@@ -24,8 +24,8 @@ type InputArea struct {
 
 	header string
 	usage  struct {
-		In, Out, Cached              int
-		MsgsUser, MsgsAsst, MsgsTool int
+		tokens   types.TokenUsage
+		messages types.MessageCounters
 	}
 
 	onSubmit func(s string) tea.Cmd
@@ -163,15 +163,15 @@ func (m *InputArea) SetWidth(w int) {
 
 func (m *InputArea) updateHeader() {
 	m.header = fmt.Sprintf("[m:%d][a:%d][t:%d]  [i:%d][o:%d][c:%d]",
-		m.usage.MsgsUser, m.usage.MsgsAsst, m.usage.MsgsTool,
-		m.usage.In, m.usage.Out, m.usage.Cached,
+		m.usage.messages.User, m.usage.messages.Assistant, m.usage.messages.Tools,
+		m.usage.tokens.Input, m.usage.tokens.Output, m.usage.tokens.Cached,
 	)
 }
 
 // SetUsage sets token usage and message counts.
-func (m *InputArea) SetUsage(in, out, cached, msgsUser, msgsAsst, msgsTool int) {
-	m.usage.In, m.usage.Out, m.usage.Cached = in, out, cached
-	m.usage.MsgsUser, m.usage.MsgsAsst, m.usage.MsgsTool = msgsUser, msgsAsst, msgsTool
+func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCounters) {
+	m.usage.tokens = tokens
+	m.usage.messages = messages
 	m.updateHeader()
 }
 

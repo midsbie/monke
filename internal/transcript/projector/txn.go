@@ -28,7 +28,7 @@ func (tx *Txn) AddEntry(e transcript.Entry) {
 		ent := transcript.NewAssistant(tx.p.nextEntryID(), v.Text, v.At)
 		tx.p.items = append(tx.p.items, ent)
 		tx.d.Appended = append(tx.d.Appended, ent)
-		tx.p.msgs.Asst++
+		tx.p.msgs.Assistant++
 
 	case transcript.SystemEntry:
 		ent := transcript.NewSystemEntry(tx.p.nextEntryID(), v.Text, v.At)
@@ -84,7 +84,7 @@ func (tx *Txn) OpenAssistantClose(at time.Time) {
 		tx.d.Appended = append(tx.d.Appended, ent)
 		tx.p.openAsst = nil
 		tx.d.OpenAsstReset = true
-		tx.p.msgs.Asst++
+		tx.p.msgs.Assistant++
 	})
 }
 
@@ -181,7 +181,7 @@ func (tx *Txn) ToolResult(callID, name, summary, output string, ms int64, metric
 		t.At = at
 		tx.updateTool(&tx.d, t, idx)
 		delete(tx.p.activeTools, callID)
-		tx.p.msgs.Tool++
+		tx.p.msgs.Tools++
 	})
 }
 
