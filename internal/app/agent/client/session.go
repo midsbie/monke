@@ -44,15 +44,14 @@ func (s *session) ID() string { return s.id }
 // Prompt sends a text prompt via the upstream interface using app-native types.
 // For backward compatibility, it returns types.Status (mapped from StopCode).
 func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, error) {
-	// Build app-native prompt blocks (no ACP dependency)
 	blocks := []Block{TextBlock{Text: text}}
 
-	status, err := s.up.SendPrompt(ctx, blocks)
+	sr, err := s.up.SendPrompt(ctx, blocks)
 	if err != nil {
 		return types.StopReasonUnknown, err
 	}
 
-	return status, nil
+	return sr, nil
 }
 
 func (s *session) Close() error {
