@@ -171,6 +171,8 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector
 				// Also project the event so the UI shows pending tool
 			}
 
+			logger.Trace().Str("type", fmt.Sprintf("%T", ev)).Interface("event", ev).
+				Msg("Forwarding event to projector")
 			proj.Apply([]events.Event{ev})
 		}
 	}

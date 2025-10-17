@@ -104,6 +104,7 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 	// If no effective change, skip publish
 	if !tx.dirty {
 		p.mu.Unlock()
+		log.Trace().Msg("no changes in projector update; skipping delta publish")
 		return
 	}
 
@@ -113,11 +114,13 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 	p.mu.Unlock()
 
 	if !committed {
+		log.Trace().Msg("projector update not committed; skipping delta publish")
 		return
 	}
 
 	p.rm.Set(snap)
 	p.rm.Publish(delta)
+	log.Trace().Msg("projector update committed and delta published")
 }
 
 // Apply maps canonical events to a single transactional update
