@@ -87,35 +87,6 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 	}
 }
 
-func extractToolName(toolCall acp.ToolCallUpdate) string {
-	// If Title is provided, use it
-	if toolCall.Title != nil && *toolCall.Title != "" {
-		return *toolCall.Title
-	}
-
-	// Otherwise use the tool call ID as fallback
-	return string(toolCall.ToolCallId)
-}
-
-func extractPreview(toolCall acp.ToolCallUpdate) string {
-	// If Title is provided, use it as preview
-	if toolCall.Title != nil && *toolCall.Title != "" {
-		return *toolCall.Title
-	}
-
-	// Try to extract text from Content blocks
-	if len(toolCall.Content) > 0 {
-		for _, content := range toolCall.Content {
-			if content.Content != nil && content.Content.Content.Text != nil {
-				return content.Content.Content.Text.Text
-			}
-		}
-	}
-
-	// Fallback to tool call ID
-	return string(toolCall.ToolCallId)
-}
-
 func (s *ClientSessionAdapter) SessionUpdate(ctx context.Context, params acp.SessionNotification) error {
 	events := mappings.ACPNotificationToAgentEvents(params)
 	if len(events) == 0 {
@@ -155,4 +126,33 @@ func (s *ClientSessionAdapter) Close() error {
 
 func (s *ClientSessionAdapter) AppSession() appclient.ClientSession {
 	return s.sess
+}
+
+func extractToolName(toolCall acp.ToolCallUpdate) string {
+	// If Title is provided, use it
+	if toolCall.Title != nil && *toolCall.Title != "" {
+		return *toolCall.Title
+	}
+
+	// Otherwise use the tool call ID as fallback
+	return string(toolCall.ToolCallId)
+}
+
+func extractPreview(toolCall acp.ToolCallUpdate) string {
+	// If Title is provided, use it as preview
+	if toolCall.Title != nil && *toolCall.Title != "" {
+		return *toolCall.Title
+	}
+
+	// Try to extract text from Content blocks
+	if len(toolCall.Content) > 0 {
+		for _, content := range toolCall.Content {
+			if content.Content != nil && content.Content.Content.Text != nil {
+				return content.Content.Content.Text.Text
+			}
+		}
+	}
+
+	// Fallback to tool call ID
+	return string(toolCall.ToolCallId)
 }
