@@ -13,6 +13,7 @@ import (
 )
 
 var seededEvents = map[string]func(projector.Projector, time.Time){
+	"burst":   seedEventsBurst,
 	"error":   seedEventsWithError,
 	"minimal": seedEventsMinimal,
 	"complex": seedEventsComplex,
@@ -74,6 +75,20 @@ func seedEventsWithError(proj projector.Projector, now time.Time) {
 	now = now.Add(50 * time.Millisecond)
 
 	proj.Apply([]events.Event{events.TerminatedEvent{At: now, StopReason: types.StopReasonEndTurn}})
+}
+
+func seedEventsBurst(proj projector.Projector, _ time.Time) {
+	proj.Apply([]events.Event{events.AssistantChunkEvent{At: time.Now(), Text: "Let me try to read a configuration file that might not exist."}})
+	proj.Apply([]events.Event{events.AssistantDoneEvent{At: time.Now()}})
+	proj.Apply([]events.Event{events.ToolCallStartEvent{At: time.Now(), CallID: "corr-003", Name: "Read file", Preview: "head -c 32768 config.yaml"}})
+	proj.Apply([]events.Event{events.ErrorEvent{At: time.Now(), Message: "file not found: config.yaml", Code: events.ErrorCodeUnknown}})
+	proj.Apply([]events.Event{events.AssistantChunkEvent{At: time.Now(), Text: "I encountered an error reading that file. Let me try an alternative approach using find to locate config files."}})
+	proj.Apply([]events.Event{events.AssistantDoneEvent{At: time.Now()}})
+	proj.Apply([]events.Event{events.ToolCallStartEvent{At: time.Now(), CallID: "corr-004", Name: "Find files", Preview: "find . -type f -name '*config*'"}})
+	proj.Apply([]events.Event{events.ToolResultEvent{At: time.Now(), CallID: "corr-004", Name: "Find files", Summary: "Found 3 files", Duration: 89 * time.Millisecond, Metrics: map[string]int{"files": 3}}})
+	proj.Apply([]events.Event{events.AssistantChunkEvent{At: time.Now(), Text: "I found several config-related files. Let me check the .monke.yaml.example file instead."}})
+	proj.Apply([]events.Event{events.AssistantDoneEvent{At: time.Now()}})
+	proj.Apply([]events.Event{events.TerminatedEvent{At: time.Now(), StopReason: types.StopReasonEndTurn}})
 }
 
 func seedEventsComplex(proj projector.Projector, now time.Time) {
