@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/types"
+	"github.com/rs/zerolog/log"
 )
 
 // InputArea is a composite input component that renders a header with usage counts,
@@ -18,9 +20,8 @@ type InputArea struct {
 	enabled bool
 	keymap  KeyMap
 
-	ta       textarea.Model
-	sp       spinner.Model
-	spActive bool
+	ta textarea.Model
+	sp *spinner.Model
 
 	header string
 	usage  struct {
@@ -41,13 +42,9 @@ func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
 	ta.MaxHeight = maxInputHeight
 	ta.Focus()
 
-	sp := spinner.New()
-	sp.Spinner = spinner.Dot
-
 	m := &InputArea{
 		keymap:   DefaultKeyMap(),
 		ta:       ta,
-		sp:       sp,
 		enabled:  true,
 		onSubmit: onSubmit,
 	}
@@ -98,10 +95,12 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	}
 
-	cb.Collect(func() (cmd tea.Cmd) {
-		m.sp, cmd = m.sp.Update(msg)
-		return cmd
-	})
+	if m.sp != nil {
+		cb.Collect(func() (cmd tea.Cmd) {
+			*m.sp, cmd = m.sp.Update(msg)
+			return cmd
+		})
+	}
 
 	return m, cb.Batch()
 }
@@ -109,7 +108,7 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *InputArea) View() string {
 	header := m.header
 
-	if m.spActive {
+	if m.sp != nil {
 		// disabled -> waiting; enabled -> thinking
 		label := func() string {
 			if m.enabled {
@@ -177,14 +176,23 @@ func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 
 // SetSpinner toggles spinner state; returns a command to start ticking when enabling.
 func (m *InputArea) SetSpinner(on bool) tea.Cmd {
-	if on && !m.spActive {
-		m.spActive = true
+	if on {
+		if m.sp != nil {
+			return nil
+		}
+
+		log.Debug().Bool("on", on).Msg("Enabling spinner")
+		sp := spinner.New()
+		m.sp = &sp
+		m.sp.Spinner = spinner.Dot
+
 		return m.sp.Tick
-	}
-	if !on && m.spActive {
-		m.spActive = false
+	} else if m.sp == nil {
 		return nil
 	}
+
+	log.Debug().Bool("on", on).Msg("Disabling spinner")
+	m.sp = nil
 	return nil
 }
 
