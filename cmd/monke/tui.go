@@ -9,6 +9,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/midsbie/monke/cmd/monke/internal/currentprompt"
 	clientadapter "github.com/midsbie/monke/internal/adapters/acp/client"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
 	"github.com/midsbie/monke/internal/commands"
@@ -60,7 +61,7 @@ func (es *embeddedSession) Close() {
 type App struct {
 	cancel        context.CancelCauseFunc
 	ui            *tui.AppUI
-	currentPrompt currentPrompt
+	currentPrompt currentprompt.CurrentPrompt
 }
 
 func (app *App) runTUI(parent context.Context) error {
