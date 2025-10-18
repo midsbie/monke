@@ -2,7 +2,9 @@ package types
 
 // TokenUsage represents model token consumption.
 type TokenUsage struct {
-	Input, Cached, Output int
+	Input  int `json:"input"`
+	Cached int `json:"cached"`
+	Output int `json:"output"`
 }
 
 type MessageCounters struct {

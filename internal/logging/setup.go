@@ -36,3 +36,15 @@ func SetupLogger(path string) (io.Closer, error) {
 
 	return f, nil
 }
+
+func Sub(component string, with ...func(zerolog.Context) zerolog.Context) zerolog.Logger {
+	return SubLogger(log.Logger, component, with...)
+}
+
+func SubLogger(logger zerolog.Logger, component string, with ...func(zerolog.Context) zerolog.Context) zerolog.Logger {
+	l := logger.With().Str("component", component)
+	for _, w := range with {
+		l = w(l)
+	}
+	return l.Logger()
+}

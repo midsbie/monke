@@ -1,11 +1,13 @@
 package projector
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/midsbie/monke/internal/events"
+	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/rs/zerolog/log"
@@ -26,6 +28,7 @@ type deltaProjector struct {
 	mu sync.Mutex
 	rm *transcript.MemReadModel // we'll access via interface though
 	// derived state
+	inTurn      bool
 	items       []transcript.Entry
 	epoch       uint32
 	nextSeq     uint32
@@ -82,8 +85,7 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 		fn(tx)
 	}
 
-	// Derive Busy and include header fields if changed
-	p.busy = tx.anyToolRunning() || p.openAsst != nil
+	p.busy = p.inTurn // tx.anyToolRunning() || p.openAsst != nil
 	busy := p.busy
 	tx.d.Busy = &busy
 	if !tx.dirty {
@@ -129,9 +131,20 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 		return
 	}
 
+	logger := logging.Sub("deltaProjector.Apply")
 	p.Update(func(tx *Txn) {
 		for _, ev := range evs {
+			logger.Trace().
+				Interface("event", ev).
+				Str("type", fmt.Sprintf("%T", ev)).Msg("Applying event")
+
 			switch e := ev.(type) {
+			case events.TurnBeginEvent:
+				tx.BeginTurn(e.At)
+
+			case events.TurnEndEvent:
+				tx.EndTurn(e.At, e.StopReason)
+
 			case events.SystemEvent:
 				tx.AddSystem(e.Text, e.At)
 
@@ -147,32 +160,17 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 					tx.SetUsage(*e.Meta.Usage)
 				}
 
-			case events.AssistantDoneEvent:
-				tx.OpenAssistantClose(func() time.Time {
-					if e.At.IsZero() {
-						return time.Now()
-					}
-					return e.At
-				}())
-				if e.Meta != nil && e.Meta.Usage != nil {
-					tx.SetUsage(*e.Meta.Usage)
-				}
-
 			case events.ToolAuthRequestEvent:
+				tx.OpenAssistantClose(time.Now())
 				tx.ToolAuthPending(e.CallID, e.Name, e.Preview, e.At)
 
 			case events.ToolCallStartEvent:
+				tx.OpenAssistantClose(time.Now())
 				tx.ToolStart(e.CallID, e.Name, e.Preview, e.At)
 
 			case events.ToolResultEvent:
-				ms := int64(0)
-				if e.Duration > 0 {
-					ms = e.Duration.Milliseconds()
-				}
-				tx.ToolResult(e.CallID, e.Name, e.Summary, e.Output, ms, e.Metrics, e.At)
-
-			case events.UsageUpdateEvent:
-				tx.SetUsage(e.Usage)
+				tx.OpenAssistantClose(time.Now())
+				tx.ToolResult(e.CallID, e.Name, e.Summary, e.Output, e.Metrics, e.At)
 
 			case events.ErrorEvent:
 				tx.AddError(func() string {
@@ -181,9 +179,6 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 					}
 					return e.Message
 				}(), e.At)
-
-			case events.TerminatedEvent:
-				tx.AddStatus(e.StopReason, e.At)
 
 			default:
 				log.Warn().Interface("event", e).Msg("unhandled event type in projector apply")

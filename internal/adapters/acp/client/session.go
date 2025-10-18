@@ -3,7 +3,6 @@ package acpclient
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/coder/acp-go-sdk"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
@@ -52,14 +51,7 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 	name := extractToolName(params.ToolCall)
 	preview := extractPreview(params.ToolCall)
 
-	ev := events.ToolAuthRequestEvent{
-		At:      time.Now(),
-		Round:   0, // TODO: track round properly if needed
-		CallID:  callID,
-		Name:    name,
-		Preview: preview,
-	}
-	if err := s.bus.Publish(ev); err != nil {
+	if err := s.bus.Publish(events.NewToolAuthRequest(callID, name, preview)); err != nil {
 		return acp.RequestPermissionResponse{}, fmt.Errorf("failed to publish auth request: %w", err)
 	}
 

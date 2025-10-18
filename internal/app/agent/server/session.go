@@ -28,6 +28,7 @@ type serverSession struct {
 	turn   *turn
 }
 
+// newServerSession creates a new session instance.
 func newServerSession(ctx context.Context, id string, ag turnStreamer, auth agent.Authorizer) *serverSession {
 	ctx, cancel := context.WithCancel(ctx)
 	return &serverSession{
@@ -39,10 +40,12 @@ func newServerSession(ctx context.Context, id string, ag turnStreamer, auth agen
 	}
 }
 
+// ID returns the session's unique identifier.
 func (s *serverSession) ID() string {
 	return s.id
 }
 
+// StartTurn starts a new turn with the given user text.
 func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Turn, error) {
 	s.mu.Lock()
 	if s.closed {
@@ -68,7 +71,6 @@ func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Tu
 	s.turn = t
 	s.mu.Unlock()
 
-	// cleanup hook - wait for completion, then release context
 	go func(t *turn, cancel context.CancelFunc) {
 		_ = t.Wait() // wait for natural completion
 		cancel()     // then release the turn-scoped context
@@ -82,8 +84,8 @@ func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Tu
 	return t, nil
 }
 
+// Cancel cancels the active turn, if any.
 func (s *serverSession) Cancel() {
-	// Cancel only the active turn, not the entire session
 	s.mu.Lock()
 	t := s.turn
 	s.mu.Unlock()
@@ -92,6 +94,7 @@ func (s *serverSession) Cancel() {
 	}
 }
 
+// Close closes the session, cancelling any active turn.
 func (s *serverSession) Close() error {
 	s.mu.Lock()
 	if s.closed {

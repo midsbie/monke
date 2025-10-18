@@ -14,6 +14,7 @@ import (
 	"github.com/midsbie/monke/internal/commands"
 	"github.com/midsbie/monke/internal/events"
 	infrafs "github.com/midsbie/monke/internal/infra/fs"
+	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/internal/transcript/projector"
 	"github.com/midsbie/monke/internal/tui"
@@ -58,6 +59,7 @@ func (es *embeddedSession) Close() {
 
 type App struct {
 	cancel context.CancelCauseFunc
+	ui     *tui.AppUI
 }
 
 func (app *App) runTUI(parent context.Context) error {
@@ -76,10 +78,11 @@ func (app *App) runTUI(parent context.Context) error {
 		return err
 	}
 
+	app.ui = ui
 	deps := commands.Deps{
 		Prompts: es.d.promptsLoader,
 		Bus:     es.c.sess.Bus(),
-		OnQuit:  func() { app.cancel(ErrQuit); ui.Close() },
+		OnQuit:  app.quit,
 	}
 	router := commands.NewRouter(deps)
 
@@ -139,7 +142,6 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 func (app *App) initUI() (*tui.AppUI, projector.Projector, error) {
 	projr := projector.NewSimple()
 
-	// Build TUI facade with read model
 	ui, err := tui.New(projr.ReadModel())
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to initialize TUI: %w", err)
@@ -148,7 +150,7 @@ func (app *App) initUI() (*tui.AppUI, projector.Projector, error) {
 }
 
 func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector.Projector, c *client) {
-	logger := log.With().Str("component", "App.forwardEvents").Logger()
+	logger := logging.Sub("App.forwardEvents")
 	logger.Info().Msg("Starting")
 	defer logger.Info().Msg("Exiting")
 
@@ -180,7 +182,7 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector
 }
 
 func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, c *client) {
-	logger := log.With().Str("component", "App.processIntents").Logger()
+	logger := logging.Sub("App.processIntents")
 	logger.Info().Msg("Starting")
 	defer logger.Info().Msg("Exiting")
 
@@ -199,25 +201,42 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 			switch it := in.(type) {
 			case tui.QuitIntent:
 				logger.Info().Msg("Quit intent received")
-				app.cancel(ErrQuit)
-				ui.Close()
+				app.quit()
 
 			case tui.CommandLineIntent:
 				logger.Debug().Str("text", it.Text).Msg("Command line intent received")
-				// Echo the command into the transcript for user visibility
-				_ = c.sess.Bus().Publish(events.UserTextEvent{At: time.Now(), Text: it.Text})
-				_ = router.Exec(ctx, it.Text)
+				if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
+					logger.Error().Err(err).Msg("Failed to publish user text event")
+					return
+				}
+
+				if err := router.Exec(ctx, it.Text); err != nil {
+					logger.Error().Err(err).Str("command", it.Text).Msg("Command execution failed")
+					return
+				}
 
 			case tui.SubmitTextIntent:
 				logger.Debug().Str("text", it.Text).Msg("Submit text intent received")
-				_ = c.sess.Bus().Publish(events.UserTextEvent{At: time.Now(), Text: it.Text})
+				if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
+					logger.Error().Err(err).Msg("Failed to publish user text event")
+					return
+				}
 
 				pctx, pcancel := context.WithCancel(ctx)
 				defer pcancel()
+
+				if err := c.sess.Bus().Publish(events.NewTurnBegin()); err != nil {
+					logger.Error().Err(err).Msg("Failed to publish TurnBegin event")
+					return
+				}
+
 				sr, err := c.sess.Prompt(pctx, it.Text)
 				if err != nil {
 					logger.Error().Err(err).Msg("Prompt failed")
-					_ = c.sess.Bus().Publish(events.ErrorEvent{At: time.Now(), Message: err.Error(), Code: events.ErrorCodeUnknown})
+					if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil)); err2 != nil {
+						logger.Warn().Err(err2).Msg("Failed to publish Error event")
+					}
+
 					sr = types.StopReasonCancelled
 				} else {
 					logger.Debug().
@@ -225,16 +244,21 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 						Msg("Prompt completed")
 				}
 
-				c.sess.Bus().Publish(events.TerminatedEvent{
-					At:         time.Now(),
-					StopReason: sr,
-				})
+				if err := c.sess.Bus().Publish(events.NewTurnEnd(sr)); err != nil {
+					logger.Error().Err(err).Msg("Failed to publish TurnEnd event")
+					return
+				}
 
 			default:
 				logger.Warn().Interface("intent", in).Msg("Unknown intent type; ignoring")
 			}
 		}
 	}
+}
+
+func (app *App) quit() {
+	app.cancel(ErrQuit)
+	app.ui.Close()
 }
 
 type client struct {

@@ -9,8 +9,10 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/internal/app/agent"
 	"github.com/midsbie/monke/internal/events"
+	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/pkg/acp/server"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
 
@@ -52,7 +54,8 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
 
-	logger := log.With().Str("component", "SessionAdapter.Prompt").Str("session_id", s.sess.ID()).Logger()
+	logger := logging.Sub("SessionAdapter.Prompt",
+		func(l zerolog.Context) zerolog.Context { return l.Str("session_id", s.sess.ID()) })
 
 	defer func() {
 		logger.Info().Msg("Turn ending")
@@ -98,38 +101,23 @@ func (s *SessionAdapter) SetModel(ctx context.Context, params acp.SetSessionMode
 }
 
 func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev events.Event) error {
-	var update *acp.SessionUpdate
-	switch e := ev.(type) {
-	case events.AssistantChunkEvent:
-		if e.Text != "" {
-			update = mappings.EventToACPUpdate(e)
-		}
-
-	case events.ToolCallStartEvent, events.ToolResultEvent:
-		update = mappings.EventToACPUpdate(e)
-
-	case events.ErrorEvent:
-		msg := fmt.Sprintf("Error: %s", e.Message)
-		if e.Code != "" {
-			msg = fmt.Sprintf("Error [%s]: %s", e.Code, e.Message)
-		}
-		u := acp.UpdateAgentMessageText(msg)
-		update = &u
-
-	case events.TerminatedEvent:
-		// This event now signals the end, the main loop will handle it.
-		return nil
-
-	default:
-		log.Warn().Interface("event", e).Msg("Unhandled agent event type")
+	t, ok := ev.(events.Transportable)
+	if !ok {
+		// local-only events are intentionally not transported
 		return nil
 	}
 
-	if update != nil {
-		return s.conn.SessionUpdate(ctx, acp.SessionNotification{SessionId: acp.SessionId(sessionID), Update: *update})
+	upd, meta := mappings.EventToACPUpdate(t)
+	if upd == nil {
+		log.Warn().Interface("event", ev).Msg("Unhandled agent event type")
+		return nil
 	}
 
-	return nil
+	return s.conn.SessionUpdate(ctx, acp.SessionNotification{
+		SessionId: acp.SessionId(sessionID),
+		Update:    *upd,
+		Meta:      meta,
+	})
 }
 
 // promptBlocksToText flattens ACP content blocks into a simple user text.

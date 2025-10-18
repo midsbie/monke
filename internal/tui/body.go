@@ -245,13 +245,15 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 			}
 			return styleTool.Render(lb.String())
 
-		case transcript.ToolDone:
+		case transcript.ToolDone, transcript.ToolCanceled:
 			var lb StringBuilder
 			lb.Write(fmt.Sprintf("• [%s] ", v.Name))
 			lb.Write(v.Summary)
-			if v.Ms > 0 {
-				lb.Write(fmt.Sprintf("(%dms)", v.Ms))
+			ms := v.Duration().Milliseconds()
+			if ms > 0 {
+				lb.Write(fmt.Sprintf(" (%dms)", ms))
 			}
+
 			sb := StringBuilder{}
 			sb.WriteLine(styleTool.Render(lb.String()))
 			sb.Write(v.Output)
@@ -269,7 +271,7 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 		case types.StopReasonEndTurn:
 			s = "[Done]"
 		case types.StopReasonMaxTurnExceeded:
-			s = "[Stopped: max tool rounds exceeded]"
+			s = "[Stopped]"
 		case types.StopReasonCancelled:
 			s = "[Cancelled]"
 		case types.StopReasonUnknown:

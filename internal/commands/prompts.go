@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/midsbie/monke/internal/events"
 )
@@ -14,16 +13,16 @@ import (
 func Prompts(_ context.Context, args []string, d Deps) error {
 	if len(args) > 0 && args[0] == "reload" {
 		d.Prompts.Reload()
-		return d.Bus.Publish(events.SystemEvent{At: time.Now(), Text: "Prompts reloaded from files."})
+		return d.Bus.Publish(events.NewSystem("Prompts reloaded from files."))
 	}
 
 	list, err := d.Prompts.List()
 	if err != nil {
-		return d.Bus.Publish(events.ErrorEvent{At: time.Now(), Message: err.Error(), Code: events.ErrorCodeUnknown})
+		return d.Bus.Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil))
 	}
 
 	if len(list) == 0 {
-		return d.Bus.Publish(events.SystemEvent{At: time.Now(), Text: "No prompts available."})
+		return d.Bus.Publish(events.NewSystem("No prompts available."))
 	}
 
 	b := strings.Builder{}
@@ -46,5 +45,5 @@ func Prompts(_ context.Context, args []string, d Deps) error {
 		b.WriteString("\nSet MONKE_PROMPTS_DIR to use custom prompts.\n")
 	}
 
-	return d.Bus.Publish(events.SystemEvent{At: time.Now(), Text: b.String()})
+	return d.Bus.Publish(events.NewSystem(b.String()))
 }

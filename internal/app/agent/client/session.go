@@ -48,7 +48,7 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 
 	sr, err := s.up.SendPrompt(ctx, blocks)
 	if err != nil {
-		return types.StopReasonUnknown, err
+		return types.StopReasonCancelled, err
 	}
 
 	return sr, nil

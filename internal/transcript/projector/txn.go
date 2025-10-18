@@ -57,6 +57,31 @@ func (tx *Txn) AddEntry(e transcript.Entry) {
 	tx.dirty = true
 }
 
+func (tx *Txn) BeginTurn(at time.Time) {
+	if tx.p.inTurn {
+		tx.EndTurn(at, types.StopReasonCancelled)
+	}
+
+	tx.mutate(func() {
+		tx.cancelActiveTools(at)
+		tx.p.inTurn = true
+	})
+}
+
+func (tx *Txn) EndTurn(at time.Time, stopReason types.StopReason) {
+	tx.OpenAssistantClose(at)
+
+	tx.mutate(func() {
+		tx.cancelActiveTools(at)
+
+		ent := transcript.NewStatusEntry(tx.p.nextEntryID(), stopReason, at)
+		tx.p.items = append(tx.p.items, ent)
+		tx.d.Appended = append(tx.d.Appended, ent)
+
+		tx.p.inTurn = false
+	})
+}
+
 func (tx *Txn) OpenAssistantAppend(s string) {
 	if s == "" {
 		return
@@ -113,20 +138,9 @@ func (tx *Txn) AddError(msg string, at time.Time) {
 	})
 }
 
-func (tx *Txn) AddStatus(reason types.StopReason, at time.Time) {
-	// Before appending status, finalize any running tools so Busy can drop to false.
-	tx.cancelActiveTools("Cancelled", at)
-
-	tx.mutate(func() {
-		ent := transcript.NewStatusEntry(tx.p.nextEntryID(), reason, at)
-		tx.p.items = append(tx.p.items, ent)
-		tx.d.Appended = append(tx.d.Appended, ent)
-	})
-}
-
 func (tx *Txn) ToolAuthPending(callID, name, preview string, at time.Time) {
 	tx.mutate(func() {
-		ent := transcript.NewTool(tx.p.nextEntryID(), callID, name, transcript.ToolPending, preview, "", "", 0, nil, at)
+		ent := transcript.NewToolPending(tx.p.nextEntryID(), callID, name, preview, "", "", nil, at)
 		idx := len(tx.p.items)
 		tx.p.items = append(tx.p.items, ent)
 		tx.p.activeTools[callID] = idx
@@ -144,7 +158,8 @@ func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 				t.State = transcript.ToolRunning
 				t.Preview = preview
 				t.Name = name
-				t.At = at
+				t.StartAt = at
+				t.EndAt = time.Time{}
 				tx.updateTool(&tx.d, &t, idx)
 			} else {
 				log.Warn().Str("corrID", callID).Int("idx", idx).Msg("active tool index points to non-tool entry")
@@ -155,7 +170,7 @@ func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 
 	// Otherwise, create a new active tool entry.
 	tx.mutate(func() {
-		ent := transcript.NewTool(tx.p.nextEntryID(), callID, name, transcript.ToolRunning, preview, "", "", 0, nil, at)
+		ent := transcript.NewToolRunning(tx.p.nextEntryID(), callID, name, preview, "", "", nil, at)
 		idx := len(tx.p.items)
 		tx.p.items = append(tx.p.items, ent)
 		tx.p.activeTools[callID] = idx
@@ -163,7 +178,7 @@ func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 	})
 }
 
-func (tx *Txn) ToolResult(callID, name, summary, output string, ms int64, metrics map[string]int, at time.Time) {
+func (tx *Txn) ToolResult(callID, name, summary, output string, metrics map[string]int, at time.Time) {
 	t, idx := tx.getActiveTool(callID)
 	if t == nil {
 		return
@@ -174,11 +189,8 @@ func (tx *Txn) ToolResult(callID, name, summary, output string, ms int64, metric
 		t.Name = name
 		t.Summary = summary
 		t.Output = output
-		if ms > 0 {
-			t.Ms = ms
-		}
 		t.Metrics = metrics
-		t.At = at
+		t.EndAt = at
 		tx.updateTool(&tx.d, t, idx)
 		delete(tx.p.activeTools, callID)
 		tx.p.msgs.Tools++
@@ -240,22 +252,21 @@ func (tx *Txn) mutate(fn func()) {
 	tx.dirty = true
 }
 
-// cancelActiveTools marks any active tool entries as done with a summary and
-// removes them from the active set. Safe under projector mutex via Txn.
-func (tx *Txn) cancelActiveTools(summary string, at time.Time) {
+// cancelActiveTools marks any active tool entries as done and removes them from the active
+// set. Safe under projector mutex via Txn.
+func (tx *Txn) cancelActiveTools(at time.Time) {
 	if len(tx.p.activeTools) == 0 {
 		return
 	}
 
 	for callID, idx := range tx.p.activeTools {
 		if t, ok := tx.p.items[idx].(transcript.Tool); ok {
-			// Only update running/pending tools
 			if t.State.IsRunning() {
-				t.State = transcript.ToolDone
+				t.State = transcript.ToolCanceled
 				if t.Summary == "" {
-					t.Summary = summary
+					t.Summary = "Cancelled"
 				}
-				t.At = at
+				t.EndAt = at
 				tx.updateTool(&tx.d, &t, idx)
 			}
 		}

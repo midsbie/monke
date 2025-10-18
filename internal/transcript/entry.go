@@ -25,6 +25,7 @@ const (
 	ToolPending ToolState = iota + 1
 	ToolRunning
 	ToolDone
+	ToolCanceled
 )
 
 func (s ToolState) IsRunning() bool {
@@ -55,9 +56,9 @@ type (
 		Preview      string
 		Summary      string
 		Output       string
-		Ms           int64
 		Metrics      map[string]int
-		At           time.Time
+		StartAt      time.Time
+		EndAt        time.Time
 	}
 	StatusEntry struct {
 		id         EntryID
@@ -76,18 +77,24 @@ type (
 	}
 )
 
-func (e User) ID() EntryID        { return e.id }
-func (e User) Kind() Kind         { return KUser }
-func (e Assistant) ID() EntryID   { return e.id }
-func (e Assistant) Kind() Kind    { return KAssistant }
-func (e Tool) ID() EntryID        { return e.id }
-func (e Tool) Kind() Kind         { return KTool }
+func (e User) ID() EntryID { return e.id }
+func (e User) Kind() Kind  { return KUser }
+
+func (e Assistant) ID() EntryID { return e.id }
+func (e Assistant) Kind() Kind  { return KAssistant }
+
+func (e Tool) ID() EntryID              { return e.id }
+func (e Tool) Kind() Kind               { return KTool }
+func (e *Tool) Duration() time.Duration { return e.EndAt.Sub(e.StartAt) }
+
 func (e StatusEntry) ID() EntryID { return e.id }
 func (e StatusEntry) Kind() Kind  { return KStatus }
+
 func (e SystemEntry) ID() EntryID { return e.id }
 func (e SystemEntry) Kind() Kind  { return KSystem }
-func (e ErrorEntry) ID() EntryID  { return e.id }
-func (e ErrorEntry) Kind() Kind   { return KError }
+
+func (e ErrorEntry) ID() EntryID { return e.id }
+func (e ErrorEntry) Kind() Kind  { return KError }
 
 // Constructors to build immutable entry values from outside the package
 func NewUser(id EntryID, text string, at time.Time) User {
@@ -98,8 +105,12 @@ func NewAssistant(id EntryID, text string, at time.Time) Assistant {
 	return Assistant{id: id, Text: text, At: at}
 }
 
-func NewTool(id EntryID, corrID, name string, state ToolState, preview, summary, output string, ms int64, metrics map[string]int, at time.Time) Tool {
-	return Tool{id: id, CorrID: corrID, Name: name, State: state, Preview: preview, Summary: summary, Output: output, Ms: ms, Metrics: metrics, At: at}
+func NewToolPending(id EntryID, corrID, name string, preview, summary, output string, metrics map[string]int, at time.Time) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: ToolPending, Preview: preview, Summary: summary, Output: output, Metrics: metrics, StartAt: at}
+}
+
+func NewToolRunning(id EntryID, corrID, name string, preview, summary, output string, metrics map[string]int, at time.Time) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: ToolRunning, Preview: preview, Summary: summary, Output: output, Metrics: metrics, StartAt: at}
 }
 
 // NewStatusEntry constructs a status entry with a stop reason

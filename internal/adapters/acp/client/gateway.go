@@ -5,10 +5,11 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
+	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/pkg/acp/client"
-	"github.com/rs/zerolog/log"
+	"github.com/rs/zerolog"
 )
 
 var _ appclient.Upstream = (*Gateway)(nil)
@@ -28,7 +29,8 @@ func NewGateway(id string, tr client.Transport) *Gateway {
 
 // SendPrompt translates app-native blocks to ACP PromptRequest and returns app-native StopCode.
 func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (types.StopReason, error) {
-	logger := log.With().Str("component", "Gateway.SendPrompt").Str("session_id", g.id).Logger()
+	logger := logging.Sub("Gateway.SendPrompt",
+		func(l zerolog.Context) zerolog.Context { return l.Str("session_id", g.id) })
 
 	acpBlocks := make([]acp.ContentBlock, 0, len(blocks))
 	for _, b := range blocks {
