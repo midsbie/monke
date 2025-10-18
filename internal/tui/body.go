@@ -44,7 +44,7 @@ func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
 		rm: rm,
 	}
 
-	m.input = NewInputArea(m.handleSubmit)
+	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
 	m.vp.SetContent("")
 
 	for _, o := range opts {
@@ -66,7 +66,8 @@ func (m *Body) Init() tea.Cmd {
 func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
 
-	log.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
+	// Disabled as too noisy:
+	// log.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -128,6 +129,10 @@ func (m *Body) handleSubmit(text string) tea.Cmd {
 	}
 
 	return m.emit(SubmitTextIntent{Text: s})
+}
+
+func (m *Body) handleCancel() tea.Cmd {
+	return m.emit(CancelTurnIntent{})
 }
 
 // Incremental updates from deltas

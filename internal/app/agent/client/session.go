@@ -54,6 +54,11 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 	return sr, nil
 }
 
+// Cancel requests cancellation of the current turn via the upstream interface.
+func (s *session) Cancel(ctx context.Context) error {
+	return s.up.Cancel(ctx)
+}
+
 func (s *session) Close() error {
 	// Close event bus first to stop goroutines cleanly
 	if s.bus != nil {

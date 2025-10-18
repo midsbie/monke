@@ -30,9 +30,10 @@ type InputArea struct {
 	}
 
 	onSubmit func(s string) tea.Cmd
+	onCancel func() tea.Cmd
 }
 
-func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
+func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *InputArea {
 	ta := textarea.New()
 
 	ta.Placeholder = "Ask Monke..."
@@ -47,6 +48,7 @@ func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
 		ta:       ta,
 		enabled:  true,
 		onSubmit: onSubmit,
+		onCancel: onCancel,
 	}
 	m.updateHeader()
 	return m
@@ -64,7 +66,16 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if !m.enabled {
+		if !m.isActive() {
+			switch {
+			case key.Matches(t, m.keymap.Cancel):
+				if m.onCancel != nil {
+					return m, m.onCancel()
+				}
+
+				log.Debug().Msg("Cancel pressed but no onCancel handler set")
+			}
+
 			return m, nil
 		}
 
@@ -158,6 +169,10 @@ func (m *InputArea) LineCount() int { return m.ta.LineCount() }
 func (m *InputArea) SetWidth(w int) {
 	m.width = w
 	m.ta.SetWidth(w)
+}
+
+func (m *InputArea) isActive() bool {
+	return m.enabled && m.sp == nil
 }
 
 func (m *InputArea) updateHeader() {

@@ -15,6 +15,7 @@ type (
 	SubmitTextIntent    struct{ Text string }
 	CommandLineIntent   struct{ Text string }
 	QuitIntent          struct{}
+	CancelTurnIntent    struct{}
 	ClearIntent         struct{}
 	StatsIntent         struct{}
 	PromptsListIntent   struct{}
@@ -24,6 +25,7 @@ type (
 func (SubmitTextIntent) isIntent()    {}
 func (CommandLineIntent) isIntent()   {}
 func (QuitIntent) isIntent()          {}
+func (CancelTurnIntent) isIntent()    {}
 func (ClearIntent) isIntent()         {}
 func (StatsIntent) isIntent()         {}
 func (PromptsListIntent) isIntent()   {}

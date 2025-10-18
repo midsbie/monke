@@ -33,6 +33,7 @@ type Upstream interface {
 type ClientSession interface {
 	ID() string
 	Prompt(ctx context.Context, text string) (types.StopReason, error)
+	Cancel(ctx context.Context) error
 	Close() error
 
 	Bus() EventBus

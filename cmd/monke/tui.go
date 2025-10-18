@@ -58,8 +58,9 @@ func (es *embeddedSession) Close() {
 }
 
 type App struct {
-	cancel context.CancelCauseFunc
-	ui     *tui.AppUI
+	cancel        context.CancelCauseFunc
+	ui            *tui.AppUI
+	currentPrompt currentPrompt
 }
 
 func (app *App) runTUI(parent context.Context) error {
@@ -198,56 +199,69 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 				return
 			}
 
+			logger.Debug().Interface("intent", in).
+				Str("type", fmt.Sprintf("%T", in)).
+				Msg("Processing intent")
+
 			switch it := in.(type) {
 			case tui.QuitIntent:
-				logger.Info().Msg("Quit intent received")
 				app.quit()
 
 			case tui.CommandLineIntent:
-				logger.Debug().Str("text", it.Text).Msg("Command line intent received")
 				if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
 					logger.Error().Err(err).Msg("Failed to publish user text event")
-					return
+				} else if err := router.Exec(ctx, it.Text); err != nil {
+					logger.Error().Err(err).Str("command", it.Text).Msg("Command execution failed")
 				}
 
-				if err := router.Exec(ctx, it.Text); err != nil {
-					logger.Error().Err(err).Str("command", it.Text).Msg("Command execution failed")
-					return
+			case tui.CancelTurnIntent:
+				if err := app.currentPrompt.Cancel(); err != nil {
+					logger.Error().Err(err).Msg("Unable to cancel ongoing turn")
+				}
+				// Always notifying server
+				if err := c.sess.Cancel(ctx); err != nil {
+					logger.Error().Err(err).Msg("Failed to send cancel notification to server")
 				}
 
 			case tui.SubmitTextIntent:
-				logger.Debug().Str("text", it.Text).Msg("Submit text intent received")
-				if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
-					logger.Error().Err(err).Msg("Failed to publish user text event")
-					return
-				}
-
 				pctx, pcancel := context.WithCancel(ctx)
-				defer pcancel()
-
-				if err := c.sess.Bus().Publish(events.NewTurnBegin()); err != nil {
-					logger.Error().Err(err).Msg("Failed to publish TurnBegin event")
-					return
+				if err := app.currentPrompt.Start(pcancel); err != nil {
+					pcancel()
+					logger.Error().Err(err).Msg("Unable to start turn")
+					break
 				}
 
-				sr, err := c.sess.Prompt(pctx, it.Text)
-				if err != nil {
-					logger.Error().Err(err).Msg("Prompt failed")
-					if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil)); err2 != nil {
-						logger.Warn().Err(err2).Msg("Failed to publish Error event")
+				go func() {
+					defer func() { _ = app.currentPrompt.Cancel() }()
+
+					if err := c.sess.Bus().Publish(events.NewTurnBegin()); err != nil {
+						logger.Error().Err(err).Msg("Failed to publish TurnBegin event")
+						return
 					}
 
-					sr = types.StopReasonCancelled
-				} else {
-					logger.Debug().
-						Str("stop_reason", string(mappings.StopReasonToACP(sr))).
-						Msg("Prompt completed")
-				}
+					if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
+						logger.Error().Err(err).Msg("Failed to publish user text event")
+						return
+					}
 
-				if err := c.sess.Bus().Publish(events.NewTurnEnd(sr)); err != nil {
-					logger.Error().Err(err).Msg("Failed to publish TurnEnd event")
-					return
-				}
+					sr, err := c.sess.Prompt(pctx, it.Text)
+					if err != nil {
+						logger.Error().Err(err).Msg("Prompt failed")
+						if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil)); err2 != nil {
+							logger.Warn().Err(err2).Msg("Failed to publish Error event")
+						}
+
+						sr = types.StopReasonCancelled
+					} else {
+						logger.Debug().
+							Str("stop_reason", string(mappings.StopReasonToACP(sr))).
+							Msg("Prompt completed")
+					}
+
+					if err := c.sess.Bus().Publish(events.NewTurnEnd(sr)); err != nil {
+						logger.Error().Err(err).Msg("Failed to publish TurnEnd event")
+					}
+				}()
 
 			default:
 				logger.Warn().Interface("intent", in).Msg("Unknown intent type; ignoring")

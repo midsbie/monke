@@ -85,7 +85,7 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 		fn(tx)
 	}
 
-	p.busy = p.inTurn // tx.anyToolRunning() || p.openAsst != nil
+	p.busy = p.inTurn
 	busy := p.busy
 	tx.d.Busy = &busy
 	if !tx.dirty {
