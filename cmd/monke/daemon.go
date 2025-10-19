@@ -40,22 +40,22 @@ func (d *daemon) Wait() {
 
 func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, error) {
 	var mc modelclient.ModelClient
-	if pc, ok := conf.ResolveModel(options.modelName); !ok {
-		return nil, fmt.Errorf("unable to resolve a model")
-	} else {
-		var err error
-		mc, err = modelclient.NewClientFromConfig(ctx, pc)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create model client: %w", err)
-		}
-
-		slog.Info("Model client initialized from config", "model.name", func() string {
-			if options.modelName != "" {
-				return options.modelName
-			}
-			return conf.Defaults.Model
-		}(), "provider", string(pc.Provider), "model", pc.Model)
+	pc, err := conf.ResolveModel(options.modelName)
+	if err != nil {
+		return nil, err
 	}
+
+	mc, err = modelclient.NewClientFromConfig(ctx, pc)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create model client: %w", err)
+	}
+
+	slog.Info("Model client initialized from config", "model.name", func() string {
+		if options.modelName != "" {
+			return options.modelName
+		}
+		return conf.Defaults.Model
+	}(), "provider", string(pc.Provider), "model", pc.Model)
 
 	toolRegistry, err := tools.NewDefaultRegistry(ws)
 	if err != nil {

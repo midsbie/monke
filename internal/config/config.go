@@ -260,20 +260,19 @@ func (c *Config) finalizeAndValidate() error {
 }
 
 // ResolveModel returns ProviderConfig for a given name, or for defaults.model if name is empty.
-func (c *Config) ResolveModel(name string) (*ProviderConfig, bool) {
+func (c *Config) ResolveModel(name string) (*ProviderConfig, error) {
 	target := name
 	if target == "" {
 		target = c.Defaults.Model
 	}
 	if target == "" {
-		return nil, false
+		return nil, fmt.Errorf("no model specified and no default model is configured")
 	}
-
 	for _, m := range c.Models {
 		if m.Name == target {
 			pc := m.ToProviderConfig()
-			return pc, true
+			return pc, nil
 		}
 	}
-	return nil, false
+	return nil, fmt.Errorf("model %q not found in configuration", target)
 }
