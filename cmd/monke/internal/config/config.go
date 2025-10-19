@@ -17,11 +17,13 @@ func Load(path string, ws *workspace.Workspace) (*config.Config, error) {
 		}
 		slog.Info("Configuration loaded", "config.path", path)
 		return c, nil
-	} else if c, p, err := config.TryLoadFromRoot(ws.Root().Abs()); err == nil {
+	}
+
+	if c, p, err := config.TryLoadFromRoot(ws.Root().Abs()); err == nil {
 		slog.Info("Configuration loaded", "config.path", p)
 		return c, nil
 	} else if !os.IsNotExist(err) {
-		slog.Warn("Failed to load configuration from workspace root; checking user config directory", "error", err)
+		return nil, err
 	}
 
 	if userConfigPath, err := config.UserConfigPath(); err != nil {
@@ -29,7 +31,7 @@ func Load(path string, ws *workspace.Workspace) (*config.Config, error) {
 	} else if c, err := config.Load(userConfigPath); err == nil {
 		return c, nil
 	} else if !os.IsNotExist(err) {
-		slog.Warn("Failed to load config from user directory; falling back to env defaults", "error", err)
+		return nil, err
 	}
 
 	slog.Info("Falling back to environment defaults for configuration")
