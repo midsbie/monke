@@ -108,7 +108,7 @@ type ToolsRememberPolicy struct {
 }
 
 type TUIConfig struct {
-	Theme string `yaml:"theme"`
+	Theme TUITheme `yaml:"theme"`
 }
 
 type LoggingConfig struct {
@@ -220,6 +220,7 @@ func Default() *Config {
 		c.Defaults.PromptsDir = promptsDir
 	}
 
+	c.TUI.Theme = TUIThemeAuto
 	return c
 }
 
@@ -256,6 +257,18 @@ func (c *Config) finalizeAndValidate() error {
 		}
 		names[m.Name] = struct{}{}
 	}
+
+	// Validate TUI theme
+	if c.TUI.Theme == "" {
+		c.TUI.Theme = TUIThemeAuto
+	}
+
+	switch c.TUI.Theme {
+	case TUIThemeAuto:
+	default:
+		return fmt.Errorf("invalid tui.theme: %q", c.TUI.Theme)
+	}
+
 	return nil
 }
 
