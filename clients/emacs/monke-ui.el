@@ -1,0 +1,337 @@
+;;; monke-ui.el --- Buffer and display management -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2025
+
+;; Author: Monke Team
+;; Keywords: tools, ai, agent
+
+;;; Commentary:
+
+;; UI and display management for Monke sessions.
+;; Provides buffer creation, rendering, and formatting for session transcripts.
+
+;;; Code:
+
+(require 'cl-lib)
+
+;;; Faces
+
+(defface monke-user-face
+  '((t :inherit font-lock-keyword-face :weight bold))
+  "Face for user messages."
+  :group 'monke)
+
+(defface monke-assistant-face
+  '((t :inherit default))
+  "Face for assistant messages."
+  :group 'monke)
+
+(defface monke-tool-face
+  '((t :inherit font-lock-function-name-face))
+  "Face for tool call names."
+  :group 'monke)
+
+(defface monke-tool-success-face
+  '((t :inherit success))
+  "Face for successful tool calls."
+  :group 'monke)
+
+(defface monke-tool-failure-face
+  '((t :inherit error))
+  "Face for failed tool calls."
+  :group 'monke)
+
+(defface monke-system-face
+  '((t :inherit font-lock-comment-face :slant italic))
+  "Face for system messages."
+  :group 'monke)
+
+(defface monke-separator-face
+  '((t :inherit font-lock-comment-delimiter-face))
+  "Face for separators."
+  :group 'monke)
+
+;;; Buffer management
+
+(defun monke-ui-get-or-create-buffer (session)
+  "Get or create display buffer for SESSION.
+SESSION should be a monke-session object."
+  (let* ((session-id (oref session id))
+         (buffer-name (format "*monke-session-%s*" session-id))
+         (buffer (get-buffer buffer-name)))
+    (unless buffer
+      (setq buffer (get-buffer-create buffer-name))
+      (with-current-buffer buffer
+        (monke-session-mode)
+        (setq-local monke-ui--session session)
+        (monke-ui--insert-header session)))
+    (oset session buffer buffer)
+    buffer))
+
+(defun monke-ui-clear-buffer (buffer)
+  "Clear contents of BUFFER."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (setq monke-ui--assistant-start nil
+            monke-ui--assistant-end nil)
+      (when (boundp 'monke-ui--session)
+        (monke-ui--insert-header monke-ui--session)))))
+
+(defun monke-ui--insert-header (session)
+  "Insert header information for SESSION."
+  (let ((inhibit-read-only t))
+    (insert (propertize (format "Session: %s\n" (oref session id))
+                        'face 'monke-system-face))
+    (insert (propertize (format "Working Directory: %s\n" (oref session cwd))
+                        'face 'monke-system-face))
+    (insert (propertize (make-string 80 ?─)
+                        'face 'monke-separator-face))
+    (insert "\n\n")))
+
+;;; Rendering functions
+
+(defun monke-ui-render-user-message (buffer text)
+  "Render user message TEXT to BUFFER."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t))
+      (goto-char (point-max))
+      (insert (propertize "\n▶ User:\n" 'face 'monke-user-face))
+      (insert (monke-ui--render-markdown (string-trim text)))
+      (insert "\n\n"))))
+
+;; Internal state tracking for the current assistant message region.
+(defvar-local monke-ui--assistant-start nil
+  "Marker for the start of the current assistant message.")
+
+(defvar-local monke-ui--assistant-end nil
+  "Marker for the end of the current assistant message.")
+
+(defun monke-ui-render-assistant-message (buffer full-text)
+  "Render FULL-TEXT as the current assistant message in BUFFER.
+Re-renders the entire message so that context-sensitive formatting
+sees the whole content."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t)
+          (at-end (= (point) (point-max))))
+      (goto-char (point-max))
+
+      ;; Insert header if this is the first assistant chunk in this turn.
+      (unless monke-ui--assistant-start
+        (insert (propertize "◀ Assistant:\n" 'face 'monke-assistant-face))
+        (setq monke-ui--assistant-start (point))
+        (setq monke-ui--assistant-end (point)))
+
+      ;; Delete previous assistant message content, if any.
+      (when (and monke-ui--assistant-start monke-ui--assistant-end)
+        (delete-region monke-ui--assistant-start monke-ui--assistant-end)
+        (goto-char monke-ui--assistant-start))
+
+      ;; Insert the fully accumulated assistant text.
+      (let ((start (point)))
+        (insert (monke-ui--render-markdown full-text))
+        (setq monke-ui--assistant-end (point))
+        (put-text-property start monke-ui--assistant-end 'monke-assistant-active t))
+
+      ;; Auto-scroll if we were at end.
+      (when at-end
+        (goto-char (point-max))
+        (when-let ((window (get-buffer-window buffer)))
+          (set-window-point window (point-max)))))))
+
+(defun monke-ui-render-assistant-chunk (buffer text)
+  "Render assistant text chunk TEXT to BUFFER."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t)
+          (at-end (= (point) (point-max))))
+      (goto-char (point-max))
+
+      ;; Insert "Assistant:" header if this is the first chunk
+      (unless (get-text-property (1- (point-max)) 'monke-assistant-active)
+        (insert (propertize "◀ Assistant:\n" 'face 'monke-assistant-face))
+        (put-text-property (- (point) 14) (point) 'monke-assistant-active t))
+
+      ;; Insert the text chunk
+      (let ((start (point)))
+        (insert (propertize text 'face 'monke-assistant-face))
+        (put-text-property start (point) 'monke-assistant-active t))
+
+      ;; Auto-scroll if at end
+      (when at-end
+        (goto-char (point-max))
+        (when-let ((window (get-buffer-window buffer)))
+          (set-window-point window (point-max)))))))
+
+(defun monke-ui-render-tool-call (buffer tool-call)
+  "Render new tool call TOOL-CALL to BUFFER."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t)
+          (tool-id (oref tool-call id))
+          (name (oref tool-call name))
+          (preview (oref tool-call preview)))
+      (goto-char (point-max))
+      (insert "\n")
+      (let ((start (point)))
+        (insert (propertize (format "  [TOOL] %s" (or name "Unknown"))
+                            'face 'monke-tool-face))
+        (insert (propertize " ● running...\n" 'face 'monke-system-face))
+
+        ;; Store marker for this tool call
+        (let ((marker (make-marker)))
+          (set-marker marker start)
+          (oset tool-call buffer-marker marker))
+
+        ;; Add properties for later updates
+        (put-text-property start (point) 'monke-tool-id tool-id)
+        (put-text-property start (point) 'monke-tool-call tool-call))
+      (insert "\n")
+      ;; A tool call visually separates assistant messages: any new
+      ;; assistant text after this will start a fresh message below.
+      (setq monke-ui--assistant-start nil
+            monke-ui--assistant-end nil))))
+
+(defun monke-ui-update-tool-call (buffer tool-call)
+  "Update existing tool call TOOL-CALL display in BUFFER."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t)
+          (marker (oref tool-call buffer-marker)))
+      (when (and marker (marker-position marker))
+        (save-excursion
+          (goto-char marker)
+          (let ((start (point))
+                (end (next-single-property-change (point) 'monke-tool-id nil (point-max))))
+            ;; Delete old content
+            (delete-region start end)
+
+            ;; Render updated tool call
+            (let ((status (oref tool-call status))
+                  (name (or (oref tool-call title) (oref tool-call name)))
+                  (output (oref tool-call output)))
+
+              (insert (propertize (format "  [TOOL] %s" name)
+                                  'face 'monke-tool-face))
+              (insert (propertize
+                       (format " %s\n"
+                               (pcase status
+                                 ('completed "✓ completed")
+                                 ('failed "✗ failed")
+                                 (_ "● running...")))
+                       'face (pcase status
+                               ('completed 'monke-tool-success-face)
+                               ('failed 'monke-tool-failure-face)
+                               (_ 'monke-system-face))))
+
+              ;; Show output if available
+              (when (and output (> (length output) 0))
+                (insert (propertize (monke-ui--format-tool-output output)
+                                    'face 'monke-system-face)))
+
+              ;; Restore marker
+              (set-marker marker start)
+              (put-text-property start (point) 'monke-tool-id (oref tool-call id))
+              (put-text-property start (point) 'monke-tool-call tool-call))))))))
+
+(defun monke-ui-render-turn-end (buffer stop-reason)
+  "Render turn end marker in BUFFER with STOP-REASON."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t))
+      (goto-char (point-max))
+      ;; Remove assistant-active property
+      (remove-text-properties (point-min) (point-max) '(monke-assistant-active))
+      ;; Reset assistant message tracking for next turn
+      (setq monke-ui--assistant-start nil
+            monke-ui--assistant-end nil)
+      (insert "\n")
+      (insert (propertize (format "Turn completed: %s\n" stop-reason)
+                          'face 'monke-system-face))
+      (insert (propertize (make-string 80 ?─)
+                          'face 'monke-separator-face))
+      (insert "\n"))))
+
+(defun monke-ui-render-error (buffer error-message)
+  "Render error ERROR-MESSAGE in BUFFER."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t))
+      (goto-char (point-max))
+      (insert "\n")
+      (insert (propertize (format "ERROR: %s\n" error-message)
+                          'face 'error))
+      (insert "\n"))))
+
+;;; Formatting helpers
+
+(defun monke-ui--format-tool-output (output)
+  "Format tool OUTPUT for display.
+Truncates long output and adds indentation."
+  (let* ((max-lines 20)
+         (lines (split-string output "\n"))
+         (truncated (if (> (length lines) max-lines)
+                        (append (seq-take lines max-lines)
+                                (list (format "... (%d more lines)"
+                                              (- (length lines) max-lines))))
+                      lines)))
+    (concat "    "
+            (mapconcat (lambda (line)
+                         (concat "  " line))
+                       truncated
+                       "\n    ")
+            "\n")))
+
+;;; Markdown helpers
+
+(defun monke-ui--render-markdown (text)
+  "Render TEXT as markdown if `markdown-mode' is available.
+Returns TEXT with any font-lock (face) properties applied."
+  (if (and (require 'markdown-mode nil t)
+           (fboundp 'markdown-mode))
+      (with-temp-buffer
+        (insert text)
+        (markdown-mode)
+        (font-lock-mode 1)
+        (when (fboundp 'font-lock-ensure)
+          (font-lock-ensure))
+        ;; `buffer-substring' preserves text properties.
+        (buffer-substring (point-min) (point-max)))
+    text))
+
+;;; Major mode
+
+(defvar-local monke-ui--session nil
+  "The monke-session associated with this buffer.")
+
+(defvar monke-session-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "q") 'quit-window)
+    (define-key map (kbd "g") 'monke-ui-refresh)
+    (define-key map (kbd "C-c C-k") 'monke-cancel-turn)
+    map)
+  "Keymap for `monke-session-mode'.")
+
+(define-derived-mode monke-session-mode special-mode "Monke"
+  "Major mode for Monke session buffers.
+
+\\{monke-session-mode-map}"
+  (setq-local buffer-read-only t)
+  (setq-local truncate-lines nil)
+  (setq-local word-wrap t))
+
+(defun monke-ui-refresh ()
+  "Refresh the current session buffer."
+  (interactive)
+  (when (and (boundp 'monke-ui--session) monke-ui--session)
+    (message "Session buffer refreshed")))
+
+;;; Display utilities
+
+(defun monke-ui-show-buffer (buffer)
+  "Display BUFFER in a window."
+  (pop-to-buffer buffer))
+
+(defun monke-ui-get-session-from-buffer (buffer)
+  "Get the monke-session associated with BUFFER."
+  (with-current-buffer buffer
+    (when (boundp 'monke-ui--session)
+      monke-ui--session)))
+
+(provide 'monke-ui)
+;;; monke-ui.el ends here
