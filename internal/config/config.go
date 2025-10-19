@@ -9,13 +9,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Provider types reused by model client factories
 type ModelProvider string
 
 const (
-	ProviderDeepSeek  ModelProvider = "deepseek"
-	ProviderOpenAI    ModelProvider = "openai"
+	ProviderArk       ModelProvider = "ark"
+	ProviderArkBot    ModelProvider = "arkbot"
 	ProviderAnthropic ModelProvider = "anthropic"
+	ProviderDeepSeek  ModelProvider = "deepseek"
+	ProviderGemini    ModelProvider = "gemini"
 	ProviderOllama    ModelProvider = "ollama"
+	ProviderOpenAI    ModelProvider = "openai"
+	ProviderQwen      ModelProvider = "qwen"
 )
 
 type Config struct {
