@@ -8,8 +8,8 @@ import (
 )
 
 // NewArkClient creates a new ModelClient using Ark chat model.
-func NewArkClient(cfg *config.ProviderConfig) (ModelClient, error) {
-    chatModel, err := ark.NewChatModel(context.Background(), &ark.ChatModelConfig{
+func NewArkClient(ctx context.Context, cfg *config.ProviderConfig) (ModelClient, error) {
+    chatModel, err := ark.NewChatModel(ctx, &ark.ChatModelConfig{
         APIKey:  cfg.APIKey,
         Model:   cfg.Model,
         BaseURL: cfg.BaseURLString(),

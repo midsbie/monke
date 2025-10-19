@@ -8,8 +8,8 @@ import (
 )
 
 // NewOllamaClient creates a new ModelClient using Ollama's chat model.
-func NewOllamaClient(cfg *config.ProviderConfig) (ModelClient, error) {
-	chatModel, err := ollama.NewChatModel(context.Background(), &ollama.ChatModelConfig{
+func NewOllamaClient(ctx context.Context, cfg *config.ProviderConfig) (ModelClient, error) {
+	chatModel, err := ollama.NewChatModel(ctx, &ollama.ChatModelConfig{
 		Model:   cfg.Model,
 		BaseURL: cfg.BaseURLString(),
 	})

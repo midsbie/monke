@@ -8,8 +8,8 @@ import (
 )
 
 // NewOpenAIClient creates a new ModelClient using OpenAI's chat model.
-func NewOpenAIClient(cfg *config.ProviderConfig) (ModelClient, error) {
-	chatModel, err := openai.NewChatModel(context.Background(), &openai.ChatModelConfig{
+func NewOpenAIClient(ctx context.Context, cfg *config.ProviderConfig) (ModelClient, error) {
+	chatModel, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		APIKey:  cfg.APIKey,
 		Model:   cfg.Model,
 		BaseURL: cfg.BaseURLString(),

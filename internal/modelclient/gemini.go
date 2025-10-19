@@ -9,15 +9,15 @@ import (
 )
 
 // NewGeminiClient creates a new ModelClient using Gemini chat model.
-func NewGeminiClient(cfg *config.ProviderConfig) (ModelClient, error) {
-	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
+func NewGeminiClient(ctx context.Context, cfg *config.ProviderConfig) (ModelClient, error) {
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		APIKey: cfg.APIKey,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	chatModel, err := gemini.NewChatModel(context.Background(), &gemini.Config{
+	chatModel, err := gemini.NewChatModel(ctx, &gemini.Config{
 		Client: client,
 		Model:  cfg.Model,
 	})

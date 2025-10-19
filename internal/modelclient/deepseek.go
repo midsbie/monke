@@ -8,8 +8,8 @@ import (
 )
 
 // NewDeepSeekClient creates a new ModelClient using DeepSeek's chat model.
-func NewDeepSeekClient(cfg *config.ProviderConfig) (ModelClient, error) {
-	chatModel, err := deepseek.NewChatModel(context.Background(), &deepseek.ChatModelConfig{
+func NewDeepSeekClient(ctx context.Context, cfg *config.ProviderConfig) (ModelClient, error) {
+	chatModel, err := deepseek.NewChatModel(ctx, &deepseek.ChatModelConfig{
 		APIKey:  cfg.APIKey,
 		Model:   cfg.Model,
 		BaseURL: cfg.BaseURLString(),

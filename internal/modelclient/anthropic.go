@@ -8,8 +8,8 @@ import (
 )
 
 // NewAnthropicClient creates a new ModelClient using Anthropic's chat model.
-func NewAnthropicClient(cfg *config.ProviderConfig) (ModelClient, error) {
-	chatModel, err := claude.NewChatModel(context.Background(), &claude.Config{
+func NewAnthropicClient(ctx context.Context, cfg *config.ProviderConfig) (ModelClient, error) {
+	chatModel, err := claude.NewChatModel(ctx, &claude.Config{
 		APIKey:  cfg.APIKey,
 		Model:   cfg.Model,
 		BaseURL: cfg.BaseURL,
