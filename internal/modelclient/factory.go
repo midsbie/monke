@@ -12,10 +12,6 @@ func NewClientFromConfig(ctx context.Context, cfg *config.ProviderConfig) (Model
 	switch cfg.Provider {
 	case config.ProviderAnthropic:
 		return NewAnthropicClient(ctx, cfg)
-	case config.ProviderArk:
-		return NewArkClient(ctx, cfg)
-	case config.ProviderArkBot:
-		return NewArkBotClient(ctx, cfg)
 	case config.ProviderDeepSeek:
 		return NewDeepSeekClient(ctx, cfg)
 	case config.ProviderGemini:

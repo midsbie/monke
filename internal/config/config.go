@@ -13,8 +13,6 @@ import (
 type ModelProvider string
 
 const (
-	ProviderArk       ModelProvider = "ark"
-	ProviderArkBot    ModelProvider = "arkbot"
 	ProviderAnthropic ModelProvider = "anthropic"
 	ProviderDeepSeek  ModelProvider = "deepseek"
 	ProviderGemini    ModelProvider = "gemini"
