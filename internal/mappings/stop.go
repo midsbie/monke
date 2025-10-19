@@ -11,12 +11,14 @@ import (
 // given the protocol's constraints.
 func StopReasonToACP(s types.StopReason) acp.StopReason {
 	switch s {
-	case types.StopReasonMaxTurnExceeded:
-		return acp.StopReasonMaxTurnRequests
 	case types.StopReasonCancelled:
+		return acp.StopReasonCancelled
+	case types.StopReasonError:
 		return acp.StopReasonCancelled
 	case types.StopReasonEndTurn:
 		return acp.StopReasonEndTurn
+	case types.StopReasonMaxTurnExceeded:
+		return acp.StopReasonMaxTurnRequests
 	case types.StopReasonUnknown:
 		fallthrough
 	default:
@@ -28,12 +30,12 @@ func StopReasonToACP(s types.StopReason) acp.StopReason {
 // ACPToStopReason converts acp.StopReason to internal types.StopReason.
 func ACPToStopReason(sr acp.StopReason) types.StopReason {
 	switch sr {
-	case acp.StopReasonMaxTurnRequests:
-		return types.StopReasonMaxTurnExceeded
 	case acp.StopReasonCancelled:
 		return types.StopReasonCancelled
 	case acp.StopReasonEndTurn:
 		return types.StopReasonEndTurn
+	case acp.StopReasonMaxTurnRequests:
+		return types.StopReasonMaxTurnExceeded
 	default:
 		return types.StopReasonUnknown
 	}

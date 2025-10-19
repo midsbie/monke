@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
+	acperrors "github.com/midsbie/monke/internal/adapters/acp/errors"
 	"github.com/midsbie/monke/internal/app/agent"
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/logging"
@@ -66,9 +67,9 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 	for {
 		select {
 		case <-ctx.Done():
-			turn.Cancel()
 			res := turn.Wait()
-			return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason)}, res.Err
+			meta := acperrors.ErrorToMeta(res.Err)
+			return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
 
 		case ev, ok := <-turn.Events():
 			if !ok {
@@ -76,7 +77,8 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 				// Channel closed, turn is over.
 				res := turn.Wait()
 				logger.Debug("Returning turn response", "response", res)
-				return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason)}, res.Err
+				meta := acperrors.ErrorToMeta(res.Err)
+				return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
 			}
 
 			logger.Debug("Received agent event", "event", ev)

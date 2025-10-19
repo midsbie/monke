@@ -22,9 +22,19 @@ type turnRound struct {
 	log    *slog.Logger
 }
 
-func (r *turnRound) error(err string) {
+func newTurnRound(runner *turnRunner, blog *slog.Logger, round int) turnRound {
+	log := blog.With("round", round)
+	log.Info("round.begin")
+	return turnRound{
+		runner: runner,
+		log:    log,
+	}
+}
+
+func (r *turnRound) fail(err error) {
 	r.runner.err = err
-	r.cancel()
+	r.runner.stopReason = types.StopReasonError
+	r.close()
 }
 
 func (r *turnRound) cancel() {
@@ -52,7 +62,7 @@ type turnRunner struct {
 	auth Authorizer
 
 	usage      types.TokenUsage
-	err        string
+	err        error
 	stopReason types.StopReason
 }
 
@@ -66,50 +76,52 @@ func newTurnRunner(a *Agent, ctx context.Context, ch chan<- events.Event, auth A
 	}
 }
 
-func (r *turnRunner) run() *Response {
+func (t *turnRunner) run() (*Response, error) {
 	bl := logging.Sub("agent.turn")
 
-	_ = sendEvent(r.ctx, r.ch, events.NewTurnBegin())
+	_ = sendEvent(t.ctx, t.ch, events.NewTurnBegin())
 	bl.Info("turn.begin")
 
-	for round := 1; r.stopReason == types.StopReasonUnknown && round <= r.a.maxRounds; round++ {
-		rl := bl.With("round", round)
-		rl.Info("round.begin")
-
-		tr := turnRound{runner: r, log: rl}
+	for round := 1; t.stopReason == types.StopReasonUnknown && round <= t.a.maxRounds; round++ {
+		r := newTurnRound(t, bl, round)
 
 		// Assemble context (includes validation/repair)
-		rl.Debug("context.assemble.start")
-		msgs, err := r.a.assembleContext()
+		r.log.Debug("context.assemble.start")
+		msgs, err := t.a.assembleContext()
 		if err != nil {
-			rl.Error("context.assemble.error", "error", err)
-			tr.cancel()
+			r.log.Error("context.assemble.error", "error", err)
+			r.fail(err)
 			break
 		}
 
-		rl.Debug("context.assemble.ok")
+		r.log.Debug("context.assemble.ok")
 
-		dumpMessages(rl, round, msgs)
+		dumpMessages(r.log, round, msgs)
 
 		// Model call with timeout
-		roundCtx, roundCancel := context.WithTimeout(r.ctx, r.a.timeout)
-		rl.Info("model.generate.start",
+		roundCtx, roundCancel := context.WithTimeout(t.ctx, t.a.timeout)
+		r.log.Info("model.generate.start",
 			"messages.count", len(msgs),
-			"tools.available", len(r.a.toolRegistry.ToolInfos()))
-		resp, usage, err := r.a.modelClient.Generate(roundCtx, msgs, r.a.toolRegistry.ToolInfos())
+			"tools.available", len(t.a.toolRegistry.ToolInfos()))
+		resp, usage, err := t.a.modelClient.Generate(roundCtx, msgs, t.a.toolRegistry.ToolInfos())
 		roundCancel()
 		if err != nil {
-			rl.Error("model.generate.error", "error", err)
-			tr.cancel()
+			r.log.Error("model.generate.error", "error", err)
+			agentErr := &AgentError{
+				Code:    "model_generation_failed",
+				Message: "The model failed to generate a response. Please check your model configuration and API key.",
+				Cause:   err,
+			}
+			r.fail(agentErr)
 			break
 		}
 
 		// Update cumulative usage
-		r.usage.Input += usage.Input
-		r.usage.Cached += usage.Cached
-		r.usage.Output += usage.Output
+		t.usage.Input += usage.Input
+		t.usage.Cached += usage.Cached
+		t.usage.Output += usage.Output
 
-		rl.Info("model.generate.end",
+		r.log.Info("model.generate.end",
 			"tokens.input", usage.Input,
 			"tokens.cached", usage.Cached,
 			"tokens.output", usage.Output,
@@ -119,12 +131,12 @@ func (r *turnRunner) run() *Response {
 
 		// Emit assistant output with usage bundled in the same event
 		text := modelclient.TextFromMessage(resp)
-		if !sendEvent(r.ctx, r.ch, events.NewAssistantChunk(text, &r.usage)) {
-			rl.Info("event.emit.cancelled")
-			tr.cancel()
+		if !sendEvent(t.ctx, t.ch, events.NewAssistantChunk(text, &t.usage)) {
+			r.log.Info("event.emit.cancelled")
+			r.cancel()
 			break
 		}
-		rl.Debug("assistant.chunk.emit")
+		r.log.Debug("assistant.chunk.emit")
 
 		// Append assistant message to transcript
 		assistantMsg := &chat.Message{
@@ -132,50 +144,50 @@ func (r *turnRunner) run() *Response {
 			Data: resp,
 			Meta: chat.Meta{CreatedAt: time.Now(), Usage: &usage},
 		}
-		if appendErr := r.a.store.Append(assistantMsg); appendErr != nil {
-			rl.Error("transcript.append.error", "error", appendErr)
-			tr.cancel()
+		if appendErr := t.a.store.Append(assistantMsg); appendErr != nil {
+			r.log.Error("transcript.append.error", "error", appendErr)
+			r.cancel()
 			break
 		}
-		rl.Debug("transcript.append.ok")
+		r.log.Debug("transcript.append.ok")
 
 		// If there are no tool calls, end the turn.
 		if !hasToolCalls(resp) {
-			rl.Info("tool.calls.none")
-			tr.end()
+			r.log.Info("tool.calls.none")
+			r.end()
 			break
 		}
 
 		// Execute tool calls with authorization
-		rl.Info("tool.calls.process", "tool.calls", len(resp.ToolCalls))
-		endTurn := r.executeToolCalls(round, resp.ToolCalls)
+		r.log.Info("tool.calls.process", "tool.calls", len(resp.ToolCalls))
+		endTurn := t.executeToolCalls(round, resp.ToolCalls)
 		if endTurn {
-			tr.end()
+			r.end()
 			break
 		}
 
-		tr.close()
+		r.close()
 	}
 
 	// Max rounds reached is assumed if stop reason is still unknown at this point
-	if r.stopReason == types.StopReasonUnknown {
+	if t.stopReason == types.StopReasonUnknown {
 		bl.Info("turn.max_rounds.reached")
-		r.stopReason = types.StopReasonMaxTurnExceeded
+		t.stopReason = types.StopReasonMaxTurnExceeded
 	}
 
-	_ = sendEvent(r.ctx, r.ch, events.NewTurnEnd(r.stopReason))
+	_ = sendEvent(t.ctx, t.ch, events.NewTurnEnd(t.stopReason))
 	bl.Info("turn.end",
-		"stop.reason", r.stopReason.String(),
-		"tokens.input", r.usage.Input,
-		"tokens.cached", r.usage.Cached,
-		"tokens.output", r.usage.Output)
+		"stop.reason", t.stopReason.String(),
+		"tokens.input", t.usage.Input,
+		"tokens.cached", t.usage.Cached,
+		"tokens.output", t.usage.Output)
 
-	return &Response{StopReason: r.stopReason, Usage: r.usage}
+	return &Response{StopReason: t.stopReason, Usage: t.usage}, t.err
 }
 
 // executeToolCalls processes tool calls with authorization from the client
 // Returns whether the reasoning chain should terminate
-func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bool {
+func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bool {
 	base := logging.Sub("agent.tool_call", slog.Int("round", round))
 	base.Debug("tool.calls.process", "tool.calls", len(toolCalls))
 
@@ -183,12 +195,12 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 	for i, toolCall := range toolCalls {
 		callLogger := toolCallLogger(base, round, i, toolCall)
 
-		tp, args, err := r.a.toolRegistry.PrepareToolCall(toolCall)
+		tp, args, err := t.a.toolRegistry.PrepareToolCall(toolCall)
 		if err != nil {
 			logToolCall(callLogger, &toolCall, err, "tool.prep.error")
 
-			schemaMsg := r.a.appendToolError(toolCall, "prep_error", err.Error())
-			if !sendEvent(r.ctx, r.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
+			schemaMsg := t.a.appendToolError(toolCall, "prep_error", err.Error())
+			if !sendEvent(t.ctx, t.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -198,7 +210,7 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		}
 
 		// Request authorization using the Authorizer interface
-		preview, err := tp.Preview(r.ctx, args)
+		preview, err := tp.Preview(t.ctx, args)
 		if err != nil {
 			logToolCall(callLogger, &toolCall, err, "tool.preview.error")
 			preview = fmt.Sprintf("Preview unavailable: %v", err)
@@ -210,12 +222,12 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				"preview.preview", redact(preview, 160))
 		}
 
-		authResult, err := r.auth.Authorize(r.ctx, tp, preview, toolCall.ID)
+		authResult, err := t.auth.Authorize(t.ctx, tp, preview, toolCall.ID)
 		if err != nil {
 			logToolCall(callLogger, &toolCall, err, "tool.auth.error")
 
-			schemaMsg := r.a.appendToolError(toolCall, "auth_error", err.Error())
-			if !sendEvent(r.ctx, r.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
+			schemaMsg := t.a.appendToolError(toolCall, "auth_error", err.Error())
+			if !sendEvent(t.ctx, t.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
@@ -226,7 +238,7 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 		switch authResult.Status {
 		case ToolAuthApproved:
-			if !sendEvent(r.ctx, r.ch, events.NewToolCallStart(toolCall.ID, toolCall.Function.Name, preview)) {
+			if !sendEvent(t.ctx, t.ch, events.NewToolCallStart(toolCall.ID, toolCall.Function.Name, preview)) {
 				return true
 			}
 
@@ -242,12 +254,12 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			var ok bool
 
 			startTime := time.Now()
-			result := r.a.toolRegistry.ExecuteToolCall(r.ctx, toolCall)
+			result := t.a.toolRegistry.ExecuteToolCall(t.ctx, toolCall)
 			duration := time.Since(startTime)
 
 			switch rr := result.(type) {
 			case tools.ToolSuccess:
-				schemaMsg = r.a.appendToolMsg(toolCall, rr.Content, rr.IsTerminating)
+				schemaMsg = t.a.appendToolMsg(toolCall, rr.Content, rr.IsTerminating)
 				summary = rr.Summary
 				metrics = rr.Metrics
 				ok = true
@@ -269,7 +281,7 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				if rr.PartialContent != "" {
 					content = fmt.Sprintf("Tool execution error:\n%s\n\nPartial output:\n%s", rr.Err.Error(), rr.PartialContent)
 				}
-				schemaMsg = r.a.appendToolMsg(toolCall, content, false)
+				schemaMsg = t.a.appendToolMsg(toolCall, content, false)
 				summary = rr.Summary
 				callLogger.Error("tool.exec.end",
 					"error", rr.Err,
@@ -279,40 +291,40 @@ func (r *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			callLogger.Debug("tool.result.appended",
 				"content.chars", len(schemaMsg.Content))
 
-			if !sendEvent(r.ctx, r.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, duration, summary, metrics, ok)) {
+			if !sendEvent(t.ctx, t.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, duration, summary, metrics, ok)) {
 				return true
 			}
 
 		case ToolAuthDeniedByUser:
-			schemaMsg := r.a.appendToolError(toolCall, "denied_by_user", authResult.Reason)
+			schemaMsg := t.a.appendToolError(toolCall, "denied_by_user", authResult.Reason)
 
 			callLogger.Info("tool.auth.denied",
 				"auth.status", "denied",
 				"auth.reason", authResult.Reason)
 
-			if !sendEvent(r.ctx, r.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
+			if !sendEvent(t.ctx, t.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
 		case ToolAuthDeniedPrepError:
-			schemaMsg := r.a.appendToolError(toolCall, "input_error", authResult.Reason)
+			schemaMsg := t.a.appendToolError(toolCall, "input_error", authResult.Reason)
 
 			callLogger.Error("tool.auth.error",
 				"error", authResult.Err,
 				"auth.status", "error",
 				"auth.reason", authResult.Reason)
 
-			if !sendEvent(r.ctx, r.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
+			if !sendEvent(t.ctx, t.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 
 		default:
-			schemaMsg := r.a.appendToolError(toolCall, "denied_unknown_status", "unknown tool authorization status")
+			schemaMsg := t.a.appendToolError(toolCall, "denied_unknown_status", "unknown tool authorization status")
 
 			callLogger.Warn("tool.auth.unknown_status",
 				"auth.status_code", int(authResult.Status))
 
-			if !sendEvent(r.ctx, r.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
+			if !sendEvent(t.ctx, t.ch, events.NewToolResult(toolCall.ID, toolCall.Function.Name, schemaMsg.Content, 0, "", nil, false)) {
 				return true
 			}
 		}

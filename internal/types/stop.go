@@ -6,18 +6,21 @@ type StopReason int
 const (
 	StopReasonUnknown StopReason = iota
 	StopReasonEndTurn
-	StopReasonCancelled
 	StopReasonMaxTurnExceeded
+	StopReasonCancelled
+	StopReasonError
 )
 
-var stopReasonMap = map[StopReason]string{
+var stopReasonToString = map[StopReason]string{
+	StopReasonUnknown:         "Unknown",
 	StopReasonEndTurn:         "EndTurn",
-	StopReasonCancelled:       "Cancelled",
 	StopReasonMaxTurnExceeded: "MaxTurnExceeded",
+	StopReasonCancelled:       "Cancelled",
+	StopReasonError:           "Error",
 }
 
 func (s StopReason) String() string {
-	if str, ok := stopReasonMap[s]; ok {
+	if str, ok := stopReasonToString[s]; ok {
 		return str
 	}
 

@@ -247,13 +247,21 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 					}
 
 					sr, err := c.sess.Prompt(pctx, it.Text)
-					if err != nil {
-						logger.Error("Prompt failed", "error", err)
-						if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil)); err2 != nil {
+
+					// Handle errors from return value or stop reason
+					if err != nil || sr == types.StopReasonError {
+						logger.Error("Prompt failed", "error", err, "stop_reason", sr)
+
+						errMsg := "An error occurred"
+						if err != nil {
+							errMsg = err.Error()
+						}
+
+						if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, errMsg, nil)); err2 != nil {
 							logger.Warn("Failed to publish Error event", "error", err2)
 						}
 
-						sr = types.StopReasonCancelled
+						sr = types.StopReasonError
 					} else {
 						logger.Debug("Prompt completed",
 							"stop_reason", string(mappings.StopReasonToACP(sr)))

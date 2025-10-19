@@ -166,6 +166,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 
 	waitCh := make(chan struct{})
 	var finalResp *Response
+	var finalErr error
 
 	go func() {
 		defer close(ch)
@@ -173,7 +174,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 		defer cancel()
 
 		runner := newTurnRunner(a, ctx, ch, auth)
-		finalResp = runner.run()
+		finalResp, finalErr = runner.run()
 	}()
 
 	startTime := time.Now()
@@ -186,7 +187,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			duration := time.Since(startTime)
 			slog.Debug("Agent loop concluded",
 				"duration.ms", int(duration.Milliseconds()))
-			return finalResp, nil
+			return finalResp, finalErr
 		},
 	}, nil
 }

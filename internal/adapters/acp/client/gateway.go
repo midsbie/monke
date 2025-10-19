@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	acp "github.com/coder/acp-go-sdk"
+	acperrors "github.com/midsbie/monke/internal/adapters/acp/errors"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
 	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/mappings"
@@ -58,6 +59,11 @@ func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (typ
 	logger.Info("Prompt completed",
 		"response", resp,
 		"stop_reason", string(resp.StopReason))
+
+	// Extract error from metadata if present
+	if errDTO := acperrors.ExtractFromMeta(resp.Meta); errDTO != nil {
+		return types.StopReasonError, errDTO
+	}
 
 	return mappings.ACPToStopReason(resp.StopReason), nil
 }
