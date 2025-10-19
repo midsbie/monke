@@ -91,6 +91,8 @@ func run(ctx context.Context, app *App) error {
 		},
 	})
 
+	rootCmd.AddCommand(configCmd)
+
 	defer closeLogger()
 	return rootCmd.Execute()
 }
