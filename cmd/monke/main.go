@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 
 	"github.com/midsbie/monke/internal/logging"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
 
@@ -57,7 +57,7 @@ func run(ctx context.Context, app *App) error {
 				return fmt.Errorf("failed to set up logger: %w", err)
 			}
 			logCloser = c
-			log.Info().Str("version", version).Str("commit", commit).Msg("Starting monke")
+			slog.Info("Starting monke", "version", version, "commit", commit)
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {

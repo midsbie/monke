@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 //go:embed defaults/*.md
@@ -86,7 +86,7 @@ func (l *Loader) List() ([]PromptInfo, error) {
 				seen[prompt.Name] = true
 			}
 		} else {
-			log.Debug().Err(err).Str("dir", l.promptsDir).Msg("Failed to list custom prompts")
+			slog.Debug("Failed to list custom prompts", "error", err, "dir", l.promptsDir)
 		}
 	}
 
@@ -98,7 +98,7 @@ func (l *Loader) List() ([]PromptInfo, error) {
 			}
 		}
 	} else {
-		log.Warn().Err(err).Msg("Failed to list embedded prompts")
+		slog.Warn("Failed to list embedded prompts", "error", err)
 	}
 
 	return prompts, nil

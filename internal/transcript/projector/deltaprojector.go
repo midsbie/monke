@@ -10,7 +10,7 @@ import (
 	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 type Projector interface {
@@ -78,7 +78,7 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 	if fn != nil {
 		defer func() {
 			if r := recover(); r != nil {
-				log.Error().Interface("panic", r).Msg("projector Update panic; skipping delta publish")
+				slog.Error("projector Update panic; skipping delta publish", "panic", r)
 				committed = false
 			}
 		}()
@@ -106,7 +106,7 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 	// If no effective change, skip publish
 	if !tx.dirty {
 		p.mu.Unlock()
-		log.Trace().Msg("no changes in projector update; skipping delta publish")
+		slog.Debug("no changes in projector update; skipping delta publish")
 		return
 	}
 
@@ -116,13 +116,13 @@ func (p *deltaProjector) Update(fn func(tx *Txn)) {
 	p.mu.Unlock()
 
 	if !committed {
-		log.Trace().Msg("projector update not committed; skipping delta publish")
+		slog.Debug("projector update not committed; skipping delta publish")
 		return
 	}
 
 	p.rm.Set(snap)
 	p.rm.Publish(delta)
-	log.Trace().Msg("projector update committed and delta published")
+	slog.Debug("projector update committed and delta published")
 }
 
 // Apply maps canonical events to a single transactional update
@@ -134,9 +134,9 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 	logger := logging.Sub("deltaProjector.Apply")
 	p.Update(func(tx *Txn) {
 		for _, ev := range evs {
-			logger.Trace().
-				Interface("event", ev).
-				Str("type", fmt.Sprintf("%T", ev)).Msg("Applying event")
+			logger.Debug("Applying event",
+				"event", ev,
+				"type", fmt.Sprintf("%T", ev))
 
 			switch e := ev.(type) {
 			case events.TurnBeginEvent:
@@ -181,7 +181,7 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 				}(), e.At)
 
 			default:
-				log.Warn().Interface("event", e).Msg("unhandled event type in projector apply")
+				slog.Warn("unhandled event type in projector apply", "event", e)
 			}
 		}
 	})

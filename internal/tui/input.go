@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 // InputArea is a composite input component that renders a header with usage counts,
@@ -73,7 +73,7 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, m.onCancel()
 				}
 
-				log.Debug().Msg("Cancel pressed but no onCancel handler set")
+				slog.Debug("Cancel pressed but no onCancel handler set")
 			}
 
 			return m, nil
@@ -196,7 +196,7 @@ func (m *InputArea) SetSpinner(on bool) tea.Cmd {
 			return nil
 		}
 
-		log.Debug().Bool("on", on).Msg("Enabling spinner")
+		slog.Debug("Enabling spinner", "on", on)
 		sp := spinner.New()
 		m.sp = &sp
 		m.sp.Spinner = spinner.Dot
@@ -206,7 +206,7 @@ func (m *InputArea) SetSpinner(on bool) tea.Cmd {
 		return nil
 	}
 
-	log.Debug().Bool("on", on).Msg("Disabling spinner")
+	slog.Debug("Disabling spinner", "on", on)
 	m.sp = nil
 	return nil
 }

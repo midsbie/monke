@@ -8,7 +8,7 @@ import (
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 const defaultTimeout = 180 * time.Second
@@ -77,12 +77,12 @@ func TextFromMessage(msg *schema.Message) string {
 		switch part.Type {
 		case schema.ChatMessagePartTypeText:
 			if part.Text == "" {
-				log.Warn().Interface("part", part).Msg("Text part with empty text")
+				slog.Warn("Text part with empty text", "part", part)
 				continue
 			}
 			textParts = append(textParts, part.Text)
 		default:
-			log.Warn().Interface("part", part).Msg("Unsupported message part type")
+			slog.Warn("Unsupported message part type", "part", part)
 		}
 	}
 

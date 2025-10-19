@@ -5,7 +5,7 @@ import (
 
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/pkg/concurrency"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 var _ EventBus = (*eventBus)(nil)
@@ -27,16 +27,16 @@ func newEventBus(capacity int) *eventBus {
 	}
 
 	go func() {
-		log.Info().Msg("Event bus loop starting")
+		slog.Info("Event bus loop starting")
 		for {
 			ev, ok := bus.q.Pop()
 			if !ok {
 				close(bus.ch)
-				log.Info().Msg("Event bus loop exiting")
+				slog.Info("Event bus loop exiting")
 				return
 			}
 
-			log.Debug().Interface("event", ev).Msg("Event bus loop publishing event")
+			slog.Debug("Event bus loop publishing event", "event", ev)
 			bus.ch <- ev
 		}
 	}()
@@ -47,12 +47,12 @@ func newEventBus(capacity int) *eventBus {
 func (b *eventBus) Publish(ev events.Event) error {
 	res, err := b.q.Push(ev)
 	if err != nil {
-		log.Error().Interface("event", ev).Err(err).Msg("Event enqueue error")
+		slog.Error("Event enqueue error", "event", ev, "error", err)
 		return err
 	} else if !res.Enqueued {
-		log.Warn().Interface("event", ev).Msg("Event dropped due to full queue")
+		slog.Warn("Event dropped due to full queue", "event", ev)
 	} else if res.Dropped > 0 {
-		log.Warn().Interface("event", ev).Int("dropped", res.Dropped).Msg("Event enqueued with evictions")
+		slog.Warn("Event enqueued with evictions", "event", ev, "dropped", res.Dropped)
 	}
 	return nil
 }

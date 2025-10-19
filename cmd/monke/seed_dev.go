@@ -3,6 +3,7 @@
 package main
 
 import (
+	"log/slog"
 	"math/rand"
 	"os"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/transcript/projector"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
 )
 
 var seededEvents = map[string]func(projector.Projector){
@@ -35,18 +35,17 @@ func (app *App) sendSeedEvents(mode string, proj projector.Projector) {
 		cfg := loadSeedLatencyCfg()
 		seedLatCfg = cfg
 		if cfg.max == 0 {
-			log.Info().Str("mode", mode).Msg("Sending seed events (burst mode)")
+			slog.Info("Sending seed events (burst mode)", "mode", mode)
 		} else {
-			log.Info().
-				Str("mode", mode).
-				Dur("latency.min", cfg.min).
-				Dur("latency.max", cfg.max).
-				Bool("latency.jitter", cfg.jitter).
-				Msg("Sending seed events")
+			slog.Info("Sending seed events",
+				"mode", mode,
+				"latency.min", cfg.min,
+				"latency.max", cfg.max,
+				"latency.jitter", cfg.jitter)
 		}
 		seed(proj)
 	} else {
-		log.Warn().Str("mode", mode).Msg("Unknown seed mode, skipping")
+		slog.Warn("Unknown seed mode, skipping", "mode", mode)
 	}
 }
 

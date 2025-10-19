@@ -16,7 +16,6 @@ require (
 	github.com/martinohmann/go-difflib v1.1.0
 	github.com/oklog/ulid/v2 v2.1.1
 	github.com/rmhubbert/bubbletea-overlay v0.4.3
-	github.com/rs/zerolog v1.34.0
 	github.com/spf13/cobra v1.8.1
 	github.com/stretchr/testify v1.11.1
 	gopkg.in/yaml.v3 v3.0.1

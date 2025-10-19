@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"time"
 
@@ -17,7 +18,6 @@ import (
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/acp/server"
-	"github.com/rs/zerolog/log"
 )
 
 type daemon struct {
@@ -28,12 +28,12 @@ type daemon struct {
 }
 
 func (d *daemon) Run() error {
-	log.Info().Msg("Server starting")
+	slog.Info("Server starting")
 	if err := d.srv.Run(); err != nil {
 		return fmt.Errorf("server error: %w", err)
 	}
 
-	log.Info().Msg("Server stopped")
+	slog.Info("Server stopped")
 	return nil
 }
 
@@ -54,9 +54,9 @@ func createDaemon(in io.Reader, out io.Writer) (*daemon, error) {
 	promptsDir := os.Getenv("MONKE_PROMPTS_DIR")
 	pl := prompts.NewLoader(promptsDir)
 	if promptsDir != "" {
-		log.Info().Str("prompts.dir", promptsDir).Msg("Using custom prompts directory")
+		slog.Info("Using custom prompts directory", "prompts.dir", promptsDir)
 	} else {
-		log.Info().Msg("Using embedded prompts only")
+		slog.Info("Using embedded prompts only")
 	}
 
 	// Workspace sandbox: use the CWD at startup as the workspace root (MVP decision)
@@ -95,11 +95,11 @@ func createDaemon(in io.Reader, out io.Writer) (*daemon, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create session factory: %w", err)
 	}
-	log.Info().Msg("Session factory created successfully")
+	slog.Info("Session factory created successfully")
 
 	store := serveradapter.NewStore(factory)
 	srv := server.NewServer(in, out, store)
-	log.Info().Msg("Stdio server created, ready to accept connections")
+	slog.Info("Stdio server created, ready to accept connections")
 
 	d := &daemon{
 		ws:            ws,

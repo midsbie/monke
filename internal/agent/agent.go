@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
@@ -11,7 +12,6 @@ import (
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
 )
 
 // TODO: make configurable
@@ -58,7 +58,7 @@ func (s *Stream) Wait() (*Response, error) { return s.wait() }
 // Accepts concrete implementations but depends on minimal interfaces internally.
 func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
 	promptLoader *prompts.Loader, store TranscriptStore, config *Config) (*Agent, error) {
-	log.Debug().Msg("Creating new agent")
+	slog.Debug("Creating new agent")
 
 	if store == nil {
 		return nil, fmt.Errorf("transcript store cannot be nil")
@@ -98,7 +98,7 @@ func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
 
 // ClearTranscript resets the conversation history
 func (a *Agent) ClearTranscript() error {
-	log.Info().Msg("Clearing transcript")
+	slog.Info("Clearing transcript")
 	return a.store.Reset()
 }
 
@@ -136,17 +136,16 @@ func (a *Agent) validateAndRepair() {
 			fixups = append(fixups, fixup)
 			toolCallsSeen[tc.ID] = true
 
-			log.Warn().
-				Str("tool.name", tc.Function.Name).
-				Str("tool_call_id", tc.ID).
-				Int("msg_index", i).
-				Msg("Validator repaired missing tool result message")
+			slog.Warn("Validator repaired missing tool result message",
+				"tool.name", tc.Function.Name,
+				"tool_call_id", tc.ID,
+				"msg_index", i)
 		}
 	}
 
 	if len(fixups) > 0 {
 		if err := a.store.Append(fixups...); err != nil {
-			log.Error().Err(err).Msg("Failed to append repair fixups to store")
+			slog.Error("Failed to append repair fixups to store", "error", err)
 		}
 	}
 }
@@ -160,7 +159,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 		return nil, fmt.Errorf("failed to append user message: %w", err)
 	}
 
-	log.Info().Str("user_msg_id", string(userMsg.ID)).Msg("User message appended to transcript")
+	slog.Info("User message appended to transcript", "user_msg_id", string(userMsg.ID))
 
 	ch := make(chan events.Event, 8)
 	ctx, cancel := context.WithCancel(ctx)
@@ -182,12 +181,11 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 		C:      ch,
 		cancel: cancel,
 		wait: func() (*Response, error) {
-			log.Debug().Msg("Waiting for conclusion of agent loop")
+			slog.Debug("Waiting for conclusion of agent loop")
 			<-waitCh
 			duration := time.Since(startTime)
-			log.Debug().
-				Int("duration.ms", int(duration.Milliseconds())).
-				Msg("Agent loop concluded")
+			slog.Debug("Agent loop concluded",
+				"duration.ms", int(duration.Milliseconds()))
 			return finalResp, nil
 		},
 	}, nil
@@ -218,11 +216,11 @@ func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, err
 
 	prompt, err := promptLoader.Get(name)
 	if err != nil {
-		log.Error().Err(err).Str("name", name).Msg("Failed to load system prompt")
+		slog.Error("Failed to load system prompt", "error", err, "name", name)
 		return "", fmt.Errorf("failed to load system prompt: %w", err)
 	}
 
-	log.Info().Str("name", name).Msg("System prompt loaded")
+	slog.Info("System prompt loaded", "name", name)
 	return prompt, nil
 }
 
@@ -235,7 +233,7 @@ func hasToolCalls(msg *schema.Message) bool {
 func (a *Agent) appendToolMsg(tc schema.ToolCall, content string, terminating bool) *schema.Message {
 	toolMsg := makeToolMsg(tc, content, terminating)
 	if err := a.store.Append(toolMsg); err != nil {
-		log.Error().Err(err).Msg("Failed to append tool message")
+		slog.Error("Failed to append tool message", "error", err)
 	}
 	return toolMsg.Data
 }

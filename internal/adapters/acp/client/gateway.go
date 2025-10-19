@@ -2,6 +2,7 @@ package acpclient
 
 import (
 	"context"
+	"log/slog"
 
 	acp "github.com/coder/acp-go-sdk"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
@@ -9,7 +10,6 @@ import (
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/pkg/acp/client"
-	"github.com/rs/zerolog"
 )
 
 var _ appclient.Upstream = (*Gateway)(nil)
@@ -29,8 +29,7 @@ func NewGateway(id string, tr client.Transport) *Gateway {
 
 // SendPrompt translates app-native blocks to ACP PromptRequest and returns app-native StopCode.
 func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (types.StopReason, error) {
-	logger := logging.Sub("Gateway.SendPrompt",
-		func(l zerolog.Context) zerolog.Context { return l.Str("session_id", g.id) })
+	logger := logging.Sub("Gateway.SendPrompt", slog.String("session_id", g.id))
 
 	acpBlocks := make([]acp.ContentBlock, 0, len(blocks))
 	for _, b := range blocks {
@@ -49,15 +48,16 @@ func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (typ
 		Prompt:    acpBlocks,
 	}
 
-	logger.Info().Int("num_blocks", len(acpBlocks)).Msg("Sending prompt to ACP server")
+	logger.Info("Sending prompt to ACP server", "num_blocks", len(acpBlocks))
 	resp, err := g.tr.Prompt(ctx, req)
 	if err != nil {
-		logger.Error().Err(err).Msg("Prompt request failed")
+		logger.Error("Prompt request failed", "error", err)
 		return types.StopReasonUnknown, err
 	}
 
-	logger.Info().Interface("response", resp).
-		Str("stop_reason", string(resp.StopReason)).Msg("Prompt completed")
+	logger.Info("Prompt completed",
+		"response", resp,
+		"stop_reason", string(resp.StopReason))
 
 	return mappings.ACPToStopReason(resp.StopReason), nil
 }

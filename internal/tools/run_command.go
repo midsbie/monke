@@ -10,7 +10,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/execx"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 // TODO: make this configurable
@@ -145,14 +145,13 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 	}
 
 	// Log all output
-	log.Debug().
-		Str("command", va.command).
-		Str("workdir", va.workdir.Abs()).
-		Bool("success", err == nil).
-		Int("exit_code", result.ExitCode).
-		Dur("duration", result.Duration).
-		Msg("Command execution completed")
-	log.Debug().Str("command", va.command).Msg(output)
+	slog.Debug("Command execution completed",
+		"command", va.command,
+		"workdir", va.workdir.Abs(),
+		"success", err == nil,
+		"exit_code", result.ExitCode,
+		"duration", result.Duration)
+	slog.Debug(output, "command", va.command)
 
 	if err != nil {
 		// Check for timeout

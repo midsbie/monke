@@ -4,7 +4,7 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	overlay "github.com/rmhubbert/bubbletea-overlay"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 // UI implements tea.Model, and manages the browser UI.
@@ -46,7 +46,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		log.Debug().Int("w", msg.Width).Int("h", msg.Height).Msg("Window size changed")
+		slog.Debug("Window size changed", "w", msg.Width, "h", msg.Height)
 		m.width = msg.Width
 		m.height = msg.Height
 
@@ -57,19 +57,19 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case QuitMsg:
-		log.Debug().Msg("Quit message received")
+		slog.Debug("Quit message received")
 		if m.onQuit != nil {
 			return m, m.onQuit()
 		}
 
 	case ModalChangeMsg:
-		log.Debug().Bool("modal", msg.Modal).Msg("Modal state changed")
+		slog.Debug("Modal state changed", "modal", msg.Modal)
 		if !msg.Modal {
 			m.stack = nil
 		}
 
 	case ToolAuthRequestMsg:
-		log.Debug().Str("tool", msg.Name).Msg("Authorization requested from user")
+		slog.Debug("Authorization requested from user", "tool", msg.Name)
 
 		modal := NewAuthModal(msg.Name, msg.Preview, false, WithAuth(msg.OnAuth))
 		m.frame = NewFrame(modal)

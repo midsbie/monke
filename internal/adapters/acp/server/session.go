@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -12,8 +13,6 @@ import (
 	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/pkg/acp/server"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 )
 
 var (
@@ -54,17 +53,16 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
 
-	logger := logging.Sub("SessionAdapter.Prompt",
-		func(l zerolog.Context) zerolog.Context { return l.Str("session_id", s.sess.ID()) })
+	logger := logging.Sub("SessionAdapter.Prompt", slog.String("session_id", s.sess.ID()))
 
 	defer func() {
-		logger.Info().Msg("Turn ending")
+		logger.Info("Turn ending")
 		turn.Cancel()
 		_ = turn.Wait()
-		logger.Debug().Msg("Turn ended")
+		logger.Debug("Turn ended")
 	}()
 
-	logger.Info().Msg("Started turn")
+	logger.Info("Started turn")
 	for {
 		select {
 		case <-ctx.Done():
@@ -74,19 +72,19 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 
 		case ev, ok := <-turn.Events():
 			if !ok {
-				logger.Debug().Msg("Turn event channel closed")
+				logger.Debug("Turn event channel closed")
 				// Channel closed, turn is over.
 				res := turn.Wait()
-				logger.Debug().Interface("response", res).Msg("Returning turn response")
+				logger.Debug("Returning turn response", "response", res)
 				return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason)}, res.Err
 			}
 
-			logger.Debug().Interface("event", ev).Msg("Received agent event")
+			logger.Debug("Received agent event", "event", ev)
 
 			// Handle the event by sending an ACP update, continuing to process other
 			// events even if handling fails.
 			if err := s.handleEvent(ctx, string(params.SessionId), ev); err != nil {
-				logger.Error().Err(err).Msg("Failed to handle agent event")
+				logger.Error("Failed to handle agent event", "error", err)
 			}
 		}
 	}
@@ -109,7 +107,7 @@ func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev e
 
 	upd, meta := mappings.EventToACPUpdate(t)
 	if upd == nil {
-		log.Warn().Interface("event", ev).Msg("Unhandled agent event type")
+		slog.Warn("Unhandled agent event type", "event", ev)
 		return nil
 	}
 

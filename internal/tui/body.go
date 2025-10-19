@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 const maxInputHeight = 10
@@ -52,7 +52,7 @@ func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
 	}
 
 	if m.emit == nil {
-		log.Warn().Msg("Body created without intent emitter; intents will be no-ops")
+		slog.Warn("Body created without intent emitter; intents will be no-ops")
 		m.emit = func(Intent) tea.Cmd { return nil }
 	}
 
@@ -67,7 +67,7 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
 
 	// Disabled as too noisy:
-	// log.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
+	// slog.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -143,12 +143,12 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 	// Full snapshot refresh replaces current content and open assistant buffer.
 	if d.Full {
 		if len(d.Updated) > 0 {
-			log.Warn().Int("count", len(d.Updated)).Msg("Full delta update cannot contain updated entries")
+			slog.Warn("Full delta update cannot contain updated entries", "count", len(d.Updated))
 			d.Updated = nil
 		}
 
 		if !d.OpenAsstReset {
-			log.Warn().Msg("Full delta update must reset open assistant buffer")
+			slog.Warn("Full delta update must reset open assistant buffer")
 			d.OpenAsstReset = true
 		}
 
@@ -212,7 +212,7 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		m.vp.SetContent(content)
 		m.last.lineCount = CountLines(content)
 		m.recalcLayout()
-		log.Trace().Int("lines", m.last.lineCount).Msg("Viewport content updated")
+		slog.Debug("Viewport content updated", "lines", m.last.lineCount)
 	}
 
 	return cb.Batch()
@@ -265,9 +265,9 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 			return sb.String()
 
 		default:
-			log.Warn().Interface("entry", e).
-				Interface("tool", v).
-				Msg("Unknown tool state found while rendering transcript entry")
+			slog.Warn("Unknown tool state found while rendering transcript entry",
+				"entry", e,
+				"tool", v)
 		}
 
 	case transcript.StatusEntry:
@@ -294,8 +294,7 @@ func (m *Body) renderEntry(e transcript.Entry) string {
 		return sb.String()
 
 	default:
-		log.Warn().Interface("entry", e).
-			Msg("Unknown type found while rendering transcript entry")
+		slog.Warn("Unknown type found while rendering transcript entry", "entry", e)
 	}
 
 	return ""
@@ -311,8 +310,8 @@ func (m *Body) updateInput(msg tea.Msg) tea.Cmd {
 
 func (m *Body) recalcLayout() {
 	if m.width < 1 || m.height < 1 {
-		log.Warn().Int("w", m.width).Int("h", m.height).
-			Msg("Skipping layout recalculation due to zero dimension")
+		slog.Warn("Skipping layout recalculation due to zero dimension",
+			"w", m.width, "h", m.height)
 		return
 	}
 
@@ -328,18 +327,17 @@ func (m *Body) recalcLayout() {
 	m.vp.Width = m.width
 	m.vp.Height = bodyH
 
-	log.Trace().
-		Int("size.w", m.width).
-		Int("size.h", m.height).
-		Bool("modal", m.modal).
-		Int("body.height", bodyH).
-		Int("input.height", inputH).
-		Int("input.line_count", func() int {
+	slog.Debug("Layout recalculated",
+		"size.w", m.width,
+		"size.h", m.height,
+		"modal", m.modal,
+		"body.height", bodyH,
+		"input.height", inputH,
+		"input.line_count", func() int {
 			if m.input != nil {
 				return m.input.LineCount()
 			}
 			return -1
-		}()).
-		Int("content.line_count", lines).
-		Msg("Layout recalculated")
+		}(),
+		"content.line_count", lines)
 }

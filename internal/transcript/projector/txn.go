@@ -6,7 +6,7 @@ import (
 
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 // Txn accumulates mutations and the resulting Delta
@@ -46,11 +46,11 @@ func (tx *Txn) AddEntry(e transcript.Entry) {
 		tx.d.Appended = append(tx.d.Appended, ent)
 
 	case transcript.Tool:
-		log.Warn().Msg("Direct Tool entry insertion is not supported; use Tool* helpers")
+		slog.Warn("Direct Tool entry insertion is not supported; use Tool* helpers")
 		return
 
 	default:
-		log.Warn().Interface("entry", e).Msg("unknown entry type")
+		slog.Warn("unknown entry type", "entry", e)
 		return
 	}
 
@@ -151,7 +151,7 @@ func (tx *Txn) ToolAuthPending(callID, name, preview string, at time.Time) {
 func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 	// If this call is already known, update it in-place without warning.
 	if idx, ok := tx.p.activeTools[callID]; ok {
-		log.Debug().Str("callID", callID).Msg("ToolStart on existing active tool; updating")
+		slog.Debug("ToolStart on existing active tool; updating", "callID", callID)
 
 		tx.mutate(func() {
 			if t, ok2 := tx.p.items[idx].(transcript.Tool); ok2 {
@@ -162,7 +162,7 @@ func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 				t.EndAt = time.Time{}
 				tx.updateTool(&tx.d, &t, idx)
 			} else {
-				log.Warn().Str("corrID", callID).Int("idx", idx).Msg("active tool index points to non-tool entry")
+				slog.Warn("active tool index points to non-tool entry", "corrID", callID, "idx", idx)
 			}
 		})
 		return
@@ -216,22 +216,21 @@ func (tx *Txn) TouchMsgs() {
 func (tx *Txn) getActiveTool(corrID string) (*transcript.Tool, int) {
 	idx, ok := tx.p.activeTools[corrID]
 	if !ok {
-		log.Warn().Str("corrID", corrID).Msg("unknown correlation ID")
+		slog.Warn("unknown correlation ID", "corrID", corrID)
 		return nil, -1
 	} else if idx < 0 || idx >= len(tx.p.items) {
-		log.Warn().
-			Str("corrID", corrID).
-			Int("len", len(tx.p.items)).
-			Int("idx", idx).
-			Msg("out-of-bounds index for tool")
+		slog.Warn("out-of-bounds index for tool",
+			"corrID", corrID,
+			"len", len(tx.p.items),
+			"idx", idx)
 		return nil, -1
 	}
 
 	t, ok := tx.p.items[idx].(transcript.Tool)
 	if !ok {
-		log.Warn().
-			Str("corrID", corrID).
-			Int("idx", idx).Msg("index points to non-tool entry")
+		slog.Warn("index points to non-tool entry",
+			"corrID", corrID,
+			"idx", idx)
 		return nil, -1
 	}
 

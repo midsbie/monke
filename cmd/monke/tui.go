@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -22,7 +23,6 @@ import (
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/concurrency"
-	"github.com/rs/zerolog/log"
 )
 
 type Role string
@@ -53,7 +53,7 @@ func (es *embeddedSession) Close() {
 		_ = es.c.conn.Close()
 
 		if !concurrency.RunDeadline(time.Second, func() { es.d.Wait() }) {
-			log.Warn().Msg("Daemon did not exit in time")
+			slog.Warn("Daemon did not exit in time")
 		}
 	})
 }
@@ -131,7 +131,7 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 		return nil, err
 	}
 
-	log.Info().Str("session.id", c.sess.ID()).Str("cwd", d.ws.Root().Abs()).Msg("Client session started")
+	slog.Info("Client session started", "session.id", c.sess.ID(), "cwd", d.ws.Root().Abs())
 	es := &embeddedSession{
 		d:         d,
 		c:         c,
@@ -153,8 +153,8 @@ func (app *App) initUI() (*tui.AppUI, projector.Projector, error) {
 
 func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector.Projector, c *client) {
 	logger := logging.Sub("App.forwardEvents")
-	logger.Info().Msg("Starting")
-	defer logger.Info().Msg("Exiting")
+	logger.Info("Starting")
+	defer logger.Info("Exiting")
 
 	for {
 		select {
@@ -176,8 +176,9 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector
 				// Also project the event so the UI shows pending tool
 			}
 
-			logger.Trace().Str("type", fmt.Sprintf("%T", ev)).Interface("event", ev).
-				Msg("Forwarding event to projector")
+			logger.Debug("Forwarding event to projector",
+				"type", fmt.Sprintf("%T", ev),
+				"event", ev)
 			proj.Apply([]events.Event{ev})
 		}
 	}
@@ -185,24 +186,24 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector
 
 func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, c *client) {
 	logger := logging.Sub("App.processIntents")
-	logger.Info().Msg("Starting")
-	defer logger.Info().Msg("Exiting")
+	logger.Info("Starting")
+	defer logger.Info("Exiting")
 
 	for {
 		select {
 		case <-ctx.Done():
-			logger.Info().Msg("Adapter context done")
+			logger.Info("Adapter context done")
 			return
 
 		case in, ok := <-ui.Intents():
 			if !ok {
-				logger.Info().Msg("Channel closed")
+				logger.Info("Channel closed")
 				return
 			}
 
-			logger.Debug().Interface("intent", in).
-				Str("type", fmt.Sprintf("%T", in)).
-				Msg("Processing intent")
+			logger.Debug("Processing intent",
+				"intent", in,
+				"type", fmt.Sprintf("%T", in))
 
 			switch it := in.(type) {
 			case tui.QuitIntent:
@@ -210,25 +211,25 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 
 			case tui.CommandLineIntent:
 				if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
-					logger.Error().Err(err).Msg("Failed to publish user text event")
+					logger.Error("Failed to publish user text event", "error", err)
 				} else if err := router.Exec(ctx, it.Text); err != nil {
-					logger.Error().Err(err).Str("command", it.Text).Msg("Command execution failed")
+					logger.Error("Command execution failed", "error", err, "command", it.Text)
 				}
 
 			case tui.CancelTurnIntent:
 				if err := app.currentPrompt.Cancel(); err != nil {
-					logger.Error().Err(err).Msg("Unable to cancel ongoing turn")
+					logger.Error("Unable to cancel ongoing turn", "error", err)
 				}
 				// Always notifying server
 				if err := c.sess.Cancel(ctx); err != nil {
-					logger.Error().Err(err).Msg("Failed to send cancel notification to server")
+					logger.Error("Failed to send cancel notification to server", "error", err)
 				}
 
 			case tui.SubmitTextIntent:
 				pctx, pcancel := context.WithCancel(ctx)
 				if err := app.currentPrompt.Start(pcancel); err != nil {
 					pcancel()
-					logger.Error().Err(err).Msg("Unable to start turn")
+					logger.Error("Unable to start turn", "error", err)
 					break
 				}
 
@@ -236,36 +237,35 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 					defer func() { _ = app.currentPrompt.Cancel() }()
 
 					if err := c.sess.Bus().Publish(events.NewTurnBegin()); err != nil {
-						logger.Error().Err(err).Msg("Failed to publish TurnBegin event")
+						logger.Error("Failed to publish TurnBegin event", "error", err)
 						return
 					}
 
 					if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
-						logger.Error().Err(err).Msg("Failed to publish user text event")
+						logger.Error("Failed to publish user text event", "error", err)
 						return
 					}
 
 					sr, err := c.sess.Prompt(pctx, it.Text)
 					if err != nil {
-						logger.Error().Err(err).Msg("Prompt failed")
+						logger.Error("Prompt failed", "error", err)
 						if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil)); err2 != nil {
-							logger.Warn().Err(err2).Msg("Failed to publish Error event")
+							logger.Warn("Failed to publish Error event", "error", err2)
 						}
 
 						sr = types.StopReasonCancelled
 					} else {
-						logger.Debug().
-							Str("stop_reason", string(mappings.StopReasonToACP(sr))).
-							Msg("Prompt completed")
+						logger.Debug("Prompt completed",
+							"stop_reason", string(mappings.StopReasonToACP(sr)))
 					}
 
 					if err := c.sess.Bus().Publish(events.NewTurnEnd(sr)); err != nil {
-						logger.Error().Err(err).Msg("Failed to publish TurnEnd event")
+						logger.Error("Failed to publish TurnEnd event", "error", err)
 					}
 				}()
 
 			default:
-				logger.Warn().Interface("intent", in).Msg("Unknown intent type; ignoring")
+				logger.Warn("Unknown intent type; ignoring", "intent", in)
 			}
 		}
 	}
@@ -289,7 +289,7 @@ func createClient(ctx context.Context, in io.Writer, out io.Reader, ws *workspac
 	if err := conn.Start(ctx); err != nil {
 		return nil, fmt.Errorf("failed to start client connection: %w", err)
 	}
-	log.Info().Msg("Client connection established")
+	slog.Info("Client connection established")
 
 	sess, err := conn.NewSession(ctx, acp.NewSessionRequest{
 		Cwd:        ws.Root().Abs(),

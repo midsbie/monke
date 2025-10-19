@@ -2,20 +2,19 @@ package logging
 
 import (
 	"io"
+	"log/slog"
 	"os"
-	"time"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 )
 
-// SetupLogger configures zerolog based on the provided path.
+var defaultLogger = slog.Default()
+
+// SetupLogger configures slog based on the provided path.
 // If path == "", logging is disabled completely.
 func SetupLogger(path string) (io.Closer, error) {
 	if path == "" {
 		// Disable all logs
-		zerolog.SetGlobalLevel(zerolog.Disabled)
-		log.Logger = zerolog.New(io.Discard)
+		defaultLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+		slog.SetDefault(defaultLogger)
 		return nil, nil
 	}
 
@@ -25,26 +24,39 @@ func SetupLogger(path string) (io.Closer, error) {
 		return nil, err
 	}
 
-	zerolog.SetGlobalLevel(zerolog.TraceLevel)
-	zerolog.TimeFieldFormat = time.RFC3339Nano
-
-	log.Logger = log.Output(zerolog.ConsoleWriter{
-		Out:        zerolog.SyncWriter(f),
-		NoColor:    true,
-		TimeFormat: "2006-01-02T15:04:05.000000000Z07:00",
+	// Create a text handler optimized for readability
+	handler := slog.NewTextHandler(f, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			// Shorten time format for readability
+			if a.Key == slog.TimeKey {
+				return slog.String("time", a.Value.Time().Format("2006-01-02T15:04:05.000Z07:00"))
+			}
+			return a
+		},
 	})
+
+	defaultLogger = slog.New(handler)
+	slog.SetDefault(defaultLogger)
 
 	return f, nil
 }
 
-func Sub(component string, with ...func(zerolog.Context) zerolog.Context) zerolog.Logger {
-	return SubLogger(log.Logger, component, with...)
+// Sub creates a child logger with the specified component name and additional attributes.
+func Sub(component string, attrs ...slog.Attr) *slog.Logger {
+	return SubLogger(defaultLogger, component, attrs...)
 }
 
-func SubLogger(logger zerolog.Logger, component string, with ...func(zerolog.Context) zerolog.Context) zerolog.Logger {
-	l := logger.With().Str("component", component)
-	for _, w := range with {
-		l = w(l)
+// SubLogger creates a child logger from an existing logger with the specified component and attributes.
+func SubLogger(logger *slog.Logger, component string, attrs ...slog.Attr) *slog.Logger {
+	// Start with component attribute
+	allAttrs := make([]any, 0, len(attrs)+1)
+	allAttrs = append(allAttrs, slog.String("component", component))
+
+	// Add additional attributes
+	for _, attr := range attrs {
+		allAttrs = append(allAttrs, attr)
 	}
-	return l.Logger()
+
+	return logger.With(allAttrs...)
 }

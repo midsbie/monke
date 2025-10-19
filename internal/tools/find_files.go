@@ -9,7 +9,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/execx"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 // TODO: make configurable
@@ -134,9 +134,9 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 
 	// Apply max_results limit
 	if len(filteredLines) > maxResults {
-		log.Debug().Int("found", len(filteredLines)).
-			Int("max_results", maxResults).
-			Msg("FindFilesTool results before truncation")
+		slog.Debug("FindFilesTool results before truncation",
+			"found", len(filteredLines),
+			"max_results", maxResults)
 
 		filteredLines = filteredLines[:maxResults]
 		filteredLines = append(filteredLines, fmt.Sprintf("... (results truncated to %d entries)", maxResults))

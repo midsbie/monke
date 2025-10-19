@@ -1,72 +1,70 @@
 package agent
 
 import (
+	"context"
+	"log/slog"
+
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/utf8util"
-	"github.com/rs/zerolog"
 )
 
 // dumpMessages logs a debug dump of messages with standardized fields.
 // It will return immediately if Debug logging is not enabled.
-func dumpMessages(logger zerolog.Logger, round int, msgs []*schema.Message) {
-	if !logger.Debug().Enabled() {
+func dumpMessages(logger *slog.Logger, round int, msgs []*schema.Message) {
+	if !logger.Enabled(context.Background(), slog.LevelDebug) {
 		return
 	}
-	lg := logger.With().Str("component", "agent.message_dump").Int("round", round).Logger()
-	lg.Trace().Int("messages.count", len(msgs)).Msg("context.messages.dump.start")
+	lg := logger.With("component", "agent.message_dump", "round", round)
+	lg.Debug("context.messages.dump.start", "messages.count", len(msgs))
 	for _, m := range msgs {
 		dumpMessage(lg, m)
 	}
-	lg.Trace().Msg("context.messages.dump.end")
+	lg.Debug("context.messages.dump.end")
 }
 
-func dumpMessage(logger zerolog.Logger, m *schema.Message) {
+func dumpMessage(logger *slog.Logger, m *schema.Message) {
 	switch m.Role {
 	case schema.System:
-		logger.Trace().
-			Str("role", string(m.Role)).
-			Str("name", m.Name).
-			Int("content.chars", len(m.Content)).
-			Msg("message.system")
+		logger.Debug("message.system",
+			"role", string(m.Role),
+			"name", m.Name,
+			"content.chars", len(m.Content))
 
 	case schema.User:
-		logger.Trace().
-			Str("role", string(m.Role)).
-			Str("name", m.Name).
-			Int("content.chars", len(m.Content)).
-			Str("content.preview", utf8util.Ellipsis(m.Content, 160)).
-			Msg("message.user")
+		logger.Debug("message.user",
+			"role", string(m.Role),
+			"name", m.Name,
+			"content.chars", len(m.Content),
+			"content.preview", utf8util.Ellipsis(m.Content, 160))
 		return
 
 	case schema.Assistant:
-		logger.Trace().
-			Str("role", string(m.Role)).
-			Str("name", m.Name).
-			Int("tool.calls", len(m.ToolCalls)).
-			Int("content.chars", len(m.Content)).
-			Str("content.preview", utf8util.Ellipsis(m.Content, 160)).
-			Msg("message.assistant")
+		logger.Debug("message.assistant",
+			"role", string(m.Role),
+			"name", m.Name,
+			"tool.calls", len(m.ToolCalls),
+			"content.chars", len(m.Content),
+			"content.preview", utf8util.Ellipsis(m.Content, 160))
 	}
 
 	switch m.Role {
 	case schema.Assistant:
 		if len(m.ToolCalls) > 0 {
-			logger.Trace().Int("tool.calls", len(m.ToolCalls)).Msg("context.tool_calls.dump.start")
+			logger.Debug("context.tool_calls.dump.start", "tool.calls", len(m.ToolCalls))
 			for i, t := range m.ToolCalls {
-				callLogger := logger.With().Int("call.index", i).Logger()
+				callLogger := logger.With("call.index", i)
 				logToolCall(callLogger, &t, "tool.dump")
 			}
-			logger.Trace().Msg("context.tool_calls.dump.end")
+			logger.Debug("context.tool_calls.dump.end")
 		}
 
 	case schema.Tool:
-		logger.Trace().
-			Str("role", string(m.Role)).
-			Str("name", m.Name).
-			Str("tool.name", m.ToolName).
-			Int("content.chars", len(m.Content)).
-			Str("content.preview", utf8util.Ellipsis(m.Content, 200)).
-			Msg("message.tool")
+		logger.Debug("message.tool",
+			"role", string(m.Role),
+			"name", m.Name,
+			"tool.name", m.ToolName,
+			"content.chars", len(m.Content),
+			"content.preview", utf8util.Ellipsis(m.Content, 200))
 
 	}
 }
@@ -74,49 +72,57 @@ func dumpMessage(logger zerolog.Logger, m *schema.Message) {
 // logToolCall emits a standardized log line for a tool call at the appropriate level.
 // It defaults to Debug unless opts includes an error, which elevates to Error.
 // Message string can be provided via opts as well.
-func logToolCall(logger zerolog.Logger, t *schema.ToolCall, opts ...any) {
-	l := logger.Debug()
+func logToolCall(logger *slog.Logger, t *schema.ToolCall, opts ...any) {
+	level := slog.LevelDebug
+	msg := "tool.call"
+	var err error
 
-	var msg = "tool.call"
 	for _, o := range opts {
 		switch v := o.(type) {
 		case error:
-			l = logger.Error().Err(v)
+			level = slog.LevelError
+			err = v
 		case string:
 			msg = v
 		}
 	}
 
-	l.
-		Str("tool.call_id", t.ID).
-		Str("tool.type", t.Type).
-		Str("tool.name", t.Function.Name).
-		Int("args.len", len(t.Function.Arguments)).
-		Str("args.preview", redact(t.Function.Arguments, 200)).
-		Msg(msg)
+	attrs := []any{
+		"tool.call_id", t.ID,
+		"tool.type", t.Type,
+		"tool.name", t.Function.Name,
+		"args.len", len(t.Function.Arguments),
+		"args.preview", redact(t.Function.Arguments, 200),
+	}
+
+	if err != nil {
+		attrs = append(attrs, "error", err)
+	}
+
+	logger.Log(context.Background(), level, msg, attrs...)
 }
 
 // toolCallLogger returns a child logger with consistent context fields for a tool call.
-func toolCallLogger(base zerolog.Logger, round, idx int, t schema.ToolCall) zerolog.Logger {
-	return base.With().
-		Int("round", round).
-		Int("call.index", idx).
-		Str("tool.call_id", t.ID).
-		Str("tool.name", t.Function.Name).
-		Str("tool.type", t.Type).
-		Logger()
+func toolCallLogger(base *slog.Logger, round, idx int, t schema.ToolCall) *slog.Logger {
+	return base.With(
+		"round", round,
+		"call.index", idx,
+		"tool.call_id", t.ID,
+		"tool.name", t.Function.Name,
+		"tool.type", t.Type,
+	)
 }
 
 // redact returns a safely truncated preview of s.
 func redact(s string, n int) string { return utf8util.Ellipsis(s, n) }
 
-// enrichMetrics attaches metrics as metrics.<key> fields to the provided event.
-func enrichMetrics(e *zerolog.Event, metrics map[string]int) *zerolog.Event {
-	if e == nil || len(metrics) == 0 {
-		return e
+// enrichMetrics attaches metrics as metrics.<key> fields to the log attributes.
+func enrichMetrics(attrs []any, metrics map[string]int) []any {
+	if len(metrics) == 0 {
+		return attrs
 	}
 	for k, v := range metrics {
-		e = e.Int("metrics."+k, v)
+		attrs = append(attrs, "metrics."+k, v)
 	}
-	return e
+	return attrs
 }

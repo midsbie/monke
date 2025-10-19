@@ -6,7 +6,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
-	"github.com/rs/zerolog/log"
+	"log/slog"
 )
 
 // ACPNotificationToAgentEvents maps an ACP session notification into domain events.
@@ -20,8 +20,8 @@ func ACPNotificationToAgentEvents(n acp.SessionNotification) []events.Event {
 	case *acp.SessionUpdate:
 		upd = u
 	default:
-		log.Error().Interface("session_notification", n).
-			Msg("Unknown ACP session notification update type")
+		slog.Error("Unknown ACP session notification update type",
+			"session_notification", n)
 		return nil
 	}
 
