@@ -82,7 +82,7 @@ func (app *App) runTUI(parent context.Context) error {
 
 	app.ui = ui
 	deps := commands.Deps{
-		Prompts: es.d.promptsLoader,
+		Prompts: promptLoader,
 		Bus:     es.c.sess.Bus(),
 		OnQuit:  app.quit,
 	}
@@ -115,7 +115,7 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 		_ = clientOut.Close()
 	}
 
-	d, err := createDaemon(serverIn, serverOut)
+	d, err := createDaemon(parent, serverIn, serverOut)
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -125,13 +125,13 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 	// Close order: clientOut then clientIn.
 	go d.Run()
 
-	c, err := createClient(parent, clientOut, clientIn, d.ws)
+	c, err := createClient(parent, clientOut, clientIn, ws)
 	if err != nil {
 		cleanup()
 		return nil, err
 	}
 
-	slog.Info("Client session started", "session.id", c.sess.ID(), "cwd", d.ws.Root().Abs())
+	slog.Info("Client session started", "session.id", c.sess.ID(), "cwd", ws.Root().Abs())
 	es := &embeddedSession{
 		d:         d,
 		c:         c,

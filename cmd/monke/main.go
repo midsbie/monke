@@ -8,23 +8,34 @@ import (
 	"log/slog"
 	"os"
 
+	cmdconf "github.com/midsbie/monke/cmd/monke/internal/config"
+	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/logging"
+	"github.com/midsbie/monke/internal/prompts"
+	"github.com/midsbie/monke/internal/workspace"
 	"github.com/spf13/cobra"
 )
 
-var (
-	version = "dev"
-	commit  = "unknown"
-
-	logPath     string    // set by --log
-	logColorize bool      // set by --log-colorize
-	logCloser   io.Closer // closed after Execute()
+type monkeOptions struct {
+	logPath     string // set by --log
+	logColorize bool   // set by --log-colorize
 
 	agentMaxRounds int
 	agentTimeout   int
 	modelName      string
 	configPath     string
+}
+
+const (
+	version = "dev"
+	commit  = "unknown"
 )
+
+var options monkeOptions
+var conf config.Config
+var ws *workspace.Workspace
+var promptLoader *prompts.Loader
+var logCloser io.Closer // closed after Execute()
 
 func main() {
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -45,31 +56,23 @@ func main() {
 
 func run(ctx context.Context, app *App) error {
 	rootCmd := &cobra.Command{
-		Use:           "monke",
-		Short:         "A code agent that helps with programming tasks",
-		Long:          "Monke is a code agent that assists with programming queries",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		// Configure logging before any command runs
-		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			c, err := logging.SetupLogger(logPath)
-			if err != nil {
-				return fmt.Errorf("failed to set up logger: %w", err)
-			}
-			logCloser = c
-			slog.Info("Starting monke", "version", version, "commit", commit)
-			return nil
-		},
+		Use:               "monke",
+		Short:             "A code agent that helps with programming tasks",
+		Long:              "Monke is a code agent that assists with programming queries",
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		PersistentPreRunE: runPreCommand,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return app.runTUI(ctx)
 		},
 	}
 
-	rootCmd.PersistentFlags().StringVar(&logPath, "log", "", "Path to log file; omit to disable logging")
-	rootCmd.PersistentFlags().BoolVar(&logColorize, "log-colorize", false, "Colorize log output")
-	rootCmd.PersistentFlags().IntVar(&agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
-	rootCmd.PersistentFlags().IntVar(&agentTimeout, "agent-timeout", 180, "Agent timeout in seconds")
-	rootCmd.PersistentFlags().StringVar(&modelName, "model", "", "Name of the model to use (overrides config default)")
+	rootCmd.PersistentFlags().StringVar(&options.logPath, "log", "", "Path to log file; omit to disable logging")
+	rootCmd.PersistentFlags().BoolVar(&options.logColorize, "log-colorize", false, "Colorize log output")
+	rootCmd.PersistentFlags().IntVar(&options.agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
+	rootCmd.PersistentFlags().IntVar(&options.agentTimeout, "agent-timeout", 180, "Agent timeout in seconds")
+	rootCmd.PersistentFlags().StringVar(&options.modelName, "model", "", "Name of the model to use (overrides config default)")
+	rootCmd.PersistentFlags().StringVar(&options.configPath, "config", "", "Path to config file (default: $CWD/.monke.yaml)")
 
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -90,6 +93,43 @@ func run(ctx context.Context, app *App) error {
 
 	defer closeLogger()
 	return rootCmd.Execute()
+}
+
+func runPreCommand(cmd *cobra.Command, args []string) error {
+	var err error
+	logCloser, err = logging.SetupLogger(options.logPath)
+	if err != nil {
+		return fmt.Errorf("failed to set up logger: %w", err)
+	}
+
+	ws, err = workspace.NewFromCWD()
+	if err != nil {
+		return fmt.Errorf("failed to initialize workspace: %w", err)
+	}
+	slog.Info("Workspace initialized", "workspace.root", ws.Root().Abs())
+
+	c, err := cmdconf.Load(options.configPath, ws)
+	if err != nil {
+		return err
+	} else if c == nil {
+		return fmt.Errorf("no configuration loaded")
+	}
+	conf = *c
+	slog.Info("Configuration loaded")
+
+	promptsDir := os.Getenv("MONKE_PROMPTS_DIR")
+	if conf.Defaults.PromptsDir != "" {
+		promptsDir = conf.Defaults.PromptsDir
+	}
+	promptLoader = prompts.NewLoader(promptsDir)
+	if promptsDir != "" {
+		slog.Info("Using custom prompts directory", "prompts.dir", promptsDir)
+	} else {
+		slog.Info("Using embedded prompts only")
+	}
+
+	slog.Info("Starting monke", "version", version, "commit", commit)
+	return nil
 }
 
 func closeLogger() {

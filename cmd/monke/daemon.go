@@ -12,19 +12,14 @@ import (
 	"github.com/midsbie/monke/internal/agent"
 	appserver "github.com/midsbie/monke/internal/app/agent/server"
 	"github.com/midsbie/monke/internal/chat"
-	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/modelclient"
-	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/tools"
-	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/acp/server"
 )
 
 type daemon struct {
-	promptsLoader *prompts.Loader
-	ws            *workspace.Workspace
-	store         *serveradapter.Store
-	srv           *server.Server
+	store *serveradapter.Store
+	srv   *server.Server
 }
 
 func (d *daemon) Run() error {
@@ -43,36 +38,23 @@ func (d *daemon) Wait() {
 	d.srv.Run()
 }
 
-func createDaemon(in io.Reader, out io.Writer) (*daemon, error) {
-	// Get API key
-	apiKey := os.Getenv("DEEPSEEK_API_KEY")
-	if apiKey == "" {
-		return nil, fmt.Errorf("DEEPSEEK_API_KEY environment variable is not set")
-	}
-
-	// Get prompts directory
-	promptsDir := os.Getenv("MONKE_PROMPTS_DIR")
-	pl := prompts.NewLoader(promptsDir)
-	if promptsDir != "" {
-		slog.Info("Using custom prompts directory", "prompts.dir", promptsDir)
+func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, error) {
+	var mc modelclient.ModelClient
+	if pc, ok := conf.ResolveModel(options.modelName); !ok {
+		return nil, fmt.Errorf("unable to resolve a model")
 	} else {
-		slog.Info("Using embedded prompts only")
-	}
+		var err error
+		mc, err = modelclient.NewClientFromConfig(ctx, pc)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create model client: %w", err)
+		}
 
-	// Workspace sandbox: use the CWD at startup as the workspace root (MVP decision)
-	ws, err := workspace.NewFromCWD()
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize workspace: %w", err)
-	}
-	log.Info().Str("workspace.root", ws.Root().Abs()).Msg("Workspace initialized")
-
-	// Create expensive dependencies once.
-	modelClient, err := modelclient.NewDeepSeekClient(&config.ProviderConfig{
-		APIKey: apiKey,
-		Model:  "deepseek-chat",
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to create model client: %w", err)
+		slog.Info("Model client initialized from config", "model.name", func() string {
+			if options.modelName != "" {
+				return options.modelName
+			}
+			return conf.Defaults.Model
+		}(), "provider", string(pc.Provider), "model", pc.Model)
 	}
 
 	toolRegistry, err := tools.NewDefaultRegistry(ws)
@@ -80,38 +62,37 @@ func createDaemon(in io.Reader, out io.Writer) (*daemon, error) {
 		return nil, fmt.Errorf("failed to create tool registry: %w", err)
 	}
 
-	// Create the agent factory closure.
 	agentFactory := func() (*agent.Agent, error) {
-		agentCfg := &agent.Config{
-			MaxRounds: 0, // 0 = unlimited
-			Timeout:   3 * time.Minute,
+		agentCfg := &agent.Config{MaxRounds: 0, Timeout: 3 * time.Minute}
+		if conf.Agent.MaxRounds != 0 {
+			agentCfg.MaxRounds = conf.Agent.MaxRounds
 		}
+		if conf.Agent.Timeout != 0 {
+			agentCfg.Timeout = conf.Agent.Timeout
+		}
+
 		store := chat.NewInMemoryStore()
-		return agent.NewAgent(modelClient, toolRegistry, pl, store, agentCfg)
+		return agent.NewAgent(mc, toolRegistry, promptLoader, store, agentCfg)
 	}
 
-	// Create the session factory.
 	factory, err := appserver.NewFactory(agentFactory)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create session factory: %w", err)
 	}
-	slog.Info("Session factory created successfully")
 
 	store := serveradapter.NewStore(factory)
 	srv := server.NewServer(in, out, store)
 	slog.Info("Stdio server created, ready to accept connections")
 
 	d := &daemon{
-		ws:            ws,
-		promptsLoader: pl,
-		store:         store,
-		srv:           srv,
+		store: store,
+		srv:   srv,
 	}
 	return d, nil
 }
 
 func runDaemon(parent context.Context) error {
-	d, err := createDaemon(os.Stdin, os.Stdout)
+	d, err := createDaemon(parent, os.Stdin, os.Stdout)
 	if err != nil {
 		return err
 	}
