@@ -1,14 +1,14 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
+
+	"log/slog"
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
-	"log/slog"
 )
 
 const maxInputHeight = 10
@@ -28,6 +28,7 @@ type Body struct {
 	rm            transcript.ReadModel
 	emit          func(Intent) tea.Cmd
 	last          snapshot
+	renderer      transcriptRenderer
 
 	rendered    []string
 	openAsstBuf strings.Builder
@@ -65,6 +66,7 @@ func (m *Body) Init() tea.Cmd {
 
 func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
+	needsRecalc := false
 
 	// Disabled as too noisy:
 	// slog.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
@@ -75,7 +77,7 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		// Ensure input width is set before layout recalculation
 		m.input.SetWidth(m.width)
-		m.recalcLayout()
+		needsRecalc = true
 
 	case tea.KeyMsg:
 		if m.modal {
@@ -93,6 +95,7 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.input.Enable()
 		}
+
 		m.recalcLayout()
 		return m, nil
 
@@ -107,6 +110,10 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb.Collect(func() (cmd tea.Cmd) {
 		return m.updateInput(msg)
 	})
+
+	if needsRecalc {
+		m.recalcLayout()
+	}
 
 	return m, cb.Batch()
 }
@@ -163,15 +170,15 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 
 	if len(d.Appended) > 0 {
 		for _, e := range d.Appended {
-			m.rendered = append(m.rendered, m.renderEntry(e))
+			m.rendered = append(m.rendered, m.renderer.Render(e))
 		}
 		changed = true
 	}
 
 	if len(d.Updated) > 0 {
 		for idx, e := range d.Updated {
-			if idx >= 0 && idx < len(m.rendered) {
-				m.rendered[idx] = m.renderEntry(e)
+			if idx < len(m.rendered) {
+				m.rendered[idx] = m.renderer.Render(e)
 				changed = true
 			}
 		}
@@ -219,91 +226,20 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 }
 
 func (m *Body) composeContent() string {
-	body := strings.Join(m.rendered, "\n")
+	var parts []string
+	if body := strings.Join(m.rendered, "\n"); body != "" {
+		parts = append(parts, body)
+	}
+
 	if as := m.openAsstBuf.String(); as != "" {
-		if body == "" {
-			return as
-		}
-		return body + "\n" + as
-	}
-	return body
-}
-
-func (m *Body) renderEntry(e transcript.Entry) string {
-	switch v := e.(type) {
-	case transcript.User:
-		if strings.HasPrefix(v.Text, "/") {
-			return styleCommand.Render(v.Text)
-		}
-		return v.Text
-
-	case transcript.Assistant:
-		return v.Text
-
-	case transcript.Tool:
-		switch v.State {
-		case transcript.ToolPending, transcript.ToolRunning:
-			var lb StringBuilder
-			lb.Write("* " + v.Name)
-			if v.Preview != "" {
-				lb.Write(": " + v.Preview)
-			}
-			return styleTool.Render(lb.String())
-
-		case transcript.ToolDone, transcript.ToolCanceled:
-			var lb StringBuilder
-			lb.Write(fmt.Sprintf("• [%s] ", v.Name))
-			lb.Write(v.Summary)
-			ms := v.Duration().Milliseconds()
-			if ms > 0 {
-				lb.Write(fmt.Sprintf(" (%dms)", ms))
-			}
-
-			sb := StringBuilder{}
-			sb.WriteLine(styleTool.Render(lb.String()))
-			sb.Write(v.Output)
-			return sb.String()
-
-		default:
-			slog.Warn("Unknown tool state found while rendering transcript entry",
-				"entry", e,
-				"tool", v)
-		}
-
-	case transcript.StatusEntry:
-		var s string
-		switch v.StopReason {
-		case types.StopReasonEndTurn:
-			s = "[Done]"
-		case types.StopReasonMaxTurnExceeded:
-			s = "[Stopped]"
-		case types.StopReasonCancelled:
-			s = "[Cancelled]"
-		case types.StopReasonUnknown:
-			s = "[Unknown stop reason]"
-		}
-		return s
-
-	case transcript.SystemEntry:
-		return v.Text
-
-	case transcript.ErrorEntry:
-		var sb StringBuilder
-		sb.Write(styleError.Render("Error: "))
-		sb.Write(v.Msg)
-		return sb.String()
-
-	default:
-		slog.Warn("Unknown type found while rendering transcript entry", "entry", e)
+		parts = append(parts, m.renderer.RenderAssistantChunk(as))
 	}
 
-	return ""
+	return strings.Join(parts, "\n")
 }
 
 func (m *Body) updateInput(msg tea.Msg) tea.Cmd {
-	var mi tea.Model
-	var cmd tea.Cmd
-	mi, cmd = m.input.Update(msg)
+	mi, cmd := m.input.Update(msg)
 	m.input = mi.(*InputArea)
 	return cmd
 }
