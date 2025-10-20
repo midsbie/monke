@@ -129,10 +129,7 @@ type usageTracker struct {
 
 func (u *usageTracker) addChunk(textLen int) *types.TokenUsage {
 	// Simulate realistic token counts: roughly 1 token per 4 characters
-	outputTokens := textLen / 4
-	if outputTokens < 1 {
-		outputTokens = 1
-	}
+	outputTokens := max(1, textLen/4)
 
 	// Add some input tokens for context (grows with each response)
 	inputTokens := 50 + u.usage.Output/2
@@ -171,6 +168,10 @@ func seedEventsMinimal(proj projector.Projector) {
 
 	// Turn end
 	proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonEndTurn)})
+	// proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonCancelled)})
+	// proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonError)})
+	// proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonMaxTurnExceeded)})
+	// proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonUnknown)})
 }
 
 func seedEventsWithError(proj projector.Projector) {
