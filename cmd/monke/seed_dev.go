@@ -161,8 +161,12 @@ func seedEventsMinimal(proj projector.Projector) {
 	maybeSleep()
 
 	// Turn 1, Round 1
-	text := "Hello! I'm ready to help you with your code. What would you like to work on?"
-	proj.Apply([]events.Event{events.NewAssistantChunk(text, usage.addChunk(len(text)))})
+	t0 := "Hello there!"
+	proj.Apply([]events.Event{events.NewUserText(t0)})
+	maybeSleep()
+
+	t1 := "Hello! I'm ready to help you with your code. What would you like to work on?"
+	proj.Apply([]events.Event{events.NewAssistantChunk(t1, usage.addChunk(len(t1)))})
 	maybeSleep()
 
 	// Turn end
@@ -177,8 +181,12 @@ func seedEventsWithError(proj projector.Projector) {
 	maybeSleep()
 
 	// Round 1
-	text1 := "Let me try to read a configuration file that might not exist."
-	proj.Apply([]events.Event{events.NewAssistantChunk(text1, usage.addChunk(len(text1)))})
+	t0 := "Review the contents of the `not_existent.yaml` configuration file."
+	proj.Apply([]events.Event{events.NewUserText(t0)})
+	maybeSleep()
+
+	t1 := "Let me try to read that configuration file."
+	proj.Apply([]events.Event{events.NewAssistantChunk(t1, usage.addChunk(len(t1)))})
 	maybeSleep()
 
 	proj.Apply([]events.Event{events.NewToolCallStart("corr-003", "Read file", "head -c 32768 config.yaml")})
@@ -188,8 +196,8 @@ func seedEventsWithError(proj projector.Projector) {
 	maybeSleep()
 
 	// Round 2
-	text2 := "I encountered an error reading that file. Let me try an alternative approach using find to locate config files."
-	proj.Apply([]events.Event{events.NewAssistantChunk(text2, usage.addChunk(len(text2)))})
+	t2 := "I encountered an error reading that file. Let me try an alternative approach using find to locate config files."
+	proj.Apply([]events.Event{events.NewAssistantChunk(t2, usage.addChunk(len(t2)))})
 	maybeSleep()
 
 	proj.Apply([]events.Event{events.NewToolCallStart("corr-004", "Find files", "find . -type f -name '*config*'")})
@@ -198,8 +206,8 @@ func seedEventsWithError(proj projector.Projector) {
 	maybeSleep()
 
 	// Round 3
-	text3 := "I found several config-related files. Let me check the .monke.yaml.example file instead."
-	proj.Apply([]events.Event{events.NewAssistantChunk(text3, usage.addChunk(len(text3)))})
+	t3 := "I found several config-related files. Let me check the .monke.yaml.example file instead."
+	proj.Apply([]events.Event{events.NewAssistantChunk(t3, usage.addChunk(len(t3)))})
 	maybeSleep()
 
 	// Turn end
@@ -214,6 +222,10 @@ func seedEventsComplex(proj projector.Projector) {
 	maybeSleep()
 
 	// Round 1: examine implementation
+	text0 := "Can you refactor the StreamWithToolExecution function in internal/agent/agent.go? I think it could be cleaner."
+	proj.Apply([]events.Event{events.NewUserText(text0)})
+	maybeSleep()
+
 	text1 := "I'll help you refactor that function. Let me first examine the current implementation."
 	proj.Apply([]events.Event{events.NewAssistantChunk(text1, usage.addChunk(len(text1)))})
 	maybeSleep()
@@ -283,6 +295,10 @@ func seedEventsDefault(proj projector.Projector) {
 	maybeSleep()
 
 	// Round 1: initial listing
+	text0 := "What's the structure of this codebase? Can you give me an overview of how it's organized?"
+	proj.Apply([]events.Event{events.NewUserText(text0)})
+	maybeSleep()
+
 	text1 := "I'll help you analyze the codebase structure. Let me start by exploring the directory layout."
 	proj.Apply([]events.Event{events.NewAssistantChunk(text1, usage.addChunk(len(text1)))})
 	maybeSleep()
