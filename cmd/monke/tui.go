@@ -93,7 +93,6 @@ func (app *App) runTUI(parent context.Context) error {
 
 	projr.Update(func(tx *projector.Txn) {
 		tx.AddSystem(`Monke interactive session started
-
 Type /help for a list of commands or just start asking questions.`, time.Now())
 	})
 

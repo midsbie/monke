@@ -105,7 +105,8 @@ func RenderStatusChip(reason types.StopReason) string {
 		badge, phrase = RenderBadge(BadgeWarn, "STOP"), "Turn concluded"
 	}
 
-	return RenderHorizontal(badge, "  ", styleStatusPhrase.Render(phrase))
+	s := styleStatusBadge.Render(badge) + styleStatusPhrase.Render(phrase)
+	return styleMessage.Render(s)
 }
 
 type Badge int
@@ -226,7 +227,8 @@ func (r *transcriptRenderer) renderSystem(v transcript.SystemEntry) string {
 }
 
 func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
-	return RenderHorizontal(RenderBadge(BadgeDanger, "ERROR"), "  ", v.Msg)
+	s := RenderBadge(BadgeDanger, "ERROR") + styleStatusPhrase.Render(strings.TrimSpace(v.Msg))
+	return styleMessage.Render(s)
 }
 
 func (r *transcriptRenderer) renderUnknown(e transcript.Entry) string {

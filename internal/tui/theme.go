@@ -6,33 +6,34 @@ import (
 
 var (
 	// Palette tuned for dark terminals (xterm-256)
-	cOK     = lipgloss.Color("35")  // green-cyan
-	cOnOK   = lipgloss.Color("16")  // black on cOK
-	cWarn   = lipgloss.Color("178") // amber
-	cOnWarn = lipgloss.Color("16")  // black on cWarn
-	cErr    = lipgloss.Color("160") // red
-	cOnErr  = lipgloss.Color("231") // white on cErr
-	cInfo   = lipgloss.Color("244") // dim gray
-	cText   = lipgloss.Color("250") // light gray
-	cAgent  = lipgloss.Color("44")  // deep cyan
-
+	cBlack          = lipgloss.Color("16")
+	cWhite          = lipgloss.Color("231")
+	cOK             = lipgloss.Color("35") // green-cyan
+	cOnOK           = cBlack
+	cWarn           = lipgloss.Color("178") // amber
+	cOnWarn         = cBlack
+	cErr            = lipgloss.Color("160") // red
+	cOnErr          = cWhite
+	cInfo           = lipgloss.Color("244") // dim gray
+	cText           = lipgloss.Color("250") // light gray
+	cAgent          = lipgloss.Color("44")  // deep cyan
 	cAccent         = lipgloss.Color("39")  // neutral-active, typically blue
-	cOnAccent       = lipgloss.Color("231") // text on accent
+	cOnAccent       = cWhite
 	cNeutralMuted   = lipgloss.Color("240") // low-salience neutral
-	cOnNeutralMuted = lipgloss.Color("252") // text on muted neutral
+	cOnNeutralMuted = cText
 
 	styleHeader = lipgloss.NewStyle().Bold(true)
 	styleHelp   = lipgloss.NewStyle().Foreground(cInfo)
-	styleError  = lipgloss.NewStyle().Foreground(cErr).MarginBottom(1)
 	styleWarn   = lipgloss.NewStyle().Foreground(cWarn)
 
 	styleCommand        = lipgloss.NewStyle().Foreground(cText)
 	styleCommandPreview = styleCommand.PaddingLeft(2)
 
-	styleAssistant = lipgloss.NewStyle().Foreground(cAgent)
-	styleSystem    = lipgloss.NewStyle().Foreground(cInfo)
-	styleUser      = lipgloss.NewStyle().Foreground(cText)
-	styleTool      = lipgloss.NewStyle().Foreground(cText) // neutral by default
+	styleMessage   = lipgloss.NewStyle().PaddingBottom(1)
+	styleAssistant = styleMessage.Foreground(cAgent)
+	styleSystem    = styleMessage.Foreground(cInfo)
+	styleUser      = styleMessage.Foreground(cText)
+	styleError     = styleMessage.Foreground(cErr)
 
 	// List bullets for tool runs
 	styleBullet = lipgloss.NewStyle().PaddingRight(1)
@@ -56,7 +57,8 @@ var (
 	styleBadgeDanger = styleBadge.Background(cErr).Foreground(cOnErr)
 
 	// Status chip tone
-	styleStatusPhrase = lipgloss.NewStyle()
+	styleStatusBadge  = lipgloss.NewStyle()
+	styleStatusPhrase = lipgloss.NewStyle().MarginLeft(2)
 
 	// Options
 	styleOption       = lipgloss.NewStyle().Padding(0, 1).MarginRight(1)
