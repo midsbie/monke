@@ -46,28 +46,87 @@ func CountLines(s string) int {
 	return strings.Count(s, "\n") + 1
 }
 
-// RenderStatusChip renders a status chip with icon, phrase, and semantic tone
+func HumanDuration(ms int64) string {
+	switch {
+	case ms >= 10_000:
+		return fmt.Sprintf("%.0fs", float64(ms)/1000.0)
+	case ms >= 1000:
+		return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
+	case ms > 0:
+		return fmt.Sprintf("%dms", ms)
+	default:
+		return ""
+	}
+}
+
+func bulletStyleForToolState(s transcript.ToolState) lipgloss.Style {
+	switch s {
+	case transcript.ToolDone:
+		return styleToolDone
+	case transcript.ToolCanceled:
+		return styleToolCanceled
+	case transcript.ToolRunning:
+		return styleToolRunning
+	case transcript.ToolPending:
+		return styleToolPending
+	default:
+		return styleWarn
+	}
+}
+
+func toolStateLabel(s transcript.ToolState) string {
+	switch s {
+	case transcript.ToolDone:
+		return "ok"
+	case transcript.ToolCanceled:
+		return "cancelled"
+	case transcript.ToolRunning:
+		return "running"
+	case transcript.ToolPending:
+		return "pending"
+	default:
+		return "error"
+	}
+}
+
 func RenderStatusChip(reason types.StopReason) string {
-	var icon, phrase string
-	var tone lipgloss.Style
+	var badge, phrase string
 
 	switch reason {
 	case types.StopReasonEndTurn:
-		icon, phrase, tone = "●", "Turn concluded", styleStatusOK
+		badge, phrase = RenderBadge(BadgeOK, "OK"), "Turn concluded"
 	case types.StopReasonMaxTurnExceeded:
-		icon, phrase, tone = "■", "Maximum turns reached", styleStatusStop
+		badge, phrase = RenderBadge(BadgeDanger, "STOP"), "Maximum turns reached"
 	case types.StopReasonCancelled:
-		icon, phrase, tone = "✕", "Turn cancelled", styleStatusCancel
+		badge, phrase = RenderBadge(BadgeWarn, "CANCEL"), "Turn cancelled"
 	case types.StopReasonError:
-		icon, phrase, tone = "⚠", "Turn failed", styleStatusStop
-	case types.StopReasonUnknown:
-		fallthrough
+		badge, phrase = RenderBadge(BadgeDanger, "ERROR"), "Turn failed"
 	default:
-		icon, phrase, tone = "∙", "Status unknown", styleStatusInfo
+		badge, phrase = RenderBadge(BadgeWarn, "STOP"), "Turn concluded"
 	}
 
-	inner := RenderHorizontal(styleStatusIcon.Render(icon), styleStatusPhrase.Render(phrase))
-	return tone.Render(inner)
+	return RenderHorizontal(badge, "  ", styleStatusPhrase.Render(phrase))
+}
+
+type Badge int
+
+const (
+	BadgeOK = iota
+	BadgeWarn
+	BadgeDanger
+)
+
+func RenderBadge(badge Badge, s string) string {
+	switch badge {
+	case BadgeOK:
+		return styleBadgeOK.Render(s)
+	case BadgeWarn:
+		return styleBadgeWarn.Render(s)
+	case BadgeDanger:
+		return styleBadgeDanger.Render(s)
+	default:
+		return s
+	}
 }
 
 type transcriptRenderer struct {
@@ -93,18 +152,20 @@ func (r *transcriptRenderer) Render(e transcript.Entry) string {
 }
 
 func (r *transcriptRenderer) RenderAssistantChunk(v string) string {
-	return styleAssistant.Render(v)
+	return styleAssistant.Render(strings.TrimSpace(v))
 }
 
 func (r *transcriptRenderer) renderUser(v transcript.User) string {
+	s := "> " + strings.TrimSpace(v.Text)
+
 	if strings.HasPrefix(v.Text, "/") {
-		return styleCommand.Render(v.Text)
+		return styleCommand.Render(s)
 	}
-	return styleUser.Render("> " + v.Text)
+	return styleUser.Render(s)
 }
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
-	return r.RenderAssistantChunk(v.Text)
+	return r.RenderAssistantChunk(strings.TrimSpace(v.Text))
 }
 
 func (r *transcriptRenderer) renderTool(v transcript.Tool) string {
@@ -123,45 +184,35 @@ func (r *transcriptRenderer) renderTool(v transcript.Tool) string {
 	}
 }
 
-func (r *transcriptRenderer) renderToolPending(v transcript.Tool) string {
-	var lb StringBuilder
-	lb.Write("⏳ " + v.Name)
-	if v.Preview != "" {
-		lb.Write(": " + v.Preview)
-	}
-	return styleTool.Render(lb.String())
-}
+func (r *transcriptRenderer) renderToolPending(v transcript.Tool) string  { return r.renderToolLine(v) }
+func (r *transcriptRenderer) renderToolRunning(v transcript.Tool) string  { return r.renderToolLine(v) }
+func (r *transcriptRenderer) renderToolComplete(v transcript.Tool) string { return r.renderToolLine(v) }
 
-func (r *transcriptRenderer) renderToolRunning(v transcript.Tool) string {
-	var lb StringBuilder
-	lb.Write("⚙️  " + v.Name)
-	if v.Preview != "" {
-		lb.Write(": " + v.Preview)
-	}
-	return styleTool.Render(lb.String())
-}
+func (r *transcriptRenderer) renderToolLine(v transcript.Tool) string {
+	bullet := styleBullet.Render("•")
 
-func (r *transcriptRenderer) renderToolComplete(v transcript.Tool) string {
-	var lb StringBuilder
-	if v.State == transcript.ToolDone {
-		lb.Write("✓ " + v.Name)
-	} else {
-		lb.Write("✗ " + v.Name)
+	var head StringBuilder
+	head.Write(styleToolName.Render(v.Name))
+
+	state := toolStateLabel(v.State)
+	if state != "" {
+		head.Write(" [" + bulletStyleForToolState(v.State).Render(state) + "]")
 	}
+
 	if v.Summary != "" {
-		lb.Write(": " + v.Summary)
-	}
-	ms := v.Duration().Milliseconds()
-	if ms > 0 {
-		lb.Write(fmt.Sprintf(" (%dms)", ms))
+		head.Write(": " + styleToolSummary.Render(v.Summary))
 	}
 
-	sb := StringBuilder{}
-	sb.Write(styleTool.Render(lb.String()))
+	if ms := v.Duration().Milliseconds(); ms > 0 {
+		head.Write(" " + styleToolDuration.Render("("+HumanDuration(ms)+")"))
+	}
 
-	// Only add newline and output if output is non-empty
-	if output := strings.TrimRight(v.Output, "\n"); output != "" {
-		sb.Write("\n" + output)
+	var sb StringBuilder
+	sb.Write(RenderHorizontal(bullet, head.String()))
+
+	if out := strings.TrimRight(v.Output, "\n"); out != "" {
+		sb.Write("\n")
+		sb.Write(styleToolOutput.Render(out))
 	}
 	return sb.String()
 }
@@ -175,7 +226,7 @@ func (r *transcriptRenderer) renderSystem(v transcript.SystemEntry) string {
 }
 
 func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
-	return styleError.Render("⚠️  " + v.Msg)
+	return RenderHorizontal(RenderBadge(BadgeDanger, "ERROR"), "  ", v.Msg)
 }
 
 func (r *transcriptRenderer) renderUnknown(e transcript.Entry) string {
