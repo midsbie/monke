@@ -22,7 +22,7 @@ var (
 	}
 )
 
-var _ ToolProvider = (*PlannerTool)(nil)
+var _ Provider = (*PlannerTool)(nil)
 
 // PlannerTool implements todo list management
 type PlannerTool struct {

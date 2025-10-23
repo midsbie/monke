@@ -12,7 +12,7 @@ import (
 	"github.com/midsbie/monke/internal/workspace"
 )
 
-var _ ToolProvider = (*EditFileTool)(nil)
+var _ Provider = (*EditFileTool)(nil)
 
 // EditFileTool performs safe literal edits on existing files.
 // It rejects attempts to edit files that do not exist.

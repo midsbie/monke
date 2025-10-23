@@ -14,7 +14,7 @@ import (
 // TODO: make configurable
 const maxMatches = 1000
 
-var _ ToolProvider = (*GrepRepoTool)(nil)
+var _ Provider = (*GrepRepoTool)(nil)
 
 // GrepRepoTool implements repository text searching functionality
 type GrepRepoTool struct {

@@ -29,7 +29,7 @@ Possible causes:
 
 You may need to adjust the command and try again.`)
 
-var _ ToolProvider = (*RunCommandTool)(nil)
+var _ Provider = (*RunCommandTool)(nil)
 
 // RunCommandTool implements sandboxed command execution
 type RunCommandTool struct {

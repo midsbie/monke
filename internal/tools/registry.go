@@ -10,19 +10,19 @@ import (
 
 // Registry manages a collection of tool providers
 type Registry struct {
-	providers map[string]ToolProvider
+	providers map[string]Provider
 	cache     []*schema.ToolInfo
 }
 
 // NewRegistry creates a new tool registry
 func NewRegistry() *Registry {
 	return &Registry{
-		providers: make(map[string]ToolProvider),
+		providers: make(map[string]Provider),
 	}
 }
 
 // Register adds a tool provider to the registry
-func (r *Registry) Register(provider ToolProvider) {
+func (r *Registry) Register(provider Provider) {
 	toolInfo := provider.ToolInfo()
 	r.providers[toolInfo.Name] = provider
 }
@@ -43,7 +43,7 @@ func (r *Registry) ToolInfos() []*schema.ToolInfo {
 }
 
 // GetProvider returns a tool provider by name
-func (r *Registry) GetProvider(name string) (ToolProvider, bool) {
+func (r *Registry) GetProvider(name string) (Provider, bool) {
 	provider, exists := r.providers[name]
 	return provider, exists
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/midsbie/monke/internal/workspace"
 )
 
-var _ ToolProvider = (*CreateFileTool)(nil)
+var _ Provider = (*CreateFileTool)(nil)
 
 // CreateFileTool creates new files with the given content.
 // It fails if the file already exists.

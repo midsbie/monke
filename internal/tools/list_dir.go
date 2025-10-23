@@ -16,7 +16,7 @@ import (
 // TODO: make configurable
 const maxEntries = 1000
 
-var _ ToolProvider = (*ListDirTool)(nil)
+var _ Provider = (*ListDirTool)(nil)
 
 // ListDirTool implements directory listing functionality
 type ListDirTool struct {

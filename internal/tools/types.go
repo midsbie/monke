@@ -30,8 +30,8 @@ func (ToolFailure) toolResult() {}
 // Error returns the error from ToolFailure (implements error for convenience)
 func (f ToolFailure) Error() string { return f.Err.Error() }
 
-// ToolProvider defines the interface that all tools must implement
-type ToolProvider interface {
+// Provider defines the interface that all tools must implement
+type Provider interface {
 	// ToolInfo returns the schema information for this tool
 	ToolInfo() *schema.ToolInfo
 

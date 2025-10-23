@@ -15,7 +15,7 @@ import (
 // TODO: make configurable
 const maxResults = 1000
 
-var _ ToolProvider = (*FindFilesTool)(nil)
+var _ Provider = (*FindFilesTool)(nil)
 
 // FindFilesTool implements file searching functionality
 type FindFilesTool struct {

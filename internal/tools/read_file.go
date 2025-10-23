@@ -17,7 +17,7 @@ import (
 // hard cap to prevent runaway responses
 const maxBytes = 32 * 1024
 
-var _ ToolProvider = (*ReadFileTool)(nil)
+var _ Provider = (*ReadFileTool)(nil)
 
 type ReadFileTool struct {
 	WS       *workspace.Workspace
