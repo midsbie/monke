@@ -40,5 +40,5 @@ func (r AuthorizationResult) IsDenied() bool   { return !r.IsApproved() }
 
 // Authorizer defines the interface for tool authorization decisions
 type Authorizer interface {
-	Authorize(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (AuthorizationResult, error)
+	Authorize(ctx context.Context, call *tools.Call, preview string) (AuthorizationResult, error)
 }

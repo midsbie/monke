@@ -6,6 +6,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/internal/agent"
+	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/internal/tools"
 )
 
@@ -16,7 +17,7 @@ type rpcAuthorizer struct {
 	sessionIDRef *string // Pointer to allow lazy initialization
 }
 
-func newRPCAuthorizer(conn acpsdk.Client, sessionID string) agent.Authorizer {
+func newRPCAuthorizer(conn acpsdk.Client, sessionID string) *rpcAuthorizer {
 	idCopy := sessionID
 	return &rpcAuthorizer{
 		conn:         conn,
@@ -24,21 +25,21 @@ func newRPCAuthorizer(conn acpsdk.Client, sessionID string) agent.Authorizer {
 	}
 }
 
-func newLazyRPCAuthorizer(conn acpsdk.Client, sessionIDRef *string) agent.Authorizer {
+func newLazyRPCAuthorizer(conn acpsdk.Client, sessionIDRef *string) *rpcAuthorizer {
 	return &rpcAuthorizer{
 		conn:         conn,
 		sessionIDRef: sessionIDRef,
 	}
 }
 
-func (a *rpcAuthorizer) Authorize(ctx context.Context, tool tools.ToolProvider, preview string, callID string) (agent.AuthorizationResult, error) {
-	// Build ACP request
-	title := fmt.Sprintf("%s: %s", tool.Name(), preview)
+func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview string) (agent.AuthorizationResult, error) {
+	title := call.HumanName()
 	req := acpsdk.RequestPermissionRequest{
 		SessionId: acpsdk.SessionId(*a.sessionIDRef),
 		ToolCall: acpsdk.ToolCallUpdate{
-			ToolCallId: acpsdk.ToolCallId(callID),
+			ToolCallId: acpsdk.ToolCallId(call.ID()),
 			Title:      &title,
+			Content:    mappings.ACPToolCallTextBlockContent(preview),
 		},
 		Options: []acpsdk.PermissionOption{
 			{

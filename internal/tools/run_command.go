@@ -184,20 +184,13 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		}
 	}
 
-	content := fmt.Sprintf("Command completed successfully: %s", va.command)
-	if !t.WS.IsRoot(va.workdir) {
-		content += fmt.Sprintf(" (in %s)", va.workdir.Rel())
-	}
-
-	content += "\n\n" + output
-
 	summary := fmt.Sprintf("Ran: %s", va.command)
 	if len(summary) > 50 {
 		summary = summary[:47] + "..."
 	}
 
 	return ToolSuccess{
-		Content:       content,
+		Content:       output,
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"exit_code": 0},

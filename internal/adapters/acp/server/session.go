@@ -54,7 +54,7 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
 
-	logger := logging.Sub("SessionAdapter.Prompt", slog.String("session_id", s.sess.ID()))
+	logger := logging.Sub("acp.server.SessionAdapter.Prompt", slog.String("session_id", s.sess.ID()))
 
 	defer func() {
 		logger.Info("Turn ending")
@@ -64,21 +64,16 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 	}()
 
 	logger.Info("Started turn")
+eventloop:
 	for {
 		select {
 		case <-ctx.Done():
-			res := turn.Wait()
-			meta := acperrors.ErrorToMeta(res.Err)
-			return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
+			break eventloop
 
 		case ev, ok := <-turn.Events():
 			if !ok {
 				logger.Debug("Turn event channel closed")
-				// Channel closed, turn is over.
-				res := turn.Wait()
-				logger.Debug("Returning turn response", "response", res)
-				meta := acperrors.ErrorToMeta(res.Err)
-				return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
+				break eventloop
 			}
 
 			logger.Debug("Received agent event", "event", ev)
@@ -90,6 +85,11 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 			}
 		}
 	}
+
+	res := turn.Wait()
+	logger.Debug("Returning turn response", "response", res)
+	meta := acperrors.ErrorToMeta(res.Err)
+	return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
 }
 
 func (s *SessionAdapter) SetMode(ctx context.Context, params acp.SetSessionModeRequest) error {

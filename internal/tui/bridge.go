@@ -2,15 +2,14 @@ package tui
 
 import tea "github.com/charmbracelet/bubbletea"
 
-// Bridge helpers for sending into the program.
-
+// SendToolAuthRequest sends a tool authorization request message to the TUI program.
 func SendToolAuthRequest(p *tea.Program, name, preview string, onAuth func(allowed bool) tea.Cmd) {
 	if p != nil {
 		p.Send(ToolAuthRequestMsg{Name: name, Preview: preview, OnAuth: onAuth})
 	}
 }
 
-// Close any active modal (e.g., after permission timeout/auto-resolution)
+// CloseModal sends a message to close any open modal in the TUI program.
 func CloseModal(p *tea.Program) {
 	if p != nil {
 		p.Send(ModalChangeMsg{Modal: false})

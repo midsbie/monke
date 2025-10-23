@@ -1,8 +1,6 @@
 package tools
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/cloudwego/eino/schema"
@@ -48,41 +46,18 @@ func (r *Registry) GetProvider(name string) (Provider, bool) {
 	return provider, exists
 }
 
-func (r *Registry) PrepareToolCall(toolCall schema.ToolCall) (ToolProvider, *Args, error) {
+// Bind resolves a schema.ToolCall into a typed Call with provider and parsed args.
+func (r *Registry) Bind(toolCall schema.ToolCall) (*Call, error) {
 	provider, exists := r.GetProvider(toolCall.Function.Name)
 	if !exists {
-		return nil, nil, fmt.Errorf("unknown tool: %s", toolCall.Function.Name)
+		return nil, fmt.Errorf("unknown tool: %s", toolCall.Function.Name)
 	}
 
-	// Parse JSON arguments into map
-	argsMap, err := parseArguments(toolCall.Function.Arguments)
+	args, err := NewArgsFromJSON(toolCall.Function.Arguments)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to parse tool arguments: %w", err)
+		return nil, fmt.Errorf("failed to parse tool arguments: %w", err)
 	}
 
-	return provider, NewArgs(argsMap), nil
-}
-
-// ExecuteToolCall executes a single tool call and returns the result
-func (r *Registry) ExecuteToolCall(ctx context.Context, toolCall schema.ToolCall) ToolResult {
-	provider, args, err := r.PrepareToolCall(toolCall)
-	if err != nil {
-		return ToolFailure{Err: err}
-	}
-
-	return provider.Run(ctx, args)
-}
-
-// parseArguments converts JSON string arguments to a map
-func parseArguments(argsJSON string) (map[string]any, error) {
-	if argsJSON == "" {
-		return make(map[string]any), nil
-	}
-
-	var args map[string]any
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return nil, err
-	}
-
-	return args, nil
+	tc := toolCall
+	return newCall(provider, args, &tc), nil
 }

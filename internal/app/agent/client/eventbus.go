@@ -54,6 +54,8 @@ func (b *eventBus) Publish(ev events.Event) error {
 	} else if res.Dropped > 0 {
 		slog.Warn("Event enqueued with evictions", "event", ev, "dropped", res.Dropped)
 	}
+
+	slog.Debug("Event enqueued ", "event", ev)
 	return nil
 }
 

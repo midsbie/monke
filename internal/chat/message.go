@@ -91,7 +91,7 @@ type ToolView struct{ *Message }
 func (v ToolView) ToolCallID() string { return v.Meta.Tool.ToolCallID }
 func (v ToolView) Terminating() bool  { return v.Meta.Tool.Terminating }
 
-// Validate: cheap runtime guard for dev/test builds.
+// Validate applies cheap runtime guards for dev/test builds.
 func (m *Message) Validate() error {
 	if m == nil || m.Data == nil {
 		return errors.New("nil message payload")

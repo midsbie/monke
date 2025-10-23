@@ -1,6 +1,9 @@
 package tools
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Args wraps tool arguments and provides type-safe getter methods
 type Args struct {
@@ -9,6 +12,20 @@ type Args struct {
 
 // NewArgs creates a new Args instance from a map
 func NewArgs(data map[string]any) *Args { return &Args{data: data} }
+
+// NewArgsFromJSON parses a JSON object string into Args.
+func NewArgsFromJSON(argsJSON string) (*Args, error) {
+	if argsJSON == "" {
+		return NewArgs(make(map[string]any)), nil
+	}
+
+	var args map[string]any
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+		return nil, err
+	}
+
+	return NewArgs(args), nil
+}
 
 func (a *Args) Has(key string) bool {
 	_, exists := a.data[key]

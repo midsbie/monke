@@ -70,11 +70,11 @@ func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
 			Timeout:   defaultTimeout,
 		}
 	}
-	// The following purposely not in an else block
+
 	if config.MaxRounds <= 0 {
 		config.MaxRounds = defaultMaxRounds
 	}
-	if config.Timeout == 0 {
+	if config.Timeout <= 0 {
 		config.Timeout = defaultTimeout
 	}
 
@@ -100,54 +100,6 @@ func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
 func (a *Agent) ClearTranscript() error {
 	slog.Info("Clearing transcript")
 	return a.store.Reset()
-}
-
-// validateAndRepair ensures transcript invariants before model calls
-// Scans for assistant messages with tool_calls that lack matching tool results
-// and synthesizes error tool messages for any missing tool_call_ids
-func (a *Agent) validateAndRepair() {
-	msgs := a.store.Context()
-
-	// Track which tool call IDs have corresponding tool results
-	toolCallsSeen := make(map[string]bool)
-
-	// First pass: record all tool result messages
-	for _, msg := range msgs {
-		if msg.Role == schema.Tool && msg.ToolCallID != "" {
-			toolCallsSeen[msg.ToolCallID] = true
-		}
-	}
-
-	// Second pass: find assistant messages with unmatched tool calls
-	var fixups []*chat.Message
-	for i, msg := range msgs {
-		if msg.Role != schema.Assistant || len(msg.ToolCalls) <= 0 {
-			continue
-		}
-
-		// Check for missing tool results
-		for _, tc := range msg.ToolCalls {
-			if toolCallsSeen[tc.ID] {
-				continue
-			}
-
-			// Missing tool result - synthesize an error message
-			fixup := makeToolErrorMsg(tc, "incomplete_previous_turn", "tool call aborted")
-			fixups = append(fixups, fixup)
-			toolCallsSeen[tc.ID] = true
-
-			slog.Warn("Validator repaired missing tool result message",
-				"tool.name", tc.Function.Name,
-				"tool_call_id", tc.ID,
-				"msg_index", i)
-		}
-	}
-
-	if len(fixups) > 0 {
-		if err := a.store.Append(fixups...); err != nil {
-			slog.Error("Failed to append repair fixups to store", "error", err)
-		}
-	}
 }
 
 // StreamWithToolExecution starts a conversation turn with tool execution capabilities
@@ -185,8 +137,7 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 			slog.Debug("Waiting for conclusion of agent loop")
 			<-waitCh
 			duration := time.Since(startTime)
-			slog.Debug("Agent loop concluded",
-				"duration.ms", int(duration.Milliseconds()))
+			slog.Debug("Agent loop concluded", "duration.ms", int(duration.Milliseconds()))
 			return finalResp, finalErr
 		},
 	}, nil
@@ -209,6 +160,112 @@ func (a *Agent) assembleContext() ([]*schema.Message, error) {
 	return msgs, nil
 }
 
+// validateAndRepair ensures transcript invariants before model calls
+// Scans for assistant messages with tool_calls that lack matching tool results
+// and synthesizes error tool messages for any missing tool_call_ids
+func (a *Agent) validateAndRepair() {
+	msgs := a.store.Context()
+	toolCallsSeen := make(map[string]bool)
+
+	// First pass: record all tool result messages
+	for _, msg := range msgs {
+		if msg.Role != schema.Tool {
+			continue
+		} else if msg.ToolCallID == "" {
+			slog.Warn("Validator found tool message with missing tool call ID", "msg", msg)
+			continue
+		}
+
+		toolCallsSeen[msg.ToolCallID] = true
+	}
+
+	// Second pass: find assistant messages with unmatched tool calls
+	var fixups []*chat.Message
+	for i, msg := range msgs {
+		if msg.Role != schema.Assistant || len(msg.ToolCalls) <= 0 {
+			continue
+		}
+
+		// Check for missing tool results
+		for _, tc := range msg.ToolCalls {
+			if toolCallsSeen[tc.ID] {
+				continue
+			}
+
+			c, err := a.toolRegistry.Bind(tc)
+			if err != nil {
+				slog.Warn("Validator failed to bind tool call for repair",
+					"tool.name", tc.Function.Name,
+					"tool_call_id", tc.ID,
+					"msg_index", i,
+					"error", err)
+				continue
+			}
+
+			// Synthesize an error message for missing tool result
+			fixup := makeToolErrorMsg(c, "incomplete_previous_turn", "tool call aborted")
+			fixups = append(fixups, fixup)
+			toolCallsSeen[c.ID()] = true
+
+			slog.Warn("Validator repaired missing tool result message",
+				"tool.name", c.Name(),
+				"tool_call_id", c.ID(),
+				"msg_index", i)
+		}
+	}
+
+	if len(fixups) > 0 {
+		if err := a.store.Append(fixups...); err != nil {
+			slog.Error("Failed to append repair fixups to store", "error", err)
+		}
+	}
+}
+
+// appendToolMsg appends a tool message to the store and returns the schema message
+func (a *Agent) appendToolMsg(c *tools.Call, content string, terminating bool) *schema.Message {
+	toolMsg := makeToolMsg(c, content, terminating)
+	if err := a.store.Append(toolMsg); err != nil {
+		slog.Error("Failed to append tool message", "error", err)
+	}
+	return toolMsg.Data
+}
+
+// appendToolError appends a tool error message to the store and returns the schema message
+func (a *Agent) appendToolError(c *tools.Call, code, reason string) *schema.Message {
+	return a.appendToolMsg(c, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
+}
+
+// hasToolCalls checks if a message contains tool calls
+func hasToolCalls(msg *schema.Message) bool {
+	return msg != nil && len(msg.ToolCalls) > 0
+}
+
+// makeToolMsg creates a chat.Message for a tool result without appending it to the store
+func makeToolMsg(c *tools.Call, content string, terminating bool) *chat.Message {
+	schemaMsg := &schema.Message{
+		Role:       schema.Tool,
+		Content:    content,
+		ToolCallID: c.ID(),
+		ToolName:   c.HumanName(),
+	}
+	return &chat.Message{
+		ID:   chat.GenerateTurnID(),
+		Data: schemaMsg,
+		Meta: chat.Meta{
+			CreatedAt: time.Now(),
+			Tool: &chat.ToolMeta{
+				ToolCallID:  c.ID(),
+				Terminating: terminating,
+			},
+		},
+	}
+}
+
+// makeToolErrorMsg creates a chat.Message for a tool error without appending it to the store
+func makeToolErrorMsg(c *tools.Call, code, reason string) *chat.Message {
+	return makeToolMsg(c, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
+}
+
 // resolveSystemPrompt resolves the system prompt from config
 func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, error) {
 	if promptLoader == nil {
@@ -223,49 +280,4 @@ func resolveSystemPrompt(promptLoader *prompts.Loader, name string) (string, err
 
 	slog.Info("System prompt loaded", "name", name)
 	return prompt, nil
-}
-
-// hasToolCalls checks if a message contains tool calls
-func hasToolCalls(msg *schema.Message) bool {
-	return msg != nil && len(msg.ToolCalls) > 0
-}
-
-// appendToolMsg appends a tool message to the store and returns the schema message
-func (a *Agent) appendToolMsg(tc schema.ToolCall, content string, terminating bool) *schema.Message {
-	toolMsg := makeToolMsg(tc, content, terminating)
-	if err := a.store.Append(toolMsg); err != nil {
-		slog.Error("Failed to append tool message", "error", err)
-	}
-	return toolMsg.Data
-}
-
-// appendToolError appends a tool error message to the store and returns the schema message
-func (a *Agent) appendToolError(tc schema.ToolCall, code, reason string) *schema.Message {
-	return a.appendToolMsg(tc, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
-}
-
-// makeToolMsg creates a chat.Message for a tool result without appending it to the store
-func makeToolMsg(tc schema.ToolCall, content string, terminating bool) *chat.Message {
-	schemaMsg := &schema.Message{
-		Role:       schema.Tool,
-		Content:    content,
-		ToolCallID: tc.ID,
-		ToolName:   tc.Function.Name,
-	}
-	return &chat.Message{
-		ID:   chat.GenerateTurnID(),
-		Data: schemaMsg,
-		Meta: chat.Meta{
-			CreatedAt: time.Now(),
-			Tool: &chat.ToolMeta{
-				ToolCallID:  tc.ID,
-				Terminating: terminating,
-			},
-		},
-	}
-}
-
-// makeToolErrorMsg creates a chat.Message for a tool error without appending it to the store
-func makeToolErrorMsg(tc schema.ToolCall, code, reason string) *chat.Message {
-	return makeToolMsg(tc, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
 }

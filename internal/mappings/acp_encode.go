@@ -29,7 +29,7 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 		}
 		opts := []acp.ToolCallUpdateOpt{acp.WithUpdateStatus(status)}
 		if e.Output != "" {
-			opts = append(opts, acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock(e.Output))}))
+			opts = append(opts, acp.WithUpdateContent(ACPToolCallTextBlockContent(e.Output)))
 		}
 		if e.Summary != "" {
 			opts = append(opts, acp.WithUpdateTitle(e.Summary))
@@ -40,4 +40,16 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 	default:
 		return nil, nil
 	}
+}
+
+func ACPToolCallTextBlockContent(blocks ...string) []acp.ToolCallContent {
+	content := []acp.ToolCallContent{}
+
+	for _, b := range blocks {
+		if b != "" {
+			content = append(content, acp.ToolContent(acp.TextBlock(b)))
+		}
+	}
+
+	return content
 }

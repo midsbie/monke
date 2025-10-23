@@ -153,9 +153,7 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 				tx.TouchMsgs()
 
 			case events.AssistantChunkEvent:
-				if e.Text != "" {
-					tx.OpenAssistantAppend(e.Text)
-				}
+				tx.OpenAssistantAppend(e.Text)
 				if e.Meta != nil && e.Meta.Usage != nil {
 					tx.SetUsage(*e.Meta.Usage)
 				}
@@ -170,7 +168,7 @@ func (p *deltaProjector) Apply(evs []events.Event) {
 
 			case events.ToolResultEvent:
 				tx.OpenAssistantClose(time.Now())
-				tx.ToolResult(e.CallID, e.Name, e.Summary, e.Output, e.Metrics, e.At)
+				tx.ToolResult(e.CallID, e.Summary, e.Output, e.Metrics, e.At)
 
 			case events.ErrorEvent:
 				tx.AddError(func() string {

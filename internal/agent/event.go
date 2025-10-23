@@ -10,10 +10,10 @@ import (
 // and false if the context is done before sending (caller should abort).
 func sendEvent(ctx context.Context, ch chan<- events.Event, ev events.Event) bool {
 	select {
-	case ch <- ev:
-		return true
-
 	case <-ctx.Done():
 		return false
+
+	case ch <- ev:
+		return true
 	}
 }

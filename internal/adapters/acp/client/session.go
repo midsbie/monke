@@ -65,13 +65,12 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 			return acp.RequestPermissionResponse{}, fmt.Errorf("authorization cancelled")
 		}
 
-		var outcome acp.RequestPermissionOutcome
-		if allow {
-			outcome = acp.NewRequestPermissionOutcomeSelected("approve")
-		} else {
-			outcome = acp.NewRequestPermissionOutcomeSelected("deny")
-		}
-
+		outcome := func() acp.RequestPermissionOutcome {
+			if allow {
+				return acp.NewRequestPermissionOutcomeSelected("approve")
+			}
+			return acp.NewRequestPermissionOutcomeSelected("deny")
+		}()
 		return acp.RequestPermissionResponse{Outcome: outcome}, nil
 
 	case <-ctx.Done():
@@ -120,31 +119,25 @@ func (s *ClientSessionAdapter) AppSession() appclient.ClientSession {
 	return s.sess
 }
 
-func extractToolName(toolCall acp.ToolCallUpdate) string {
+func extractToolName(tc acp.ToolCallUpdate) string {
 	// If Title is provided, use it
-	if toolCall.Title != nil && *toolCall.Title != "" {
-		return *toolCall.Title
+	if tc.Title != nil && *tc.Title != "" {
+		return *tc.Title
 	}
 
 	// Otherwise use the tool call ID as fallback
-	return string(toolCall.ToolCallId)
+	return string(tc.ToolCallId)
 }
 
-func extractPreview(toolCall acp.ToolCallUpdate) string {
-	// If Title is provided, use it as preview
-	if toolCall.Title != nil && *toolCall.Title != "" {
-		return *toolCall.Title
-	}
-
+func extractPreview(tc acp.ToolCallUpdate) string {
 	// Try to extract text from Content blocks
-	if len(toolCall.Content) > 0 {
-		for _, content := range toolCall.Content {
+	if len(tc.Content) > 0 {
+		for _, content := range tc.Content {
 			if content.Content != nil && content.Content.Content.Text != nil {
 				return content.Content.Content.Text.Text
 			}
 		}
 	}
 
-	// Fallback to tool call ID
-	return string(toolCall.ToolCallId)
+	return extractToolName(tc)
 }

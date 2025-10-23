@@ -157,7 +157,6 @@ func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 			if t, ok2 := tx.p.items[idx].(transcript.Tool); ok2 {
 				t.State = transcript.ToolRunning
 				t.Preview = preview
-				t.Name = name
 				t.StartAt = at
 				t.EndAt = time.Time{}
 				tx.updateTool(&tx.d, &t, idx)
@@ -178,7 +177,7 @@ func (tx *Txn) ToolStart(callID, name, preview string, at time.Time) {
 	})
 }
 
-func (tx *Txn) ToolResult(callID, name, summary, output string, metrics map[string]int, at time.Time) {
+func (tx *Txn) ToolResult(callID, summary, output string, metrics map[string]int, at time.Time) {
 	t, idx := tx.getActiveTool(callID)
 	if t == nil {
 		return
@@ -186,7 +185,6 @@ func (tx *Txn) ToolResult(callID, name, summary, output string, metrics map[stri
 
 	tx.mutate(func() {
 		t.State = transcript.ToolDone
-		t.Name = name
 		t.Summary = summary
 		t.Output = output
 		t.Metrics = metrics
