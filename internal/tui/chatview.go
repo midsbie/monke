@@ -202,6 +202,7 @@ func (cv *ChatView) recalcLayout() {
 
 	cv.vp.Width = cv.width
 	cv.vp.Height = bodyH
+	cv.vp.GotoBottom()
 
 	slog.Debug("Layout recalculated",
 		"size.w", cv.width,
