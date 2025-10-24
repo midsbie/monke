@@ -6,23 +6,23 @@ import (
 
 var (
 	// Palette tuned for dark terminals (xterm-256)
-	cBlack          = lipgloss.Color("16")  // Grey0
-	cWhite          = lipgloss.Color("231") // Grey100
-	cOK             = lipgloss.Color("35")  // SpringGreen3
-	cOnOK           = cBlack
-	cWarn           = lipgloss.Color("178") // Gold3
-	cOnWarn         = cBlack
-	cErr            = lipgloss.Color("160") // Red3
-	cOnErr          = cWhite
-	cInfo           = lipgloss.Color("244") // Grey50
-	cOnInfo         = cWhite
-	cText           = lipgloss.Color("250") // Grey74
-	cUser           = lipgloss.Color("44")  // DarkTurquoise
-	cAgent          = lipgloss.Color("152") // LightCyan3; alternatives: 188, Grey84; 195, LightCyan1
-	cAccent         = lipgloss.Color("39")  // DeepSkyBlue1
-	cOnAccent       = cWhite
-	cNeutralMuted   = lipgloss.Color("240") // Grey35
-	cOnNeutralMuted = cText
+	cBlack    = lipgloss.Color("16")  // Grey0
+	cWhite    = lipgloss.Color("231") // Grey100
+	cOK       = lipgloss.Color("35")  // SpringGreen3
+	cOnOK     = cBlack
+	cWarn     = lipgloss.Color("178") // Gold3
+	cOnWarn   = cBlack
+	cErr      = lipgloss.Color("160") // Red3
+	cOnErr    = cWhite
+	cInfo     = lipgloss.Color("244") // Grey50
+	cOnInfo   = cWhite
+	cText     = lipgloss.Color("250") // Grey74
+	cUser     = lipgloss.Color("44")  // DarkTurquoise
+	cAgent    = lipgloss.Color("152") // LightCyan3; alternatives: 188, Grey84; 195, LightCyan1
+	cAccent   = lipgloss.Color("39")  // DeepSkyBlue1
+	cOnAccent = cWhite
+	cMuted    = lipgloss.Color("240") // Grey35
+	cOnMuted  = cText
 
 	styleHeader = lipgloss.NewStyle().Bold(true)
 	styleHelp   = lipgloss.NewStyle().Foreground(cInfo)
@@ -45,14 +45,14 @@ var (
 	styleToolSectionEnd = lipgloss.NewStyle().PaddingTop(1)
 	styleToolName       = lipgloss.NewStyle().Bold(true)
 	styleToolSummary    = lipgloss.NewStyle().Foreground(cInfo)
-	styleToolDuration   = lipgloss.NewStyle().Foreground(cNeutralMuted)
-	styleToolOutput     = lipgloss.NewStyle().Foreground(cNeutralMuted).
+	styleToolDuration   = lipgloss.NewStyle().Foreground(cMuted)
+	styleToolOutput     = lipgloss.NewStyle().Foreground(cMuted).
 				Margin(0, 0, 0, 3) // indent under bullet
 
 	styleToolDone     = lipgloss.NewStyle().Foreground(cOK)
 	styleToolCanceled = lipgloss.NewStyle().Foreground(cErr)
 	styleToolRunning  = lipgloss.NewStyle().Foreground(cAccent)
-	styleToolPending  = lipgloss.NewStyle().Foreground(cNeutralMuted)
+	styleToolPending  = lipgloss.NewStyle().Foreground(cMuted)
 
 	// Badges
 	styleBadge       = lipgloss.NewStyle().Padding(0, 1).Bold(true)
