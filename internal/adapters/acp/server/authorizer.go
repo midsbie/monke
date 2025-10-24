@@ -14,17 +14,20 @@ import (
 // rpcAuthorizer implements agent.Authorizer by forwarding requests to
 // the ACP client via RequestPermission RPC.
 type rpcAuthorizer struct {
-	conn         acpsdk.Client
-	sessionIDRef *string // Pointer to allow lazy initialization
-	seq          *seqState
+	conn acpsdk.Client
+	sid  string
+	seq  *seqState
 }
 
-func newLazyRPCAuthorizer(conn acpsdk.Client, sessionIDRef *string, seq *seqState) *rpcAuthorizer {
-	return &rpcAuthorizer{
-		conn:         conn,
-		sessionIDRef: sessionIDRef,
-		seq:          seq,
-	}
+// rpcAuthorizerFactory constructs per-session rpcAuthorizer instances bound to
+// the ACP client and the session's sequencing state.
+type rpcAuthorizerFactory struct {
+	conn acpsdk.Client
+	seq  *seqState
+}
+
+func (f *rpcAuthorizerFactory) New(sid string) agent.Authorizer {
+	return &rpcAuthorizer{conn: f.conn, sid: sid, seq: f.seq}
 }
 
 func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview string) (agent.AuthorizationResult, error) {
@@ -33,7 +36,7 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview
 
 	title := call.HumanName()
 	req := acpsdk.RequestPermissionRequest{
-		SessionId: acpsdk.SessionId(*a.sessionIDRef),
+		SessionId: acpsdk.SessionId(a.sid),
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: acpsdk.ToolCallId(call.ID()),
 			Title:      &title,

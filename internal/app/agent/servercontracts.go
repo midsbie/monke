@@ -16,7 +16,7 @@ type EventOut interface {
 }
 
 type SessionFactory interface {
-	Create(ctx context.Context, auth agent.Authorizer) (ServerSession, error)
+	Create(ctx context.Context, af AuthorizerFactory) (ServerSession, error)
 }
 
 type ServerSession interface {
@@ -24,6 +24,13 @@ type ServerSession interface {
 	StartTurn(ctx context.Context, userText string, out EventOut) (Turn, error)
 	Cancel()
 	Close() error
+}
+
+// AuthorizerFactory produces a per-session Authorizer after the session ID is known.
+// This keeps transport-specific construction (e.g., ACP client + sequencing) out of
+// the app layer and avoids lazy initialization tricks.
+type AuthorizerFactory interface {
+	New(sessionID string) agent.Authorizer
 }
 
 type Turn interface {

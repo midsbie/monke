@@ -26,7 +26,7 @@ func NewFactory(agentFactory AgentFactory) (appagent.SessionFactory, error) {
 }
 
 // Create creates a new conversational session.
-func (f *sessionFactory) Create(ctx context.Context, auth agent.Authorizer) (appagent.ServerSession, error) {
+func (f *sessionFactory) Create(ctx context.Context, af appagent.AuthorizerFactory) (appagent.ServerSession, error) {
 	sessionID := uuid.New().String()
 
 	ag, err := f.agentFactory()
@@ -34,6 +34,7 @@ func (f *sessionFactory) Create(ctx context.Context, auth agent.Authorizer) (app
 		return nil, fmt.Errorf("failed to create agent: %w", err)
 	}
 
+	auth := af.New(sessionID)
 	sess := newServerSession(ctx, sessionID, ag, auth)
 	return sess, nil
 }

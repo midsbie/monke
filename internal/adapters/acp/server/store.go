@@ -29,24 +29,20 @@ func NewStore(factory appagent.SessionFactory) *Store {
 // Create creates a core session via the factory, wraps it in a transport-specific
 // adapter, and registers it.
 func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessionRequest) (server.ACPSession, error) {
-	// Create a lazy authorizer that will get the session ID after session creation
-	var sessionIDRef string
-	// Shared per-session sequence state for ordered updates and auth RPC bridging
+	// Shared per-session sequence state for ordered updates and authorization barriers
 	seq := newSeqState()
-	auth := newLazyRPCAuthorizer(conn, &sessionIDRef, seq)
+	// Build a per-session authorizer factory
+	af := &rpcAuthorizerFactory{conn: conn, seq: seq}
 
-	coreSess, err := s.factory.Create(ctx, auth)
+	coreSess, err := s.factory.Create(ctx, af)
 	if err != nil {
 		return nil, err
 	}
 
 	adapter := NewSessionAdapter(coreSess, conn, seq)
 
-	// Now set the session ID in the lazy authorizer
-	sessionIDRef = adapter.ID()
-
 	s.mu.Lock()
-	s.sessions[sessionIDRef] = adapter
+	s.sessions[adapter.ID()] = adapter
 	s.mu.Unlock()
 	return adapter, nil
 }
