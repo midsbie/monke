@@ -51,7 +51,8 @@ func (s *SessionAdapter) Close() error {
 
 func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (acp.PromptResponse, error) {
 	userText := promptBlocksToText(params.Prompt)
-	out := newEventPublisher(s.seq)
+	pubCtx, pubCancel := context.WithCancel(ctx)
+	out := newEventPublisher(pubCtx, s.seq)
 
 	turn, err := s.sess.StartTurn(ctx, userText, out)
 	if err != nil {
@@ -60,19 +61,19 @@ func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (
 
 	logger := logging.Sub("acp.server.SessionAdapter.Prompt", slog.String("session_id", s.sess.ID()))
 
-	defer func() {
-		logger.Info("Turn ending")
-		turn.Cancel()
+	// Ensure the per-turn publisher is closed when the turn completes to unblock event loop
+	go func() {
 		_ = turn.Wait()
-		logger.Debug("Turn ended")
+		pubCancel()
 	}()
 
-	logger.Info("Started turn")
+	logger.Info("Turn beginning")
 eventloop:
 	for {
 		select {
 		case <-ctx.Done():
 			logger.Debug("Context done")
+			turn.Cancel()
 			break eventloop
 
 		case ev, ok := <-turn.Events():
@@ -91,13 +92,15 @@ eventloop:
 		}
 	}
 
+	logger.Debug("Turn ending")
 	res := turn.Wait()
 	// Ensure all previously assigned events have been transported before returning
 	_ = waitTransportBarrier(ctx, s.seq, logger, "prompt")
 
-	logger.Debug("Returning turn response", "response", res)
 	meta := acperrors.ErrorToMeta(res.Err)
-	return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
+	ar := acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}
+	logger.Debug("Turn ended", "response", ar)
+	return ar, nil
 }
 
 func (s *SessionAdapter) SetMode(ctx context.Context, params acp.SetSessionModeRequest) error {

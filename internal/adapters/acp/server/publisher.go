@@ -15,8 +15,14 @@ type eventPublisher struct {
 	seq *seqState
 }
 
-func newEventPublisher(seq *seqState) appagent.EventOut {
-	return &eventPublisher{out: make(chan events.Event, 16), seq: seq}
+func newEventPublisher(ctx context.Context, seq *seqState) appagent.EventOut {
+	p := &eventPublisher{out: make(chan events.Event, 16), seq: seq}
+	// Close the events stream when the provided context is done.
+	go func() {
+		<-ctx.Done()
+		close(p.out)
+	}()
+	return p
 }
 
 func (p *eventPublisher) Publish(ctx context.Context, ev events.Event) bool {
