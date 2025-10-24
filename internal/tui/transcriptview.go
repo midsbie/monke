@@ -77,21 +77,21 @@ func (tv *TranscriptView) ApplyDelta(d transcript.Delta) {
 		// Sparse in-place updates
 		if len(d.Updated) > 0 {
 			// Find affected window
-			minIdx, maxIdx := -1, -1
+			minIdx, maxIdx := len(tv.nodes), -1
 			for idx, e := range d.Updated {
 				if idx < 0 || idx >= len(tv.nodes) {
 					continue
 				}
 				tv.nodes[idx] = e
-				if minIdx == -1 || idx < minIdx {
+				if idx < minIdx {
 					minIdx = idx
 				}
-				if maxIdx == -1 || idx > maxIdx {
+				if idx > maxIdx {
 					maxIdx = idx
 				}
 			}
 
-			if minIdx != -1 {
+			if minIdx >= 0 && minIdx < len(tv.nodes) {
 				// Re-render min-1 .. max+1 to capture boundary effects
 				from := minIdx
 				if from > 0 {
@@ -146,16 +146,7 @@ func (tv *TranscriptView) lastEntry() transcript.Entry {
 
 // renderAll renders all nodes with their respective previous-entry context.
 func (tv *TranscriptView) renderAll() {
-	tv.rendered = tv.rendered[:0]
-	if cap(tv.rendered) < len(tv.nodes) {
-		tv.rendered = make([]string, 0, len(tv.nodes))
-	}
-
-	var prev transcript.Entry
-	for _, e := range tv.nodes {
-		tv.rendered = append(tv.rendered, tv.renderer.Render(e, prev))
-		prev = e
-	}
+	tv.renderRange(0, len(tv.nodes)-1)
 }
 
 // renderRange re-renders nodes in [from, to] inclusive using correct context.
@@ -163,17 +154,27 @@ func (tv *TranscriptView) renderRange(from, to int) {
 	if from < 0 {
 		from = 0
 	}
+	if from >= len(tv.nodes) || len(tv.nodes) == 0 {
+		return
+	}
 	if to >= len(tv.nodes) {
 		to = len(tv.nodes) - 1
 	}
-	if from > to || len(tv.nodes) == 0 {
+	if from > to {
 		return
+	}
+
+	if len(tv.rendered) < len(tv.nodes) {
+		tv.rendered = append(tv.rendered, make([]string, len(tv.nodes)-len(tv.rendered))...)
+	} else if len(tv.rendered) > len(tv.nodes) {
+		tv.rendered = tv.rendered[:len(tv.nodes)]
 	}
 
 	var prev transcript.Entry
 	if from > 0 {
 		prev = tv.nodes[from-1]
 	}
+
 	for i := from; i <= to; i++ {
 		e := tv.nodes[i]
 		tv.rendered[i] = tv.renderer.Render(e, prev)

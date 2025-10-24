@@ -176,8 +176,6 @@ func (cv *ChatView) applyDelta(d transcript.Delta) tea.Cmd {
 	return cb.Batch()
 }
 
-// composeContent handled by TranscriptView
-
 func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
 	mi, cmd := cv.input.Update(msg)
 	cv.input = mi.(*InputArea)
