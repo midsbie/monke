@@ -29,12 +29,13 @@ func NewStore(factory appagent.SessionFactory) *Store {
 // Create creates a core session via the factory, wraps it in a transport-specific
 // adapter, and registers it.
 func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessionRequest) (server.ACPSession, error) {
-	// Shared per-session sequence state for ordered updates and authorization barriers
+	// Per-session sequencing for ordered updates and barriers
 	seq := newSeqState()
-	// Build a per-session authorizer factory
+	// Build per-session factories
 	af := &rpcAuthorizerFactory{conn: conn, seq: seq}
+	pf := &publisherFactory{seq: seq}
 
-	coreSess, err := s.factory.Create(ctx, af)
+	coreSess, err := s.factory.Create(ctx, af, pf)
 	if err != nil {
 		return nil, err
 	}

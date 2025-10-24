@@ -51,22 +51,12 @@ func (s *SessionAdapter) Close() error {
 
 func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (acp.PromptResponse, error) {
 	userText := promptBlocksToText(params.Prompt)
-	pubCtx, pubCancel := context.WithCancel(ctx)
-	out := newEventPublisher(pubCtx, s.seq)
-
-	turn, err := s.sess.StartTurn(ctx, userText, out)
+	turn, err := s.sess.StartTurn(ctx, userText)
 	if err != nil {
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
 
 	logger := logging.Sub("acp.server.SessionAdapter.Prompt", slog.String("session_id", s.sess.ID()))
-
-	// Ensure the per-turn publisher is closed when the turn completes to unblock event loop
-	go func() {
-		_ = turn.Wait()
-		pubCancel()
-	}()
-
 	logger.Info("Turn beginning")
 eventloop:
 	for {

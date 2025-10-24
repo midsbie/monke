@@ -25,6 +25,13 @@ func newEventPublisher(ctx context.Context, seq *seqState) appagent.EventOut {
 	return p
 }
 
+// publisherFactory implements appagent.EventOutFactory for ACP.
+type publisherFactory struct{ seq *seqState }
+
+func (f *publisherFactory) New(ctx context.Context) appagent.EventOut {
+	return newEventPublisher(ctx, f.seq)
+}
+
 func (p *eventPublisher) Publish(ctx context.Context, ev events.Event) bool {
 	select {
 	case <-ctx.Done():

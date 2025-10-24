@@ -16,12 +16,12 @@ type EventOut interface {
 }
 
 type SessionFactory interface {
-	Create(ctx context.Context, af AuthorizerFactory) (ServerSession, error)
+	Create(ctx context.Context, af AuthorizerFactory, ef EventOutFactory) (ServerSession, error)
 }
 
 type ServerSession interface {
 	ID() string
-	StartTurn(ctx context.Context, userText string, out EventOut) (Turn, error)
+	StartTurn(ctx context.Context, userText string) (Turn, error)
 	Cancel()
 	Close() error
 }
@@ -31,6 +31,12 @@ type ServerSession interface {
 // the app layer and avoids lazy initialization tricks.
 type AuthorizerFactory interface {
 	New(sessionID string) agent.Authorizer
+}
+
+// EventOutFactory produces a per-turn event stream bound to a context.
+// The returned EventOut must close its Events() channel when ctx.Done().
+type EventOutFactory interface {
+	New(ctx context.Context) EventOut
 }
 
 type Turn interface {
