@@ -234,6 +234,11 @@ func (r *transcriptRenderer) renderToolLine(v transcript.Tool) string {
 	var sb StringBuilder
 	sb.Write(RenderHorizontal(bullet, head.String()))
 
+	if v.Preview != "" {
+		sb.Write("\n")
+		sb.Write(styleToolOutput.Render(v.Preview))
+	}
+
 	if out := strings.TrimRight(v.Output, "\n"); out != "" {
 		sb.Write("\n")
 		sb.Write(styleToolOutput.Render(out))
