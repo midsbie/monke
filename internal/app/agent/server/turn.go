@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/midsbie/monke/internal/agent"
 	appagent "github.com/midsbie/monke/internal/app/agent"
@@ -16,7 +15,6 @@ type turn struct {
 	stream *agent.Stream
 	cancel context.CancelFunc
 	done   chan struct{}
-	resMu  sync.Mutex
 	result appagent.TurnResult
 	out    appagent.EventOut
 }
@@ -40,7 +38,6 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 	// Wait for stream completion and capture authoritative result
 	go func() {
 		resp, err := stream.Wait()
-		t.resMu.Lock()
 		if resp != nil {
 			t.result = appagent.TurnResult{
 				StopReason: resp.StopReason,
@@ -50,7 +47,6 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 		} else {
 			t.result = appagent.TurnResult{Err: err}
 		}
-		t.resMu.Unlock()
 		close(t.done)
 	}()
 
@@ -69,7 +65,5 @@ func (t *turn) Cancel() {
 
 func (t *turn) Wait() appagent.TurnResult {
 	<-t.done
-	t.resMu.Lock()
-	defer t.resMu.Unlock()
 	return t.result
 }
