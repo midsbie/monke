@@ -28,12 +28,14 @@ var (
 type SessionAdapter struct {
 	sess agent.ServerSession
 	conn acp.Client
+	seq  *seqState
 }
 
-func NewSessionAdapter(sess agent.ServerSession, conn acp.Client) *SessionAdapter {
+func NewSessionAdapter(sess agent.ServerSession, conn acp.Client, seq *seqState) *SessionAdapter {
 	return &SessionAdapter{
 		sess: sess,
 		conn: conn,
+		seq:  seq,
 	}
 }
 
@@ -49,7 +51,9 @@ func (s *SessionAdapter) Close() error {
 
 func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (acp.PromptResponse, error) {
 	userText := promptBlocksToText(params.Prompt)
-	turn, err := s.sess.StartTurn(ctx, userText)
+	out := newEventPublisher(s.seq)
+
+	turn, err := s.sess.StartTurn(ctx, userText, out)
 	if err != nil {
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
@@ -68,6 +72,7 @@ eventloop:
 	for {
 		select {
 		case <-ctx.Done():
+			logger.Debug("Context done")
 			break eventloop
 
 		case ev, ok := <-turn.Events():
@@ -87,6 +92,9 @@ eventloop:
 	}
 
 	res := turn.Wait()
+	// Ensure all previously assigned events have been transported before returning
+	_ = waitTransportBarrier(ctx, s.seq, logger, "prompt")
+
 	logger.Debug("Returning turn response", "response", res)
 	meta := acperrors.ErrorToMeta(res.Err)
 	return acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}, nil
@@ -101,9 +109,18 @@ func (s *SessionAdapter) SetModel(ctx context.Context, params acp.SetSessionMode
 }
 
 func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev events.Event) error {
-	t, ok := ev.(events.Transportable)
-	if !ok {
-		// local-only events are intentionally not transported
+	var (
+		t   events.Transportable
+		seq uint64
+	)
+	if se, ok := ev.(events.Sequenced); ok {
+		t = se.T
+		seq = se.Seq
+	} else if tr, ok := ev.(events.Transportable); ok {
+		t = tr
+		slog.Warn("Transportable event received lacking sequence", "event", ev)
+	} else {
+		// Non-transportable events are intentionally ignored
 		return nil
 	}
 
@@ -113,11 +130,16 @@ func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev e
 		return nil
 	}
 
-	return s.conn.SessionUpdate(ctx, acp.SessionNotification{
+	err := s.conn.SessionUpdate(ctx, acp.SessionNotification{
 		SessionId: acp.SessionId(sessionID),
 		Update:    *upd,
 		Meta:      meta,
 	})
+	if err == nil && seq > 0 {
+		slog.Debug("session.update.transported", "seq", seq)
+		s.seq.MarkTransported(seq)
+	}
+	return err
 }
 
 // promptBlocksToText flattens ACP content blocks into a simple user text.

@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/internal/agent"
@@ -15,24 +16,21 @@ import (
 type rpcAuthorizer struct {
 	conn         acpsdk.Client
 	sessionIDRef *string // Pointer to allow lazy initialization
+	seq          *seqState
 }
 
-func newRPCAuthorizer(conn acpsdk.Client, sessionID string) *rpcAuthorizer {
-	idCopy := sessionID
-	return &rpcAuthorizer{
-		conn:         conn,
-		sessionIDRef: &idCopy,
-	}
-}
-
-func newLazyRPCAuthorizer(conn acpsdk.Client, sessionIDRef *string) *rpcAuthorizer {
+func newLazyRPCAuthorizer(conn acpsdk.Client, sessionIDRef *string, seq *seqState) *rpcAuthorizer {
 	return &rpcAuthorizer{
 		conn:         conn,
 		sessionIDRef: sessionIDRef,
+		seq:          seq,
 	}
 }
 
 func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview string) (agent.AuthorizationResult, error) {
+	// Wait until all previously assigned events have been transported
+	_ = waitTransportBarrier(ctx, a.seq, slog.Default(), "authorize")
+
 	title := call.HumanName()
 	req := acpsdk.RequestPermissionRequest{
 		SessionId: acpsdk.SessionId(*a.sessionIDRef),
@@ -55,7 +53,7 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview
 		},
 	}
 
-	// Make RPC call (this blocks until user responds)
+	// Make blocking RPC call
 	resp, err := a.conn.RequestPermission(ctx, req)
 	if err != nil {
 		return agent.AuthorizationResult{

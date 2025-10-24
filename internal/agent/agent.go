@@ -8,7 +8,6 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/chat"
-	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/types"
@@ -46,7 +45,6 @@ type Response struct {
 
 // Stream handle allowing consumers to range over events and wait for a final summary
 type Stream struct {
-	C      <-chan events.Event
 	cancel context.CancelFunc
 	wait   func() (*Response, error) // blocks until stream completes
 }
@@ -104,7 +102,7 @@ func (a *Agent) ClearTranscript() error {
 
 // StreamWithToolExecution starts a conversation turn with tool execution capabilities
 // It appends the user message, validates/repairs the transcript, and begins the agent loop.
-func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, auth Authorizer) (*Stream, error) {
+func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, auth Authorizer, pub EventPublisher) (*Stream, error) {
 	// Append user message to transcript
 	userMsg := chat.NewUserMessage(chat.GenerateTurnID(), userText, time.Now())
 	if err := a.store.Append(userMsg); err != nil {
@@ -113,25 +111,22 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 
 	slog.Info("User message appended to transcript", "user_msg_id", string(userMsg.ID))
 
-	ch := make(chan events.Event, 8)
 	ctx, cancel := context.WithCancel(ctx)
-
 	waitCh := make(chan struct{})
+
 	var finalResp *Response
 	var finalErr error
 
 	go func() {
-		defer close(ch)
 		defer close(waitCh)
 		defer cancel()
 
-		runner := newTurnRunner(a, ctx, ch, auth)
+		runner := newTurnRunner(a, ctx, pub, auth)
 		finalResp, finalErr = runner.run()
 	}()
 
 	startTime := time.Now()
 	return &Stream{
-		C:      ch,
 		cancel: cancel,
 		wait: func() (*Response, error) {
 			slog.Debug("Waiting for conclusion of agent loop")

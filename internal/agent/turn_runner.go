@@ -58,7 +58,7 @@ func (r *turnRound) close() {
 type turnRunner struct {
 	a    *Agent
 	ctx  context.Context
-	ch   chan<- events.Event
+	pub  EventPublisher
 	auth Authorizer
 
 	usage      types.TokenUsage
@@ -66,11 +66,11 @@ type turnRunner struct {
 	stopReason types.StopReason
 }
 
-func newTurnRunner(a *Agent, ctx context.Context, ch chan<- events.Event, auth Authorizer) *turnRunner {
+func newTurnRunner(a *Agent, ctx context.Context, pub EventPublisher, auth Authorizer) *turnRunner {
 	return &turnRunner{
 		a:          a,
 		ctx:        ctx,
-		ch:         ch,
+		pub:        pub,
 		auth:       auth,
 		stopReason: types.StopReasonUnknown,
 	}
@@ -79,7 +79,7 @@ func newTurnRunner(a *Agent, ctx context.Context, ch chan<- events.Event, auth A
 func (t *turnRunner) run() (*Response, error) {
 	bl := logging.Sub("agent.turn")
 
-	_ = sendEvent(t.ctx, t.ch, events.NewTurnBegin())
+	_ = sendEvent(t.ctx, t.pub, events.NewTurnBegin())
 	bl.Info("turn.begin")
 
 	for round := 1; t.stopReason == types.StopReasonUnknown && round <= t.a.maxRounds; round++ {
@@ -129,7 +129,7 @@ func (t *turnRunner) run() (*Response, error) {
 
 		// Emit assistant output with usage bundled in the same event
 		text := modelclient.TextFromMessage(resp)
-		if !sendEvent(t.ctx, t.ch, events.NewAssistantChunk(text, &t.usage)) {
+		if !sendEvent(t.ctx, t.pub, events.NewAssistantChunk(text, &t.usage)) {
 			r.log.Info("event.emit.cancelled")
 			r.cancel()
 			break
@@ -173,7 +173,7 @@ func (t *turnRunner) run() (*Response, error) {
 		t.stopReason = types.StopReasonMaxTurnExceeded
 	}
 
-	_ = sendEvent(t.ctx, t.ch, events.NewTurnEnd(t.stopReason))
+	_ = sendEvent(t.ctx, t.pub, events.NewTurnEnd(t.stopReason))
 	bl.Info("turn.end",
 		"stop.reason", t.stopReason.String(),
 		"tokens.input", t.usage.Input,
@@ -198,7 +198,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			logToolCall(callLogger, &tc, err, "tool.prep.error")
 
 			schemaMsg := t.a.appendToolError(call, "prep_error", err.Error())
-			if !sendEvent(t.ctx, t.ch, failedToolResultEvent(call, schemaMsg, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
 				return true
 			}
 
@@ -225,7 +225,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			logToolCall(callLogger, &tc, err, "tool.auth.error")
 
 			schemaMsg := t.a.appendToolError(call, "auth_error", err.Error())
-			if !sendEvent(t.ctx, t.ch, failedToolResultEvent(call, schemaMsg, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
 				return true
 			}
 
@@ -236,7 +236,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 		switch authResult.Status {
 		case ToolAuthApproved:
-			if !sendEvent(t.ctx, t.ch, toolStartEvent(call, preview)) {
+			if !sendEvent(t.ctx, t.pub, toolStartEvent(call, preview)) {
 				return true
 			}
 
@@ -284,7 +284,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			callLogger.Debug("tool.result.appended", "content.chars", len(schemaMsg.Content))
 
-			if !sendEvent(t.ctx, t.ch, ev) {
+			if !sendEvent(t.ctx, t.pub, ev) {
 				return true
 			}
 
@@ -292,7 +292,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			callLogger.Info("tool.auth.denied", "auth.status", "denied", "auth.reason", authResult.Reason)
 
 			schemaMsg := t.a.appendToolError(call, "denied_by_user", authResult.Reason)
-			if !sendEvent(t.ctx, t.ch, failedToolResultEvent(call, schemaMsg, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
 				return true
 			}
 
@@ -303,7 +303,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				"auth.reason", authResult.Reason)
 
 			schemaMsg := t.a.appendToolError(call, "input_error", authResult.Reason)
-			if !sendEvent(t.ctx, t.ch, failedToolResultEvent(call, schemaMsg, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
 				return true
 			}
 
@@ -311,7 +311,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			callLogger.Warn("tool.auth.unknown_status", "auth.status_code", int(authResult.Status))
 
 			schemaMsg := t.a.appendToolError(call, "denied_unknown_status", "unknown tool authorization status")
-			if !sendEvent(t.ctx, t.ch, failedToolResultEvent(call, schemaMsg, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
 				return true
 			}
 		}

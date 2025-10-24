@@ -2,18 +2,13 @@ package agent
 
 import (
 	"context"
-
 	"github.com/midsbie/monke/internal/events"
 )
 
-// sendEvent attempts to send ev to ch; it returns true when the event was sent,
-// and false if the context is done before sending (caller should abort).
-func sendEvent(ctx context.Context, ch chan<- events.Event, ev events.Event) bool {
-	select {
-	case <-ctx.Done():
+// sendEvent publishes an event via the provided publisher; returns false if ctx is done first.
+func sendEvent(ctx context.Context, pub EventPublisher, ev events.Event) bool {
+	if pub == nil {
 		return false
-
-	case ch <- ev:
-		return true
 	}
+	return pub.Publish(ctx, ev)
 }

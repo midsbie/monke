@@ -115,9 +115,7 @@ func (s *ClientSessionAdapter) Close() error {
 	return s.sess.Close()
 }
 
-func (s *ClientSessionAdapter) AppSession() appclient.ClientSession {
-	return s.sess
-}
+func (s *ClientSessionAdapter) AppSession() appclient.ClientSession { return s.sess }
 
 func extractToolName(tc acp.ToolCallUpdate) string {
 	// If Title is provided, use it

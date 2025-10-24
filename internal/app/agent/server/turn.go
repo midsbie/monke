@@ -18,12 +18,13 @@ type turn struct {
 	done   chan struct{}
 	resMu  sync.Mutex
 	result appagent.TurnResult
+	out    appagent.EventOut
 }
 
-func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorizer, text string) (*turn, error) {
+func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorizer, text string, out appagent.EventOut) (*turn, error) {
 	ctx, cancel := context.WithCancel(parent)
 
-	stream, err := streamer.StreamWithToolExecution(ctx, text, auth)
+	stream, err := streamer.StreamWithToolExecution(ctx, text, auth, out)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("failed to start agent stream: %w", err)
@@ -33,6 +34,7 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 		stream: stream,
 		cancel: cancel,
 		done:   make(chan struct{}),
+		out:    out,
 	}
 
 	// Wait for stream completion and capture authoritative result
@@ -57,7 +59,7 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 
 // Events returns the stream's event channel directly (no copying)
 func (t *turn) Events() <-chan events.Event {
-	return t.stream.C
+	return t.out.Events()
 }
 
 func (t *turn) Cancel() {

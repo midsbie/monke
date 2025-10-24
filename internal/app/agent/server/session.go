@@ -11,7 +11,7 @@ import (
 
 // turnStreamer defines the minimal agent capability sessions depend on.
 type turnStreamer interface {
-	StreamWithToolExecution(ctx context.Context, userText string, auth agent.Authorizer) (*agent.Stream, error)
+	StreamWithToolExecution(ctx context.Context, userText string, auth agent.Authorizer, pub agent.EventPublisher) (*agent.Stream, error)
 }
 
 // serverSession implements the Session interface.
@@ -46,7 +46,7 @@ func (s *serverSession) ID() string {
 }
 
 // StartTurn starts a new turn with the given user text.
-func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Turn, error) {
+func (s *serverSession) StartTurn(ctx context.Context, text string, out appagent.EventOut) (appagent.Turn, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -61,7 +61,7 @@ func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Tu
 	turnCtx, cancel := context.WithCancel(s.ctx)
 	s.mu.Unlock()
 
-	t, err := newTurn(turnCtx, s.streamer, s.authorizer, text)
+	t, err := newTurn(turnCtx, s.streamer, s.authorizer, text, out)
 	if err != nil {
 		cancel()
 		return nil, err
