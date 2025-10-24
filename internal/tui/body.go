@@ -28,10 +28,8 @@ type Body struct {
 	rm            transcript.ReadModel
 	emit          func(Intent) tea.Cmd
 	last          snapshot
-	renderer      transcriptRenderer
 
-	rendered    []string
-	openAsstBuf strings.Builder
+	tv *TranscriptView
 }
 
 type BodyOption func(*Body)
@@ -47,6 +45,7 @@ func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
 
 	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
 	m.vp.SetContent("")
+	m.tv = NewTranscriptView()
 
 	for _, o := range opts {
 		o(m)
@@ -145,53 +144,7 @@ func (m *Body) handleCancel() tea.Cmd {
 // Incremental updates from deltas
 func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 	cb := NewCmdBuilder()
-	changed := false
-
-	// Full snapshot refresh replaces current content and open assistant buffer.
-	if d.Full {
-		if len(d.Updated) > 0 {
-			slog.Warn("Full delta update cannot contain updated entries", "count", len(d.Updated))
-			d.Updated = nil
-		}
-
-		if !d.OpenAsstReset {
-			slog.Warn("Full delta update must reset open assistant buffer")
-			d.OpenAsstReset = true
-		}
-
-		m.rendered = m.rendered[:0]
-		if cap(m.rendered) < len(d.Appended) {
-			m.rendered = make([]string, 0, len(d.Appended))
-		}
-
-		// Always force viewport refresh
-		changed = true
-	}
-
-	if len(d.Appended) > 0 {
-		for _, e := range d.Appended {
-			m.rendered = append(m.rendered, m.renderer.Render(e))
-		}
-		changed = true
-	}
-
-	if len(d.Updated) > 0 {
-		for idx, e := range d.Updated {
-			if idx < len(m.rendered) {
-				m.rendered[idx] = m.renderer.Render(e)
-				changed = true
-			}
-		}
-	}
-
-	if d.OpenAsstReset {
-		m.openAsstBuf.Reset()
-		changed = true
-	}
-	if d.OpenAsstAppend != "" {
-		m.openAsstBuf.WriteString(d.OpenAsstAppend)
-		changed = true
-	}
+	m.tv.ApplyDelta(d)
 
 	if d.Usage != nil {
 		m.last.tokens = *d.Usage
@@ -214,29 +167,16 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		cb.Append(m.input.SetSpinner(m.last.busy))
 	}
 
-	if changed {
-		content := m.composeContent()
-		m.vp.SetContent(content)
-		m.last.lineCount = CountLines(content)
-		m.recalcLayout()
-		slog.Debug("Viewport content updated", "lines", m.last.lineCount)
-	}
+	content := m.tv.Content()
+	m.vp.SetContent(content)
+	m.last.lineCount = CountLines(content)
+	m.recalcLayout()
+	slog.Debug("Viewport content updated", "lines", m.last.lineCount)
 
 	return cb.Batch()
 }
 
-func (m *Body) composeContent() string {
-	var parts []string
-	if body := strings.Join(m.rendered, "\n"); body != "" {
-		parts = append(parts, body)
-	}
-
-	if as := m.openAsstBuf.String(); as != "" {
-		parts = append(parts, m.renderer.RenderAssistantChunk(as))
-	}
-
-	return strings.Join(parts, "\n")
-}
+// composeContent handled by TranscriptView
 
 func (m *Body) updateInput(msg tea.Msg) tea.Cmd {
 	mi, cmd := m.input.Update(msg)

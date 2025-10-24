@@ -131,29 +131,52 @@ func RenderBadge(badge Badge, s string) string {
 }
 
 type transcriptRenderer struct {
+	defaultStyle lipgloss.Style
 }
 
-func (r *transcriptRenderer) Render(e transcript.Entry) string {
-	switch v := e.(type) {
-	case transcript.User:
-		return r.renderUser(v)
-	case transcript.Assistant:
-		return r.renderAssistant(v)
-	case transcript.Tool:
-		return r.renderTool(v)
-	case transcript.StatusEntry:
-		return r.renderStatus(v)
-	case transcript.SystemEntry:
-		return r.renderSystem(v)
-	case transcript.ErrorEntry:
-		return r.renderError(v)
-	default:
-		return r.renderUnknown(e)
+func NewTranscriptRenderer() transcriptRenderer {
+	return transcriptRenderer{
+		defaultStyle: lipgloss.NewStyle(),
 	}
+}
+
+func (r *transcriptRenderer) Render(ce transcript.Entry, le transcript.Entry) string {
+	var s string
+
+	switch v := ce.(type) {
+	case transcript.User:
+		s = r.renderUser(v)
+	case transcript.Assistant:
+		s = r.renderAssistant(v)
+	case transcript.Tool:
+		s = r.renderTool(v)
+	case transcript.StatusEntry:
+		s = r.renderStatus(v)
+	case transcript.SystemEntry:
+		s = r.renderSystem(v)
+	case transcript.ErrorEntry:
+		s = r.renderError(v)
+	default:
+		s = r.renderUnknown(ce)
+	}
+
+	return r.style(ce, le).Render(s)
 }
 
 func (r *transcriptRenderer) RenderAssistantChunk(v string) string {
 	return styleAssistant.Render(strings.TrimSpace(v))
+}
+
+func (r *transcriptRenderer) style(ce transcript.Entry, le transcript.Entry) lipgloss.Style {
+	if _, ok := ce.(transcript.Tool); ok {
+		return styleToolSection
+	}
+
+	if _, wasTool := le.(transcript.Tool); wasTool {
+		return styleToolSectionEnd
+	}
+
+	return r.defaultStyle
 }
 
 func (r *transcriptRenderer) renderUser(v transcript.User) string {
