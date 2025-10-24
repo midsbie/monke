@@ -21,7 +21,7 @@ type SessionFactory interface {
 
 type ServerSession interface {
 	ID() string
-	StartTurn(ctx context.Context, userText string) (Turn, error)
+	StartTurn(userText string) (Turn, error)
 	Cancel()
 	Close() error
 }

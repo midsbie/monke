@@ -48,7 +48,7 @@ func (s *serverSession) ID() string {
 }
 
 // StartTurn starts a new turn with the given user text.
-func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Turn, error) {
+func (s *serverSession) StartTurn(text string) (appagent.Turn, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -60,7 +60,7 @@ func (s *serverSession) StartTurn(ctx context.Context, text string) (appagent.Tu
 		return nil, fmt.Errorf("turn already active")
 	}
 
-	turnCtx, cancel := context.WithCancel(ctx)
+	turnCtx, cancel := context.WithCancel(s.ctx)
 	s.mu.Unlock()
 
 	out := s.outFactory.New(turnCtx)

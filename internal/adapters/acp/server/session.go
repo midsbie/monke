@@ -51,7 +51,7 @@ func (s *SessionAdapter) Close() error {
 
 func (s *SessionAdapter) Prompt(ctx context.Context, params acp.PromptRequest) (acp.PromptResponse, error) {
 	userText := promptBlocksToText(params.Prompt)
-	turn, err := s.sess.StartTurn(ctx, userText)
+	turn, err := s.sess.StartTurn(userText)
 	if err != nil {
 		return acp.PromptResponse{}, fmt.Errorf("failed to start turn: %w", err)
 	}
