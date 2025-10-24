@@ -236,7 +236,7 @@ func (r *transcriptRenderer) renderToolLine(v transcript.Tool) string {
 
 	if v.Preview != "" {
 		sb.Write("\n")
-		sb.Write(styleToolOutput.Render(v.Preview))
+		sb.Write(styleToolPreview.Render(v.Preview))
 	}
 
 	if out := strings.TrimRight(v.Output, "\n"); out != "" {

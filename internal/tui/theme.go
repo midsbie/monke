@@ -46,6 +46,7 @@ var (
 	styleToolName       = lipgloss.NewStyle().Bold(true)
 	styleToolSummary    = lipgloss.NewStyle().Foreground(cInfo)
 	styleToolDuration   = lipgloss.NewStyle().Foreground(cMuted)
+	styleToolPreview    = lipgloss.NewStyle().Foreground(cAccent).PaddingLeft(2)
 	styleToolOutput     = lipgloss.NewStyle().Foreground(cMuted).
 				Margin(0, 0, 0, 3) // indent under bullet
 
