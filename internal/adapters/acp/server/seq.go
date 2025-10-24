@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-const defaultPollInterval = time.Millisecond
-
 // seqState tracks per-session sequencing and transport state.
 // - assigned: last sequence assigned at publish time
 // - transported: last sequence successfully transported (SessionUpdate completed)
@@ -15,9 +13,10 @@ type seqState struct {
 	mu          sync.Mutex
 	assigned    uint64
 	transported uint64
+	notify      chan struct{}
 }
 
-func newSeqState() *seqState { return &seqState{} }
+func newSeqState() *seqState { return &seqState{notify: make(chan struct{})} }
 
 // Next assigns and returns the next sequence value.
 func (s *seqState) Next() uint64 {
@@ -41,6 +40,8 @@ func (s *seqState) MarkTransported(seq uint64) {
 	s.mu.Lock()
 	if seq > s.transported {
 		s.transported = seq
+		close(s.notify)
+		s.notify = make(chan struct{})
 	}
 	s.mu.Unlock()
 }
@@ -52,7 +53,7 @@ func (s *seqState) WaitTransported(ctx context.Context, target uint64, opts ...W
 		return true
 	}
 
-	c := WaitOpts{poll: defaultPollInterval}
+	c := WaitOpts{}
 	for _, opt := range opts {
 		opt(&c)
 	}
@@ -64,26 +65,21 @@ func (s *seqState) WaitTransported(ctx context.Context, target uint64, opts ...W
 		deadline = t.C
 	}
 
-	poll := c.poll
-	if poll <= 0 {
-		poll = defaultPollInterval
-	}
-	ticker := time.NewTicker(poll)
-	defer ticker.Stop()
 	for {
 		s.mu.Lock()
-		ok := s.transported >= target
-		s.mu.Unlock()
-		if ok {
+		if s.transported >= target {
+			s.mu.Unlock()
 			return true
 		}
+		ch := s.notify
+		s.mu.Unlock()
 
 		select {
 		case <-ctx.Done():
 			return false
 		case <-deadline:
 			return false
-		case <-ticker.C:
+		case <-ch:
 		}
 	}
 }
@@ -91,7 +87,6 @@ func (s *seqState) WaitTransported(ctx context.Context, target uint64, opts ...W
 // WaitOpts configures WaitTransported behavior.
 type WaitOpts struct {
 	timeout time.Duration
-	poll    time.Duration
 }
 
 // WaitOpt applies a WaitOpts mutation.
@@ -99,6 +94,3 @@ type WaitOpt func(*WaitOpts)
 
 // WithTimeout sets a maximum wait duration; zero disables timeout.
 func WithTimeout(d time.Duration) WaitOpt { return func(o *WaitOpts) { o.timeout = d } }
-
-// WithPollInterval overrides the polling interval used while waiting.
-func WithPollInterval(d time.Duration) WaitOpt { return func(o *WaitOpts) { o.poll = d } }
