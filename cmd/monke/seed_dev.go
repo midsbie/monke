@@ -15,10 +15,11 @@ import (
 )
 
 var seededEvents = map[string]func(projector.Projector){
-	"error":   seedEventsWithError,
-	"minimal": seedEventsMinimal,
-	"complex": seedEventsComplex,
-	"default": seedEventsDefault,
+	"error":    seedEventsWithError,
+	"minimal":  seedEventsMinimal,
+	"complex":  seedEventsComplex,
+	"default":  seedEventsDefault,
+	"twoturns": seedEventsTwoTurns,
 }
 
 // initSeedEvents checks for seed mode and sends events if configured
@@ -231,6 +232,12 @@ func seedEventsComplex(proj projector.Projector) {
 	proj.Apply([]events.Event{events.NewAssistantChunk(text1, usage.addChunk(len(text1)))})
 	maybeSleep()
 
+	// Run a command
+	proj.Apply([]events.Event{events.NewToolCallStart("corr-005.0", "Run command", "ls -lah")})
+	maybeSleep()
+	proj.Apply([]events.Event{events.NewToolResult("corr-005.0", "Run command", "drwxrwxr-x   4 4.0K Oct 15 10:22 cmd\n-rw-rw-r--   1 6.5K Oct  7 20:49 copilot-debug.el\n-rw-rw-r--   1 3.5K Oct 19 10:23 EMACS.md\n-rw-rw-r--   1   53 Sep 25 15:30 .env\n-rw-rw-r--   1   18 Sep 25 23:59 .env.example", 38*time.Millisecond, "", map[string]int{"lines": 50}, true)})
+	maybeSleep()
+
 	// Read the file with line window
 	proj.Apply([]events.Event{events.NewToolCallStart("corr-005", "Read file", "sed -n '100,150p' internal/agent/agent.go")})
 	maybeSleep()
@@ -367,5 +374,56 @@ func seedEventsDefault(proj projector.Projector) {
 	maybeSleep()
 
 	// Turn end
+	proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonEndTurn)})
+}
+
+// seedEventsTwoTurns simulates two consecutive turns in one session.
+func seedEventsTwoTurns(proj projector.Projector) {
+	usage := &usageTracker{}
+
+	// Turn 1
+	proj.Apply([]events.Event{events.NewTurnBegin()})
+	maybeSleep()
+
+	u1 := "List the top-level directories and describe their purpose."
+	proj.Apply([]events.Event{events.NewUserText(u1)})
+	maybeSleep()
+
+	a1 := "I'll explore the repository to get an overview."
+	proj.Apply([]events.Event{events.NewAssistantChunk(a1, usage.addChunk(len(a1)))})
+	maybeSleep()
+
+	proj.Apply([]events.Event{events.NewToolCallStart("corr-t1-001", "List directory", "ls -la .")})
+	maybeSleep()
+	proj.Apply([]events.Event{events.NewToolResult("corr-t1-001", "List directory", "", 95*time.Millisecond, "Listed 12 entries", map[string]int{"entries": 12}, true)})
+	maybeSleep()
+
+	a1b := "Found cmd/, internal/, and pkg/. I'll summarize their roles next."
+	proj.Apply([]events.Event{events.NewAssistantChunk(a1b, usage.addChunk(len(a1b)))})
+	maybeSleep()
+
+	proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonEndTurn)})
+
+	// Turn 2
+	proj.Apply([]events.Event{events.NewTurnBegin()})
+	maybeSleep()
+
+	u2 := "Open the go.mod file and tell me the module name."
+	proj.Apply([]events.Event{events.NewUserText(u2)})
+	maybeSleep()
+
+	a2 := "Let me read go.mod to find the module path."
+	proj.Apply([]events.Event{events.NewAssistantChunk(a2, usage.addChunk(len(a2)))})
+	maybeSleep()
+
+	proj.Apply([]events.Event{events.NewToolCallStart("corr-t2-001", "Read file", "head -c 32768 go.mod")})
+	maybeSleep()
+	proj.Apply([]events.Event{events.NewToolResult("corr-t2-001", "Read file", "", 41*time.Millisecond, "Read 18 lines from go.mod", map[string]int{"lines": 18}, true)})
+	maybeSleep()
+
+	a2b := "The module appears to be named 'github.com/midsbie/monke'."
+	proj.Apply([]events.Event{events.NewAssistantChunk(a2b, usage.addChunk(len(a2b)))})
+	maybeSleep()
+
 	proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonEndTurn)})
 }
