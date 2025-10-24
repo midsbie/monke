@@ -20,7 +20,7 @@ type snapshot struct {
 	busy      bool
 }
 
-type Body struct {
+type ChatView struct {
 	width, height int
 	vp            viewport.Model // transcript
 	input         *InputArea     // input area component
@@ -32,13 +32,13 @@ type Body struct {
 	tv *TranscriptView
 }
 
-type BodyOption func(*Body)
+type BodyOption func(*ChatView)
 
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
-func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *Body) { m.emit = fn } }
+func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *ChatView) { m.emit = fn } }
 
-func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
-	m := &Body{
+func NewChatView(rm transcript.ReadModel, opts ...BodyOption) *ChatView {
+	m := &ChatView{
 		vp: viewport.New(80, 0),
 		rm: rm,
 	}
@@ -59,11 +59,11 @@ func NewBody(rm transcript.ReadModel, opts ...BodyOption) *Body {
 	return m
 }
 
-func (m *Body) Init() tea.Cmd {
-	return m.applyDelta(m.rm.Snapshot().AsDelta())
+func (cv *ChatView) Init() tea.Cmd {
+	return cv.applyDelta(cv.rm.Snapshot().AsDelta())
 }
 
-func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
 	needsRecalc := false
 
@@ -72,58 +72,58 @@ func (m *Body) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
+		cv.width = msg.Width
+		cv.height = msg.Height
 		// Ensure input width is set before layout recalculation
-		m.input.SetWidth(m.width)
+		cv.input.SetWidth(cv.width)
 		needsRecalc = true
 
 	case tea.KeyMsg:
-		if m.modal {
-			return m, nil
+		if cv.modal {
+			return cv, nil
 		}
 
-		cmd := m.updateInput(msg)
-		m.recalcLayout()
-		return m, cmd
+		cmd := cv.updateInput(msg)
+		cv.recalcLayout()
+		return cv, cmd
 
 	case ModalChangeMsg:
-		m.modal = msg.Modal
+		cv.modal = msg.Modal
 		if msg.Modal {
-			m.input.Disable()
+			cv.input.Disable()
 		} else {
-			m.input.Enable()
+			cv.input.Enable()
 		}
 
-		m.recalcLayout()
-		return m, nil
+		cv.recalcLayout()
+		return cv, nil
 
 	case ReadModelDeltaMsg:
-		return m, m.applyDelta(msg.D)
+		return cv, cv.applyDelta(msg.D)
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
-		m.vp, cmd = m.vp.Update(msg)
+		cv.vp, cmd = cv.vp.Update(msg)
 		return cmd
 	})
 	cb.Collect(func() (cmd tea.Cmd) {
-		return m.updateInput(msg)
+		return cv.updateInput(msg)
 	})
 
 	if needsRecalc {
-		m.recalcLayout()
+		cv.recalcLayout()
 	}
 
-	return m, cb.Batch()
+	return cv, cb.Batch()
 }
 
-func (m *Body) View() string {
-	body := m.vp.View()
-	inputView := m.input.View()
+func (cv *ChatView) View() string {
+	body := cv.vp.View()
+	inputView := cv.input.View()
 	return RenderVertical(body, inputView)
 }
 
-func (m *Body) handleSubmit(text string) tea.Cmd {
+func (cv *ChatView) handleSubmit(text string) tea.Cmd {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return nil
@@ -131,29 +131,29 @@ func (m *Body) handleSubmit(text string) tea.Cmd {
 
 	// If slash-prefixed, forward input to app router.
 	if strings.HasPrefix(s, "/") {
-		return m.emit(CommandLineIntent{Text: s})
+		return cv.emit(CommandLineIntent{Text: s})
 	}
 
-	return m.emit(SubmitTextIntent{Text: s})
+	return cv.emit(SubmitTextIntent{Text: s})
 }
 
-func (m *Body) handleCancel() tea.Cmd {
-	return m.emit(CancelTurnIntent{})
+func (cv *ChatView) handleCancel() tea.Cmd {
+	return cv.emit(CancelTurnIntent{})
 }
 
 // Incremental updates from deltas
-func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
+func (cv *ChatView) applyDelta(d transcript.Delta) tea.Cmd {
 	cb := NewCmdBuilder()
-	m.tv.ApplyDelta(d)
+	cv.tv.ApplyDelta(d)
 
 	if d.Usage != nil {
-		m.last.tokens = *d.Usage
+		cv.last.tokens = *d.Usage
 	}
 	if d.Msgs != nil {
-		m.last.messages = *d.Msgs
+		cv.last.messages = *d.Msgs
 	}
 	if d.Usage != nil || d.Msgs != nil {
-		m.input.SetUsage(m.last.tokens, m.last.messages)
+		cv.input.SetUsage(cv.last.tokens, cv.last.messages)
 	}
 
 	nextBusy := (func() bool {
@@ -162,56 +162,56 @@ func (m *Body) applyDelta(d transcript.Delta) tea.Cmd {
 		}
 		return *d.Busy
 	})()
-	if m.last.busy != nextBusy {
-		m.last.busy = nextBusy
-		cb.Append(m.input.SetSpinner(m.last.busy))
+	if cv.last.busy != nextBusy {
+		cv.last.busy = nextBusy
+		cb.Append(cv.input.SetSpinner(cv.last.busy))
 	}
 
-	content := m.tv.Content()
-	m.vp.SetContent(content)
-	m.last.lineCount = CountLines(content)
-	m.recalcLayout()
-	slog.Debug("Viewport content updated", "lines", m.last.lineCount)
+	content := cv.tv.Content()
+	cv.vp.SetContent(content)
+	cv.last.lineCount = CountLines(content)
+	cv.recalcLayout()
+	slog.Debug("Viewport content updated", "lines", cv.last.lineCount)
 
 	return cb.Batch()
 }
 
 // composeContent handled by TranscriptView
 
-func (m *Body) updateInput(msg tea.Msg) tea.Cmd {
-	mi, cmd := m.input.Update(msg)
-	m.input = mi.(*InputArea)
+func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
+	mi, cmd := cv.input.Update(msg)
+	cv.input = mi.(*InputArea)
 	return cmd
 }
 
-func (m *Body) recalcLayout() {
-	if m.width < 1 || m.height < 1 {
+func (cv *ChatView) recalcLayout() {
+	if cv.width < 1 || cv.height < 1 {
 		slog.Warn("Skipping layout recalculation due to zero dimension",
-			"w", m.width, "h", m.height)
+			"w", cv.width, "h", cv.height)
 		return
 	}
 
-	inputH := m.input.Height()
-	maxBodyH := max(0, m.height-inputH)
+	inputH := cv.input.Height()
+	maxBodyH := max(0, cv.height-inputH)
 	// Grow viewport only as content grows, up to available space
-	lines := m.last.lineCount
+	lines := cv.last.lineCount
 	bodyH := min(maxBodyH, lines)
-	if m.modal {
+	if cv.modal {
 		bodyH = min(max(bodyH, 20), maxBodyH)
 	}
 
-	m.vp.Width = m.width
-	m.vp.Height = bodyH
+	cv.vp.Width = cv.width
+	cv.vp.Height = bodyH
 
 	slog.Debug("Layout recalculated",
-		"size.w", m.width,
-		"size.h", m.height,
-		"modal", m.modal,
+		"size.w", cv.width,
+		"size.h", cv.height,
+		"modal", cv.modal,
 		"body.height", bodyH,
 		"input.height", inputH,
 		"input.line_count", func() int {
-			if m.input != nil {
-				return m.input.LineCount()
+			if cv.input != nil {
+				return cv.input.LineCount()
 			}
 			return -1
 		}(),

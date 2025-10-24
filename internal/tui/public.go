@@ -50,7 +50,7 @@ func New(rm transcript.ReadModel) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 
 	// Build internals: Body and root UI; wire submit and quit to intents.
-	body := NewBody(rm, WithIntentEmitter(func(in Intent) tea.Cmd {
+	body := NewChatView(rm, WithIntentEmitter(func(in Intent) tea.Cmd {
 		// Forward normalized intents to the app
 		return func() tea.Msg {
 			intents <- in

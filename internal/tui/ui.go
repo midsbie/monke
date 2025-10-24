@@ -12,7 +12,7 @@ type UI struct {
 	width, height int
 	keymap        KeyMap
 
-	body  tea.Model
+	chat  tea.Model
 	frame tea.Model
 	stack tea.Model
 
@@ -20,10 +20,10 @@ type UI struct {
 	onQuit func() tea.Cmd
 }
 
-func NewUI(body *Body, opts ...UIOption) *UI {
+func NewUI(chat *ChatView, opts ...UIOption) *UI {
 	m := &UI{
 		keymap: DefaultKeyMap(),
-		body:   body,
+		chat:   chat,
 	}
 
 	for _, o := range opts {
@@ -38,7 +38,7 @@ type UIOption func(*UI)
 func WithQuit(fn func() tea.Cmd) UIOption { return func(m *UI) { m.onQuit = fn } }
 
 // Init initialises the UI on program load.
-func (m *UI) Init() tea.Cmd { return m.body.Init() }
+func (m *UI) Init() tea.Cmd { return m.chat.Init() }
 
 // Update handles event and manages internal state.
 func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -75,7 +75,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.frame = NewFrame(modal)
 		m.stack = overlay.New(
 			m.frame,
-			m.body,
+			m.chat,
 			overlay.Center,
 			overlay.Center,
 			0,
@@ -90,7 +90,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
-		m.body, cmd = m.body.Update(msg)
+		m.chat, cmd = m.chat.Update(msg)
 		return cmd
 	})
 
@@ -111,5 +111,5 @@ func (m *UI) View() string {
 		return m.stack.View()
 	}
 
-	return m.body.View()
+	return m.chat.View()
 }
