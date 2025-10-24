@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/midsbie/monke/internal/transcript"
 )
@@ -120,15 +121,27 @@ func (tv *TranscriptView) Content() string {
 	if body := strings.Join(tv.rendered, "\n"); body != "" {
 		parts = append(parts, body)
 	}
+
 	if as := tv.openAsstBuf.String(); as != "" {
-		parts = append(parts, tv.renderer.RenderAssistantChunk(as))
+		ce := transcript.NewAssistant(0, as, time.Now())
+		oa := tv.renderer.Render(ce, tv.lastEntry())
+		parts = append(parts, oa)
 	}
+
 	return strings.Join(parts, "\n")
 }
 
 // LineCount returns the line count for the current content.
 func (tv *TranscriptView) LineCount() int {
 	return CountLines(tv.Content())
+}
+
+func (tv *TranscriptView) lastEntry() transcript.Entry {
+	li := len(tv.nodes) - 1
+	if li < 0 {
+		return nil
+	}
+	return tv.nodes[li]
 }
 
 // renderAll renders all nodes with their respective previous-entry context.
