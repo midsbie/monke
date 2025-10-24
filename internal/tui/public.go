@@ -50,7 +50,7 @@ func New(rm transcript.ReadModel) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 
 	// Build internals: Body and root UI; wire submit and quit to intents.
-	body := NewChatView(rm, WithIntentEmitter(func(in Intent) tea.Cmd {
+	chat := NewChatView(rm, WithIntentEmitter(func(in Intent) tea.Cmd {
 		// Forward normalized intents to the app
 		return func() tea.Msg {
 			intents <- in
@@ -58,7 +58,7 @@ func New(rm transcript.ReadModel) (*AppUI, error) {
 		}
 	}))
 
-	ui := NewUI(body, WithQuit(func() tea.Cmd {
+	ui := NewUI(chat, WithQuit(func() tea.Cmd {
 		// Emit quit intent and exit the Bubble Tea program.
 		return tea.Batch(
 			func() tea.Msg { intents <- QuitIntent{}; return nil },
