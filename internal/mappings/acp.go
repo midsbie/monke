@@ -9,6 +9,43 @@ import (
 	"log/slog"
 )
 
+// EventToACPUpdate maps internal events to ACP SessionUpdate for transport.
+// Returns nil if there is no meaningful ACP update for the event.
+// Token usage metadata is preserved in event.Meta when present.
+func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
+	switch e := ev.(type) {
+	case events.AssistantChunkEvent:
+		upd := acp.UpdateAgentMessageText(e.Text)
+		return &upd, e.Meta
+
+	case events.ToolCallStartEvent:
+		title := e.Preview
+		if title == "" {
+			title = e.Name
+		}
+		upd := acp.StartToolCall(acp.ToolCallId(e.CallID), title)
+		return &upd, nil
+
+	case events.ToolResultEvent:
+		status := acp.ToolCallStatusCompleted
+		if !e.Success {
+			status = acp.ToolCallStatusFailed
+		}
+		opts := []acp.ToolCallUpdateOpt{acp.WithUpdateStatus(status)}
+		if e.Output != "" {
+			opts = append(opts, acp.WithUpdateContent(ACPToolCallTextBlockContent(e.Output)))
+		}
+		if e.Summary != "" {
+			opts = append(opts, acp.WithUpdateTitle(e.Summary))
+		}
+		upd := acp.UpdateToolCall(acp.ToolCallId(e.CallID), opts...)
+		return &upd, nil
+
+	default:
+		return nil, nil
+	}
+}
+
 // ACPNotificationToAgentEvents maps an ACP session notification into domain events.
 // Uses explicit field checks on the SessionUpdate variants (no reflection/JSON).
 // Token usage metadata is extracted from n.Meta when present.
@@ -134,4 +171,15 @@ func unmarshalAssistantMetaBytes(b []byte) *events.AssistantMeta {
 		return &am
 	}
 	return nil
+}
+
+// ACPToolCallTextBlockContent builds a text content block slice for ToolCall updates.
+func ACPToolCallTextBlockContent(blocks ...string) []acp.ToolCallContent {
+	content := []acp.ToolCallContent{}
+	for _, b := range blocks {
+		if b != "" {
+			content = append(content, acp.ToolContent(acp.TextBlock(b)))
+		}
+	}
+	return content
 }
