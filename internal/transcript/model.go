@@ -10,59 +10,59 @@ import (
 	"github.com/midsbie/monke/internal/types"
 )
 
-type activeTools struct {
+type toolTracker struct {
 	mu    sync.RWMutex
 	order []string
 	tools map[string]Tool
 }
 
-func newActiveTools() activeTools {
-	return activeTools{order: nil, tools: make(map[string]Tool)}
+func newToolTracker() toolTracker {
+	return toolTracker{order: nil, tools: make(map[string]Tool)}
 }
 
-func (at *activeTools) reset() {
-	at.mu.Lock()
-	defer at.mu.Unlock()
+func (tt *toolTracker) reset() {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
 
-	at.order = at.order[0:0]
-	at.tools = make(map[string]Tool)
+	tt.order = tt.order[0:0]
+	tt.tools = make(map[string]Tool)
 }
 
 // add adds a new tool. It returns true if the tool was newly added.
-func (at *activeTools) add(t Tool) bool {
-	at.mu.Lock()
-	defer at.mu.Unlock()
+func (tt *toolTracker) add(t Tool) bool {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
 
-	if _, ok := at.tools[t.CorrID]; ok {
+	if _, ok := tt.tools[t.CorrID]; ok {
 		return false
 	}
 
-	at.order = append(at.order, t.CorrID)
-	at.tools[t.CorrID] = t
+	tt.order = append(tt.order, t.CorrID)
+	tt.tools[t.CorrID] = t
 	return true
 }
 
 // start adds or updates a running tool. It returns true if the tool was newly added.
-func (at *activeTools) start(t Tool) bool {
-	at.mu.Lock()
-	defer at.mu.Unlock()
+func (tt *toolTracker) start(t Tool) bool {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
 
-	if _, ok := at.tools[t.CorrID]; !ok {
-		at.order = append(at.order, t.CorrID)
-		at.tools[t.CorrID] = t
+	if _, ok := tt.tools[t.CorrID]; !ok {
+		tt.order = append(tt.order, t.CorrID)
+		tt.tools[t.CorrID] = t
 		return true
 	}
 
-	at.tools[t.CorrID] = t
+	tt.tools[t.CorrID] = t
 	return false
 }
 
 // end updates a completed tool. It returns true if the tool was found and updated.
-func (at *activeTools) end(corrID, summary, output string, metrics map[string]int, endAt time.Time) bool {
-	at.mu.Lock()
-	defer at.mu.Unlock()
+func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]int, endAt time.Time) bool {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
 
-	t, ok := at.tools[corrID]
+	t, ok := tt.tools[corrID]
 	if !ok {
 		return false
 	}
@@ -72,29 +72,29 @@ func (at *activeTools) end(corrID, summary, output string, metrics map[string]in
 	t.Output = output
 	t.Metrics = metrics
 	t.EndAt = endAt
-	at.tools[corrID] = t
+	tt.tools[corrID] = t
 	return true
 }
 
-func (at *activeTools) cancel() {
-	at.mu.Lock()
-	defer at.mu.Unlock()
+func (tt *toolTracker) cancel() {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
 
-	for k, t := range at.tools {
+	for k, t := range tt.tools {
 		if t.State.IsRunning() {
 			t.State = ToolCanceled
-			at.tools[k] = t
+			tt.tools[k] = t
 		}
 	}
 }
 
-func (at *activeTools) Entries() []Entry {
-	at.mu.RLock()
-	defer at.mu.RUnlock()
+func (tt *toolTracker) Entries() []Entry {
+	tt.mu.RLock()
+	defer tt.mu.RUnlock()
 
-	out := make([]Entry, 0, len(at.order))
-	for _, id := range at.order {
-		if t, ok := at.tools[id]; ok {
+	out := make([]Entry, 0, len(tt.order))
+	for _, id := range tt.order {
+		if t, ok := tt.tools[id]; ok {
 			out = append(out, t)
 		}
 	}
@@ -107,63 +107,63 @@ type delta struct {
 	Reset bool
 }
 
-type committedEntries struct {
+type history struct {
 	mu    sync.RWMutex
 	items []Entry
 	ch    chan delta
 }
 
-func newCommittedEntries() *committedEntries {
-	return &committedEntries{
+func newHistory() *history {
+	return &history{
 		items: []Entry{},
 		ch:    make(chan delta, 16),
 	}
 }
 
-func (ce *committedEntries) Entries() []Entry {
-	ce.mu.RLock()
-	defer ce.mu.RUnlock()
+func (h *history) Entries() []Entry {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 
-	out := make([]Entry, len(ce.items))
-	copy(out, ce.items)
+	out := make([]Entry, len(h.items))
+	copy(out, h.items)
 	return out
 }
 
-func (ce *committedEntries) Snapshot(d delta) []Entry {
-	ce.mu.RLock()
-	defer ce.mu.RUnlock()
+func (h *history) Snapshot(d delta) []Entry {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 
 	from := max(0, d.from)
-	to := min(d.to, len(ce.items))
+	to := min(d.to, len(h.items))
 	if from > to {
 		from = to
 	}
 	out := make([]Entry, to-from)
-	copy(out, ce.items[from:to])
+	copy(out, h.items[from:to])
 	return out
 }
 
-func (ce *committedEntries) commit(e ...Entry) {
-	ce.mu.Lock()
-	from := len(ce.items)
-	ce.items = append(ce.items, e...)
-	to := len(ce.items)
-	ce.mu.Unlock()
+func (h *history) commit(e ...Entry) {
+	h.mu.Lock()
+	from := len(h.items)
+	h.items = append(h.items, e...)
+	to := len(h.items)
+	h.mu.Unlock()
 
-	ce.notify(delta{from: from, to: to, Reset: false})
+	h.notify(delta{from: from, to: to, Reset: false})
 }
 
-func (ce *committedEntries) reset() {
-	ce.mu.Lock()
-	ce.items = ce.items[0:0]
-	ce.mu.Unlock()
+func (h *history) reset() {
+	h.mu.Lock()
+	h.items = h.items[0:0]
+	h.mu.Unlock()
 
-	ce.notify(delta{from: 0, to: 0, Reset: true})
+	h.notify(delta{from: 0, to: 0, Reset: true})
 }
 
-func (ce *committedEntries) notify(snapshot delta) {
+func (h *history) notify(snapshot delta) {
 	select {
-	case ce.ch <- snapshot:
+	case h.ch <- snapshot:
 	default:
 	}
 }
@@ -173,62 +173,62 @@ type ActiveRound interface {
 	Tools() []Entry
 }
 
-type activeRound struct {
+type liveRound struct {
 	mu    sync.RWMutex // guard for assistantResponse
-	tools activeTools
+	tools toolTracker
 	buf   *strings.Builder
 	ch    chan struct{}
 }
 
-func newActiveRound() *activeRound {
-	return &activeRound{
-		tools: newActiveTools(),
+func newLiveRound() *liveRound {
+	return &liveRound{
+		tools: newToolTracker(),
 		ch:    make(chan struct{}, 16),
 	}
 }
 
-func (r *activeRound) AssistantResponse() (string, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+func (lr *liveRound) AssistantResponse() (string, bool) {
+	lr.mu.RLock()
+	defer lr.mu.RUnlock()
 
-	if r.buf == nil {
+	if lr.buf == nil {
 		return "", false
 	}
-	return r.buf.String(), true
+	return lr.buf.String(), true
 }
 
-func (r *activeRound) Tools() []Entry {
-	// Deliberately relying on activeTools' own mu for locking.
-	return r.tools.Entries()
+func (lr *liveRound) Tools() []Entry {
+	// Deliberately relying on toolTracker's own mu for locking.
+	return lr.tools.Entries()
 }
 
-func (r *activeRound) appendAssistantChunk(c string) {
-	r.mu.Lock()
-	if r.buf == nil {
-		r.buf = &strings.Builder{}
+func (lr *liveRound) appendAssistantChunk(c string) {
+	lr.mu.Lock()
+	if lr.buf == nil {
+		lr.buf = &strings.Builder{}
 	}
-	_, _ = r.buf.WriteString(c)
-	r.mu.Unlock()
-	r.notify()
+	_, _ = lr.buf.WriteString(c)
+	lr.mu.Unlock()
+	lr.notify()
 }
 
-func (r *activeRound) clearAssistantResponse() {
-	r.mu.Lock()
-	r.buf = nil
-	r.mu.Unlock()
+func (lr *liveRound) clearAssistantResponse() {
+	lr.mu.Lock()
+	lr.buf = nil
+	lr.mu.Unlock()
 }
 
-func (r *activeRound) reset() {
-	r.mu.Lock()
-	r.buf = nil
-	r.mu.Unlock()
-	r.tools.reset()
-	r.notify()
+func (lr *liveRound) reset() {
+	lr.mu.Lock()
+	lr.buf = nil
+	lr.mu.Unlock()
+	lr.tools.reset()
+	lr.notify()
 }
 
-func (r *activeRound) notify() {
+func (lr *liveRound) notify() {
 	select {
-	case r.ch <- struct{}{}:
+	case lr.ch <- struct{}{}:
 	default:
 	}
 }
@@ -241,10 +241,10 @@ func (t *txn) add(e Entry) {
 	t.items = append(t.items, e)
 }
 
-type Model struct {
+type TranscriptModel struct {
 	mu               sync.Mutex
-	committedEntries *committedEntries
-	activeRound      *activeRound
+	committedEntries *history
+	activeRound      *liveRound
 
 	Running bool
 	Usage   types.TokenUsage
@@ -255,14 +255,14 @@ type Model struct {
 	nextSeq uint32
 }
 
-func NewModel() *Model {
-	return &Model{
-		committedEntries: newCommittedEntries(),
-		activeRound:      newActiveRound(),
+func NewTranscriptModel() *TranscriptModel {
+	return &TranscriptModel{
+		committedEntries: newHistory(),
+		activeRound:      newLiveRound(),
 	}
 }
 
-func (m *Model) Reset() {
+func (m *TranscriptModel) Reset() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -276,7 +276,7 @@ func (m *Model) Reset() {
 	m.activeRound.reset()
 }
 
-func (m *Model) Apply(ev events.Event) {
+func (m *TranscriptModel) Apply(ev events.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -320,21 +320,21 @@ func (m *Model) Apply(ev events.Event) {
 	}
 }
 
-func (m *Model) nextEntryID() EntryID {
+func (m *TranscriptModel) nextEntryID() EntryID {
 	id := (uint64(m.epoch) << 32) | uint64(m.nextSeq)
 	m.nextSeq++
 	return EntryID(id)
 }
 
-func (m *Model) tx() *txn {
+func (m *TranscriptModel) tx() *txn {
 	return &txn{items: []Entry{}}
 }
 
-func (m *Model) commitTx(tx *txn) {
+func (m *TranscriptModel) commitTx(tx *txn) {
 	m.committedEntries.commit(tx.items...)
 }
 
-func (m *Model) commitAssistant(tx *txn, at time.Time) bool {
+func (m *TranscriptModel) commitAssistant(tx *txn, at time.Time) bool {
 	r, ok := m.activeRound.AssistantResponse()
 	if !ok {
 		return false
@@ -351,12 +351,12 @@ func (m *Model) commitAssistant(tx *txn, at time.Time) bool {
 	return true
 }
 
-func (m *Model) beginTurn(at time.Time) {
+func (m *TranscriptModel) beginTurn(at time.Time) {
 	m.endTurn(types.StopReasonCancelled, at)
 	m.Running = true
 }
 
-func (m *Model) endTurn(stopReason types.StopReason, at time.Time) {
+func (m *TranscriptModel) endTurn(stopReason types.StopReason, at time.Time) {
 	m.endRound(at)
 
 	if m.Running {
@@ -365,11 +365,11 @@ func (m *Model) endTurn(stopReason types.StopReason, at time.Time) {
 	}
 }
 
-func (m *Model) beginRound(at time.Time) {
+func (m *TranscriptModel) beginRound(at time.Time) {
 	m.endRound(at)
 }
 
-func (m *Model) endRound(at time.Time) {
+func (m *TranscriptModel) endRound(at time.Time) {
 	tx := m.tx()
 	_ = m.commitAssistant(tx, at)
 
@@ -384,18 +384,18 @@ func (m *Model) endRound(at time.Time) {
 	m.commitTx(tx)
 }
 
-func (m *Model) addSystemText(e events.SystemEvent) {
+func (m *TranscriptModel) addSystemText(e events.SystemEvent) {
 	m.endRound(e.At)
 	m.committedEntries.commit(NewSystemEntry(m.nextEntryID(), e.Text, e.At))
 }
 
-func (m *Model) addUserText(e events.UserTextEvent) {
+func (m *TranscriptModel) addUserText(e events.UserTextEvent) {
 	m.endRound(e.At)
 	m.committedEntries.commit(NewUser(m.nextEntryID(), e.Text, e.At))
 	m.Msgs.User++
 }
 
-func (m *Model) addAssistantTextChunk(e events.AssistantChunkEvent) {
+func (m *TranscriptModel) addAssistantTextChunk(e events.AssistantChunkEvent) {
 	if e.Text == "" {
 		slog.Warn("empty assistant text chunk received; ignoring")
 		return
@@ -412,14 +412,14 @@ func (m *Model) addAssistantTextChunk(e events.AssistantChunkEvent) {
 	m.activeRound.appendAssistantChunk(e.Text)
 }
 
-func (m *Model) mutateTool(mut func(*txn)) {
+func (m *TranscriptModel) mutateTool(mut func(*txn)) {
 	tx := m.tx()
 	mut(tx)
 	m.activeRound.notify()
 	m.commitTx(tx)
 }
 
-func (m *Model) addToolPending(e events.ToolAuthRequestEvent) {
+func (m *TranscriptModel) addToolPending(e events.ToolAuthRequestEvent) {
 	m.mutateTool(func(tx *txn) {
 		_ = m.commitAssistant(tx, e.At)
 		t := NewToolPending(m.nextEntryID(), e.CallID, e.Name, e.Preview)
@@ -429,7 +429,7 @@ func (m *Model) addToolPending(e events.ToolAuthRequestEvent) {
 	})
 }
 
-func (m *Model) addToolStart(e events.ToolCallStartEvent) {
+func (m *TranscriptModel) addToolStart(e events.ToolCallStartEvent) {
 	m.mutateTool(func(tx *txn) {
 		_ = m.commitAssistant(tx, e.At)
 		t := NewToolRunning(m.nextEntryID(), e.CallID, e.Name, e.Preview, e.At)
@@ -439,7 +439,7 @@ func (m *Model) addToolStart(e events.ToolCallStartEvent) {
 	})
 }
 
-func (m *Model) addToolEnded(e events.ToolResultEvent) {
+func (m *TranscriptModel) addToolEnded(e events.ToolResultEvent) {
 	m.mutateTool(func(tx *txn) {
 		_ = m.commitAssistant(tx, e.At)
 		if !m.activeRound.tools.end(e.CallID, e.Summary, e.Output, e.Metrics, e.At) {
@@ -448,7 +448,7 @@ func (m *Model) addToolEnded(e events.ToolResultEvent) {
 	})
 }
 
-func (m *Model) addError(e events.ErrorEvent) {
+func (m *TranscriptModel) addError(e events.ErrorEvent) {
 	msg := e.Message
 	if msg == "" {
 		msg = "unknown error"
