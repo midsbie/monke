@@ -44,7 +44,7 @@ func (c *client) Generate(ctx context.Context, messages []*schema.Message, tools
 
 	var opts []model.Option
 	if len(tools) > 0 {
-		opts = append(opts, model.WithTools(tools))
+		opts = append(opts, model.WithTools(tools), model.WithToolChoice(schema.ToolChoiceAllowed))
 	}
 
 	resp, err := c.chatModel.Generate(genCtx, messages, opts...)
