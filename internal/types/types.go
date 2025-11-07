@@ -7,6 +7,12 @@ type TokenUsage struct {
 	Output int `json:"output"`
 }
 
+func (u *TokenUsage) Add(n *TokenUsage) {
+	u.Input += n.Input
+	u.Cached += n.Cached
+	u.Output += n.Output
+}
+
 type MessageCounters struct {
 	User, Assistant, Tools int
 }

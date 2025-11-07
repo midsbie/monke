@@ -105,12 +105,12 @@ func NewAssistant(id EntryID, text string, at time.Time) Assistant {
 	return Assistant{id: id, Text: text, At: at}
 }
 
-func NewToolPending(id EntryID, corrID, name string, preview, summary, output string, metrics map[string]int, at time.Time) Tool {
-	return Tool{id: id, CorrID: corrID, Name: name, State: ToolPending, Preview: preview, Summary: summary, Output: output, Metrics: metrics, StartAt: at}
+func NewToolPending(id EntryID, corrID, name string, preview string) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: ToolPending, Preview: preview}
 }
 
-func NewToolRunning(id EntryID, corrID, name string, preview, summary, output string, metrics map[string]int, at time.Time) Tool {
-	return Tool{id: id, CorrID: corrID, Name: name, State: ToolRunning, Preview: preview, Summary: summary, Output: output, Metrics: metrics, StartAt: at}
+func NewToolRunning(id EntryID, corrID, name string, preview string, startAt time.Time) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: ToolRunning, Preview: preview, StartAt: startAt}
 }
 
 // NewStatusEntry constructs a status entry with a stop reason
