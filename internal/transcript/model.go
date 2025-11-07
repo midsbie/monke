@@ -101,24 +101,29 @@ func (tt *toolTracker) Entries() []Entry {
 	return out
 }
 
-type delta struct {
-	from  int // inclusive
-	to    int // exclusive
+// EntriesDelta is a coalesced, range-based notification for committed entries.
+// From is inclusive; To is exclusive. Reset indicates history was cleared.
+type EntriesDelta struct {
+	From  int
+	To    int
 	Reset bool
 }
 
 type history struct {
 	mu    sync.RWMutex
 	items []Entry
-	ch    chan delta
+	ch    chan EntriesDelta
 }
 
 func newHistory() *history {
 	return &history{
 		items: []Entry{},
-		ch:    make(chan delta, 16),
+		ch:    make(chan EntriesDelta, 16),
 	}
 }
+
+// Updates returns a coalescing channel of committed-entry range updates.
+func (h *history) Updates() <-chan EntriesDelta { return h.ch }
 
 func (h *history) Entries() []Entry {
 	h.mu.RLock()
@@ -129,12 +134,13 @@ func (h *history) Entries() []Entry {
 	return out
 }
 
-func (h *history) Snapshot(d delta) []Entry {
+// Snapshot returns a copy of items in [from, to).
+func (h *history) Snapshot(from, to int) []Entry {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	from := max(0, d.from)
-	to := min(d.to, len(h.items))
+	from = max(0, from)
+	to = min(to, len(h.items))
 	if from > to {
 		from = to
 	}
@@ -150,7 +156,7 @@ func (h *history) commit(e ...Entry) {
 	to := len(h.items)
 	h.mu.Unlock()
 
-	h.notify(delta{from: from, to: to, Reset: false})
+	h.notify(EntriesDelta{From: from, To: to, Reset: false})
 }
 
 func (h *history) reset() {
@@ -158,17 +164,26 @@ func (h *history) reset() {
 	h.items = h.items[0:0]
 	h.mu.Unlock()
 
-	h.notify(delta{from: 0, to: 0, Reset: true})
+	h.notify(EntriesDelta{From: 0, To: 0, Reset: true})
 }
 
-func (h *history) notify(snapshot delta) {
+func (h *history) notify(snapshot EntriesDelta) {
 	select {
 	case h.ch <- snapshot:
 	default:
 	}
 }
 
-type ActiveRound interface {
+// Len returns the number of committed entries.
+func (h *history) Len() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.items)
+}
+
+// LiveRoundReader provides read access to the live, in-progress round.
+type LiveRoundReader interface {
+	Updates() <-chan struct{}
 	AssistantResponse() (string, bool)
 	Tools() []Entry
 }
@@ -186,6 +201,9 @@ func newLiveRound() *liveRound {
 		ch:    make(chan struct{}, 16),
 	}
 }
+
+// Updates returns a coalescing signal channel for live-round changes.
+func (lr *liveRound) Updates() <-chan struct{} { return lr.ch }
 
 func (lr *liveRound) AssistantResponse() (string, bool) {
 	lr.mu.RLock()
@@ -260,6 +278,34 @@ func NewTranscriptModel() *TranscriptModel {
 		committedEntries: newHistory(),
 		activeRound:      newLiveRound(),
 	}
+}
+
+// HistoryReader provides read access to committed transcript history.
+type HistoryReader interface {
+	Updates() <-chan EntriesDelta
+	Snapshot(from, to int) []Entry
+	Entries() []Entry
+	Len() int
+}
+
+// History exposes the committed transcript history reader.
+func (m *TranscriptModel) History() HistoryReader { return m.committedEntries }
+
+// Round exposes the live, in-progress round reader.
+func (m *TranscriptModel) Round() LiveRoundReader { return m.activeRound }
+
+// TokenUsage returns the current token usage snapshot.
+func (m *TranscriptModel) TokenUsage() types.TokenUsage {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Usage
+}
+
+// MessageCounters returns current message counts.
+func (m *TranscriptModel) MessageCounters() types.MessageCounters {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Msgs
 }
 
 func (m *TranscriptModel) Reset() {
