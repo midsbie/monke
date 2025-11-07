@@ -18,7 +18,7 @@ import (
 	infrafs "github.com/midsbie/monke/internal/infra/fs"
 	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/mappings"
-	"github.com/midsbie/monke/internal/transcript/projector"
+	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/tui"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
@@ -75,7 +75,7 @@ func (app *App) runTUI(parent context.Context) error {
 	}
 	defer es.Close()
 
-	ui, projr, err := app.initUI()
+	ui, model, err := app.initUI()
 	if err != nil {
 		return err
 	}
@@ -88,15 +88,14 @@ func (app *App) runTUI(parent context.Context) error {
 	}
 	router := commands.NewRouter(deps)
 
-	go app.forwardEvents(ctx, ui, projr, es.c)
+	go app.forwardEvents(ctx, ui, model, es.c)
 	go app.processIntents(ctx, ui, router, es.c)
 
-	projr.Update(func(tx *projector.Txn) {
-		tx.AddSystem(`Monke interactive session started
-Type /help for a list of commands or just start asking questions.`, time.Now())
-	})
+	// Add initial system message to history
+	model.Apply(events.NewSystem(`Monke interactive session started
+Type /help for a list of commands or just start asking questions.`))
 
-	go app.initSeedEvents(projr)
+	go app.initSeedEvents(model)
 
 	if err := ui.Run(ctx); err != nil {
 		return err
@@ -140,17 +139,17 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 	return es, nil
 }
 
-func (app *App) initUI() (*tui.AppUI, projector.Projector, error) {
-	projr := projector.NewSimple()
+func (app *App) initUI() (*tui.AppUI, *transcript.TranscriptModel, error) {
+	model := transcript.NewTranscriptModel()
 
-	ui, err := tui.New(projr.ReadModel())
+	ui, err := tui.New(model)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to initialize TUI: %w", err)
 	}
-	return ui, projr, nil
+	return ui, model, nil
 }
 
-func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector.Projector, c *client) {
+func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, model *transcript.TranscriptModel, c *client) {
 	logger := logging.Sub("App.forwardEvents")
 	logger.Info("Starting")
 	defer logger.Info("Exiting")
@@ -175,10 +174,10 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, proj projector
 				// Also project the event so the UI shows pending tool
 			}
 
-			logger.Debug("Forwarding event to projector",
+			logger.Debug("Forwarding event to transcript model",
 				"type", fmt.Sprintf("%T", ev),
 				"event", ev)
-			proj.Apply([]events.Event{ev})
+			model.Apply(ev)
 		}
 	}
 }

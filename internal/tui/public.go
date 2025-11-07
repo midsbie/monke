@@ -42,16 +42,14 @@ type AppUI struct {
 	p       *tea.Program
 	intents chan Intent
 	sink    *eventSink
-	rm      transcript.ReadModel
+	model   *transcript.TranscriptModel
 }
 
 // New constructs the full TUI program and returns the facade.
-func New(rm transcript.ReadModel) (*AppUI, error) {
+func New(m *transcript.TranscriptModel) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 
-	// Build internals: Body and root UI; wire submit and quit to intents.
-	chat := NewChatView(rm, WithIntentEmitter(func(in Intent) tea.Cmd {
-		// Forward normalized intents to the app
+	chat := NewChatView(m, WithIntentEmitter(func(in Intent) tea.Cmd {
 		return func() tea.Msg {
 			intents <- in
 			return nil
@@ -59,32 +57,49 @@ func New(rm transcript.ReadModel) (*AppUI, error) {
 	}))
 
 	ui := NewUI(chat, WithQuit(func() tea.Cmd {
-		// Emit quit intent and exit the Bubble Tea program.
 		return tea.Batch(
 			func() tea.Msg { intents <- QuitIntent{}; return nil },
 			tea.Quit,
 		)
 	}))
 
-	// Construct program (alt screen for full-screen TUI)
-	p := tea.NewProgram(ui, tea.WithAltScreen())
+	p := tea.NewProgram(ui)
 
 	return &AppUI{
 		p:       p,
 		intents: intents,
 		sink:    &eventSink{p: p},
-		rm:      rm,
+		model:   m,
 	}, nil
 }
 
 // Run starts the Bubble Tea program and blocks until it exits.
 func (u *AppUI) Run(ctx context.Context) error {
-	// Listen for read-model updates and trigger redraws
-	ch := u.rm.Subscribe(ctx)
 	go func() {
-		for d := range ch {
+		r := NewTranscriptRenderer()
+		var prev transcript.Entry
+		for d := range u.model.History().Updates() {
+			if d.Reset {
+				prev = nil
+			}
+			if d.To > d.From {
+				ents := u.model.History().Snapshot(d.From, d.To)
+				lines := make([]string, 0, len(ents))
+				for _, e := range ents {
+					lines = append(lines, r.Render(e, prev))
+					prev = e
+				}
+				if u.p != nil && len(lines) > 0 {
+					u.p.Send(HistoryPrintMsg{Lines: lines})
+				}
+			}
+		}
+	}()
+
+	go func() {
+		for range u.model.Round().Updates() {
 			if u.p != nil {
-				u.p.Send(ReadModelDeltaMsg{D: d})
+				u.p.Send(LiveRoundUpdatedMsg{})
 			}
 		}
 	}()

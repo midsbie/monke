@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"log/slog"
 
@@ -25,11 +26,10 @@ type ChatView struct {
 	vp            viewport.Model // transcript
 	input         *InputArea     // input area component
 	modal         bool
-	rm            transcript.ReadModel
+	model         *transcript.TranscriptModel
 	emit          func(Intent) tea.Cmd
 	last          snapshot
-
-	tv *TranscriptView
+	renderer      transcriptRenderer
 }
 
 type BodyOption func(*ChatView)
@@ -37,15 +37,15 @@ type BodyOption func(*ChatView)
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
 func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *ChatView) { m.emit = fn } }
 
-func NewChatView(rm transcript.ReadModel, opts ...BodyOption) *ChatView {
+func NewChatView(rm *transcript.TranscriptModel, opts ...BodyOption) *ChatView {
 	m := &ChatView{
-		vp: viewport.New(80, 0),
-		rm: rm,
+		vp:    viewport.New(80, 0),
+		model: rm,
 	}
 
 	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
 	m.vp.SetContent("")
-	m.tv = NewTranscriptView()
+	m.renderer = NewTranscriptRenderer()
 
 	for _, o := range opts {
 		o(m)
@@ -60,7 +60,13 @@ func NewChatView(rm transcript.ReadModel, opts ...BodyOption) *ChatView {
 }
 
 func (cv *ChatView) Init() tea.Cmd {
-	return cv.applyDelta(cv.rm.Snapshot().AsDelta())
+	overlay := cv.buildOverlay()
+	cv.vp.SetContent(overlay)
+	cv.last.lineCount = CountLines(overlay)
+	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
+	busy := cv.overlayBusy()
+	cv.last.busy = busy
+	return cv.input.SetSpinner(busy)
 }
 
 func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -98,8 +104,26 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cv.recalcLayout()
 		return cv, nil
 
-	case ReadModelDeltaMsg:
-		return cv, cv.applyDelta(msg.D)
+	case HistoryPrintMsg:
+		cb := NewCmdBuilder()
+		for _, line := range msg.Lines {
+			cb.Append(tea.Println(line))
+		}
+		return cv, cb.Batch()
+
+	case LiveRoundUpdatedMsg:
+		overlay := cv.buildOverlay()
+		cv.vp.SetContent(overlay)
+		cv.last.lineCount = CountLines(overlay)
+		cv.recalcLayout()
+		cb := NewCmdBuilder()
+		cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
+		busy := cv.overlayBusy()
+		if cv.last.busy != busy {
+			cv.last.busy = busy
+			cb.Append(cv.input.SetSpinner(busy))
+		}
+		return cv, cb.Batch()
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
@@ -144,7 +168,6 @@ func (cv *ChatView) handleCancel() tea.Cmd {
 // Incremental updates from deltas
 func (cv *ChatView) applyDelta(d transcript.Delta) tea.Cmd {
 	cb := NewCmdBuilder()
-	cv.tv.ApplyDelta(d)
 
 	if d.Usage != nil {
 		cv.last.tokens = *d.Usage
@@ -156,20 +179,12 @@ func (cv *ChatView) applyDelta(d transcript.Delta) tea.Cmd {
 		cv.input.SetUsage(cv.last.tokens, cv.last.messages)
 	}
 
-	nextBusy := (func() bool {
-		if d.Busy == nil {
-			return false
-		}
-		return *d.Busy
-	})()
+	nextBusy := d.Busy != nil && *d.Busy
 	if cv.last.busy != nextBusy {
 		cv.last.busy = nextBusy
 		cb.Append(cv.input.SetSpinner(cv.last.busy))
 	}
 
-	content := cv.tv.Content()
-	cv.vp.SetContent(content)
-	cv.last.lineCount = CountLines(content)
 	cv.recalcLayout()
 	slog.Debug("Viewport content updated", "lines", cv.last.lineCount)
 
@@ -180,6 +195,46 @@ func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
 	mi, cmd := cv.input.Update(msg)
 	cv.input = mi.(*InputArea)
 	return cmd
+}
+
+// buildOverlay constructs the live overlay from assistant stream and active tools.
+func (cv *ChatView) buildOverlay() string {
+	var parts []string
+	var prev transcript.Entry
+	if n := cv.model.History().Len(); n > 0 {
+		tail := cv.model.History().Snapshot(n-1, n)
+		if len(tail) == 1 {
+			prev = tail[0]
+		}
+	}
+
+	if asst, ok := cv.model.Round().AssistantResponse(); ok && strings.TrimSpace(asst) != "" {
+		ae := transcript.NewAssistant(0, strings.TrimSpace(asst), time.Now())
+		parts = append(parts, cv.renderer.Render(ae, prev))
+		prev = ae
+	}
+
+	for _, e := range cv.model.Round().Tools() {
+		parts = append(parts, cv.renderer.Render(e, prev))
+		prev = e
+	}
+
+	content := strings.Join(parts, "\n")
+	cv.last.lineCount = CountLines(content)
+	return content
+}
+
+// overlayBusy indicates whether the live overlay has work in progress.
+func (cv *ChatView) overlayBusy() bool {
+	if asst, ok := cv.model.Round().AssistantResponse(); ok && strings.TrimSpace(asst) != "" {
+		return true
+	}
+	for _, e := range cv.model.Round().Tools() {
+		if t, ok := e.(transcript.Tool); ok && t.State.IsRunning() {
+			return true
+		}
+	}
+	return false
 }
 
 func (cv *ChatView) recalcLayout() {

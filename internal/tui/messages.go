@@ -2,7 +2,6 @@ package tui
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/midsbie/monke/internal/transcript"
 )
 
 // Messages used by the TUI runtime.
@@ -13,9 +12,12 @@ type (
 		OnAuth        func(allowed bool) tea.Cmd
 	}
 
-	ModalChangeMsg    struct{ Modal bool }
-	QuitMsg           struct{}
-	ReadModelDeltaMsg struct{ D transcript.Delta }
+	ModalChangeMsg struct{ Modal bool }
+	QuitMsg        struct{}
+	// LiveRoundUpdatedMsg signals that the live round (assistant/tools) changed.
+	LiveRoundUpdatedMsg struct{}
+	// HistoryPrintMsg carries rendered lines to print via tea.Println/Printf.
+	HistoryPrintMsg struct{ Lines []string }
 )
 
 func maybeAppend(s []tea.Cmd, c tea.Cmd) []tea.Cmd {
