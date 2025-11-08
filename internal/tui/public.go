@@ -79,30 +79,32 @@ func New(m *transcript.TranscriptModel) (*AppUI, error) {
 func (u *AppUI) Run(ctx context.Context) error {
 	go func() {
 		r := NewTranscriptRenderer()
+
 		var prev transcript.Entry
 		for d := range u.model.History().Updates() {
 			if d.Reset {
 				prev = nil
 			}
-			if d.To > d.From {
-				ents := u.model.History().Snapshot(d.From, d.To)
-				lines := make([]string, 0, len(ents))
-				for _, e := range ents {
-					lines = append(lines, r.Render(e, prev))
-					prev = e
-				}
-				if u.p != nil && len(lines) > 0 {
-					u.p.Send(HistoryPrintMsg{Lines: lines})
-				}
+
+			if d.To <= d.From {
+				continue
+			}
+
+			ents := u.model.History().Snapshot(d.From, d.To)
+			lines := make([]string, 0, len(ents))
+			for _, e := range ents {
+				lines = append(lines, r.Render(e, prev))
+				prev = e
+			}
+			if len(lines) > 0 {
+				u.p.Send(HistoryPrintMsg{Lines: lines})
 			}
 		}
 	}()
 
 	go func() {
 		for range u.model.Round().Updates() {
-			if u.p != nil {
-				u.p.Send(LiveRoundUpdatedMsg{})
-			}
+			u.p.Send(LiveRoundUpdatedMsg{})
 		}
 	}()
 
