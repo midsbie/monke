@@ -62,7 +62,6 @@ func NewChatView(rm *transcript.TranscriptModel, opts ...BodyOption) *ChatView {
 func (cv *ChatView) Init() tea.Cmd {
 	overlay := cv.buildOverlay()
 	cv.vp.SetContent(overlay)
-	cv.last.lineCount = CountLines(overlay)
 	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
 	return cv.input.SetSpinner(false)
 }
@@ -87,7 +86,6 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		cmd := cv.updateInput(msg)
-		cv.recalcLayout()
 		return cv, cmd
 
 	case ModalChangeMsg:
@@ -98,7 +96,6 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cv.input.Enable()
 		}
 
-		cv.recalcLayout()
 		return cv, nil
 
 	case BeginTurnMsg:
@@ -110,16 +107,12 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cv, cv.input.SetSpinner(false)
 
 	case HistoryPrintMsg:
-		return cv, tea.Printf(msg.Content)
+		return cv, tea.Printf("%s", msg.Content)
 
 	case LiveRoundUpdatedMsg:
-		overlay := cv.buildOverlay()
-		cv.vp.SetContent(overlay)
-		cv.last.lineCount = CountLines(overlay)
-		cv.recalcLayout()
-		cb := NewCmdBuilder()
+		cv.updateOverlay()
 		cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
-		return cv, cb.Batch()
+		return cv, nil
 	}
 
 	cb := NewCmdBuilder()
@@ -166,6 +159,12 @@ func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
 	mi, cmd := cv.input.Update(msg)
 	cv.input = mi.(*InputArea)
 	return cmd
+}
+
+func (cv *ChatView) updateOverlay() {
+	overlay := cv.buildOverlay()
+	cv.vp.SetContent(overlay)
+	cv.recalcLayout()
 }
 
 // buildOverlay constructs the live overlay from assistant stream and active tools.
