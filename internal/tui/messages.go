@@ -7,6 +7,9 @@ import (
 // Messages used by the TUI runtime.
 
 type (
+	BeginTurnMsg struct{}
+	EndTurnMsg   struct{}
+
 	ToolAuthRequestMsg struct {
 		Name, Preview string
 		OnAuth        func(allowed bool) tea.Cmd

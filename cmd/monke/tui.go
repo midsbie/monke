@@ -164,14 +164,20 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, model *transcr
 				return
 			}
 
+			switch ev := ev.(type) {
+			case events.TurnBeginEvent:
+				ui.Events().BeginTurn()
+
+			case events.TurnEndEvent:
+				ui.Events().EndTurn()
+
 			// Special case for handling authorization requests
-			if authEv, ok := ev.(events.ToolAuthRequestEvent); ok {
-				ui.Events().ToolAuthRequest(authEv.Name, authEv.Preview, func(allow bool) {
+			case events.ToolAuthRequestEvent:
+				ui.Events().ToolAuthRequest(ev.Name, ev.Preview, func(allow bool) {
 					if ctx.Err() == nil {
-						c.sess.Auth().Respond(authEv.CallID, allow)
+						c.sess.Auth().Respond(ev.CallID, allow)
 					}
 				})
-				// Also project the event so the UI shows pending tool
 			}
 
 			logger.Debug("Forwarding event to transcript model",

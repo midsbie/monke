@@ -2,6 +2,18 @@ package tui
 
 import tea "github.com/charmbracelet/bubbletea"
 
+func SendBeginTurn(p *tea.Program) {
+	if p != nil {
+		p.Send(BeginTurnMsg{})
+	}
+}
+
+func SendEndTurn(p *tea.Program) {
+	if p != nil {
+		p.Send(EndTurnMsg{})
+	}
+}
+
 // SendToolAuthRequest sends a tool authorization request message to the TUI program.
 func SendToolAuthRequest(p *tea.Program, name, preview string, onAuth func(allowed bool) tea.Cmd) {
 	if p != nil {

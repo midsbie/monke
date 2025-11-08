@@ -18,7 +18,6 @@ type snapshot struct {
 	lineCount int
 	tokens    types.TokenUsage
 	messages  types.MessageCounters
-	busy      bool
 }
 
 type ChatView struct {
@@ -30,6 +29,7 @@ type ChatView struct {
 	emit          func(Intent) tea.Cmd
 	last          snapshot
 	renderer      transcriptRenderer
+	busy          bool
 }
 
 type BodyOption func(*ChatView)
@@ -64,13 +64,10 @@ func (cv *ChatView) Init() tea.Cmd {
 	cv.vp.SetContent(overlay)
 	cv.last.lineCount = CountLines(overlay)
 	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
-	busy := cv.overlayBusy()
-	cv.last.busy = busy
-	return cv.input.SetSpinner(busy)
+	return cv.input.SetSpinner(false)
 }
 
 func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	cb := NewCmdBuilder()
 	needsRecalc := false
 
 	// Disabled as too noisy:
@@ -104,6 +101,14 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cv.recalcLayout()
 		return cv, nil
 
+	case BeginTurnMsg:
+		cv.busy = true
+		return cv, cv.input.SetSpinner(true)
+
+	case EndTurnMsg:
+		cv.busy = false
+		return cv, cv.input.SetSpinner(false)
+
 	case HistoryPrintMsg:
 		cb := NewCmdBuilder()
 		for _, line := range msg.Lines {
@@ -118,14 +123,10 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cv.recalcLayout()
 		cb := NewCmdBuilder()
 		cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
-		busy := cv.overlayBusy()
-		if cv.last.busy != busy {
-			cv.last.busy = busy
-			cb.Append(cv.input.SetSpinner(busy))
-		}
 		return cv, cb.Batch()
 	}
 
+	cb := NewCmdBuilder()
 	cb.Collect(func() (cmd tea.Cmd) {
 		cv.vp, cmd = cv.vp.Update(msg)
 		return cmd
@@ -222,19 +223,6 @@ func (cv *ChatView) buildOverlay() string {
 	content := strings.Join(parts, "\n")
 	cv.last.lineCount = CountLines(content)
 	return content
-}
-
-// overlayBusy indicates whether the live overlay has work in progress.
-func (cv *ChatView) overlayBusy() bool {
-	if asst, ok := cv.model.Round().AssistantResponse(); ok && strings.TrimSpace(asst) != "" {
-		return true
-	}
-	for _, e := range cv.model.Round().Tools() {
-		if t, ok := e.(transcript.Tool); ok && t.State.IsRunning() {
-			return true
-		}
-	}
-	return false
 }
 
 func (cv *ChatView) recalcLayout() {

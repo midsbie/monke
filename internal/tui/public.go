@@ -33,6 +33,8 @@ func (PromptsReloadIntent) isIntent() {}
 
 // Events is a narrow sink for UI-facing events.
 type Events interface {
+	BeginTurn()
+	EndTurn()
 	ToolAuthRequest(name, preview string, respond func(allowed bool))
 	CloseModal()
 }
@@ -116,6 +118,14 @@ func (u *AppUI) Intents() <-chan Intent { return u.intents }
 
 // eventSink implements Events by forwarding to program via message helpers.
 type eventSink struct{ p *tea.Program }
+
+func (e *eventSink) BeginTurn() {
+	SendBeginTurn(e.p)
+}
+
+func (e *eventSink) EndTurn() {
+	SendEndTurn(e.p)
+}
 
 func (e *eventSink) ToolAuthRequest(name, preview string, respond func(allowed bool)) {
 	SendToolAuthRequest(e.p, name, preview, func(allowed bool) tea.Cmd {
