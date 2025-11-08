@@ -106,9 +106,6 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cv.busy = false
 		return cv, cv.input.SetSpinner(false)
 
-	case HistoryPrintMsg:
-		return cv, tea.Printf("%s", msg.Content)
-
 	case LiveRoundUpdatedMsg:
 		cv.updateOverlay()
 		cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())

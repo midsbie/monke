@@ -94,7 +94,7 @@ func (u *AppUI) Run(ctx context.Context) error {
 				slog.Warn("Received out-of-order history snapshot", "prev", ps, "delta", d)
 				continue
 			} else {
-				// slog.Debug("Rendering history snapshot", "prev", ps, "delta", d)
+				slog.Debug("Rendering history snapshot", "prev", ps, "delta", d)
 				ents = u.model.History().Snapshot(ps.To, d.To)
 			}
 
@@ -107,7 +107,20 @@ func (u *AppUI) Run(ctx context.Context) error {
 
 			s := lines.String()
 			if s != "" {
-				u.p.Send(HistoryPrintMsg{Content: s})
+				// Why print directly here?
+				//
+				// Historically we posted a custom HistoryPrintMsg to the program
+				// and had ChatView turn it into a tea.Printf command returned from
+				// Update.  Bubble Tea executes batch commands concurrently (see
+				// Program.execBatchMsg), so two Printf commands could complete out
+				// of order under load.  On some rare occasions, that race rendered
+				// content out of order.
+				//
+				// By printing directly from this goroutine via Program.Printf, we
+				// avoid execBatchMsg concurrency.  Printing is serialized through
+				// the program’s message/output handling, which removes the rare
+				// out-of-order rendering observed when spamming inputs.
+				u.p.Printf("%s", s)
 			}
 		}
 	}()
