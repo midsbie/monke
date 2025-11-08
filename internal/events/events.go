@@ -9,6 +9,9 @@ import (
 // Event is a protocol-neutral event interface used across the app.
 type Event interface{ event() }
 
+// AlwaysEvent marks events processed regardless of model state.
+type AlwaysEvent interface{ always() } // marker method, no args
+
 type TurnBeginEvent struct {
 	At time.Time
 }
@@ -18,7 +21,8 @@ func NewTurnBegin() TurnBeginEvent {
 	return TurnBeginEvent{At: time.Now()}
 }
 
-func (TurnBeginEvent) event() {}
+func (TurnBeginEvent) event()  {}
+func (TurnBeginEvent) always() {}
 
 type TurnEndEvent struct {
 	At         time.Time
@@ -38,7 +42,8 @@ type SystemEvent struct {
 	Text string
 }
 
-func (SystemEvent) event() {}
+func (SystemEvent) event()  {}
+func (SystemEvent) always() {}
 
 // NewSystem constructs a SystemEvent at the current time.
 func NewSystem(text string) SystemEvent {
@@ -51,7 +56,8 @@ type UserTextEvent struct {
 	Text string
 }
 
-func (UserTextEvent) event() {}
+func (UserTextEvent) event()  {}
+func (UserTextEvent) always() {}
 
 // NewUserText constructs a UserTextEvent at the current time.
 func NewUserText(text string) UserTextEvent {
@@ -77,7 +83,8 @@ type ErrorEvent struct {
 	Details map[string]string // Optional contextual key-value pairs
 }
 
-func (ErrorEvent) event() {}
+func (ErrorEvent) event()  {}
+func (ErrorEvent) always() {}
 
 // NewError constructs an ErrorEvent.
 func NewError(code ErrorCode, message string, details map[string]string) ErrorEvent {

@@ -326,17 +326,18 @@ func (m *TranscriptModel) Apply(ev events.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Do not process event if it requires a turn to be running
+	if !m.Running {
+		if _, ok := ev.(events.AlwaysEvent); !ok {
+			slog.Warn("received event while not running; ignoring", "event", ev)
+			return
+		}
+	}
+
 	switch e := ev.(type) {
 	case events.TurnBeginEvent:
 		m.beginTurn(e.At)
-	}
 
-	if !m.Running {
-		slog.Warn("received event while not running; ignoring", "event", ev)
-		return
-	}
-
-	switch e := ev.(type) {
 	case events.TurnEndEvent:
 		m.endTurn(e.StopReason, e.At)
 
@@ -345,6 +346,9 @@ func (m *TranscriptModel) Apply(ev events.Event) {
 
 	case events.UserTextEvent:
 		m.addUserText(e)
+
+	case events.ErrorEvent:
+		m.addError(e)
 
 	case events.AssistantChunkEvent:
 		m.addAssistantTextChunk(e)
@@ -357,9 +361,6 @@ func (m *TranscriptModel) Apply(ev events.Event) {
 
 	case events.ToolResultEvent:
 		m.addToolEnded(e)
-
-	case events.ErrorEvent:
-		m.addError(e)
 
 	default:
 		slog.Warn("unhandled event type in transcript model Apply", "event", e)
