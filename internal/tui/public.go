@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/transcript"
@@ -91,13 +92,15 @@ func (u *AppUI) Run(ctx context.Context) error {
 			}
 
 			ents := u.model.History().Snapshot(d.From, d.To)
-			lines := make([]string, 0, len(ents))
+			lines := strings.Builder{}
 			for _, e := range ents {
-				lines = append(lines, r.Render(e, prev))
+				lines.WriteString(r.Render(e, prev))
 				prev = e
 			}
-			if len(lines) > 0 {
-				u.p.Send(HistoryPrintMsg{Lines: lines})
+
+			s := lines.String()
+			if s != "" {
+				u.p.Send(HistoryPrintMsg{Content: s})
 			}
 		}
 	}()

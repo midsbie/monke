@@ -110,11 +110,7 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cv, cv.input.SetSpinner(false)
 
 	case HistoryPrintMsg:
-		cb := NewCmdBuilder()
-		for _, line := range msg.Lines {
-			cb.Append(tea.Println(line))
-		}
-		return cv, cb.Batch()
+		return cv, tea.Printf(msg.Content)
 
 	case LiveRoundUpdatedMsg:
 		overlay := cv.buildOverlay()

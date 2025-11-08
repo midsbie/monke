@@ -19,8 +19,8 @@ type (
 	QuitMsg        struct{}
 	// LiveRoundUpdatedMsg signals that the live round (assistant/tools) changed.
 	LiveRoundUpdatedMsg struct{}
-	// HistoryPrintMsg carries rendered lines to print via tea.Println/Printf.
-	HistoryPrintMsg struct{ Lines []string }
+	// HistoryPrintMsg carries rendered content to print via tea.Println/Printf.
+	HistoryPrintMsg struct{ Content string }
 )
 
 func maybeAppend(s []tea.Cmd, c tea.Cmd) []tea.Cmd {
