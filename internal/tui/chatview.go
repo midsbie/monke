@@ -166,32 +166,6 @@ func (cv *ChatView) handleCancel() tea.Cmd {
 	return cv.emit(CancelTurnIntent{})
 }
 
-// Incremental updates from deltas
-func (cv *ChatView) applyDelta(d transcript.Delta) tea.Cmd {
-	cb := NewCmdBuilder()
-
-	if d.Usage != nil {
-		cv.last.tokens = *d.Usage
-	}
-	if d.Msgs != nil {
-		cv.last.messages = *d.Msgs
-	}
-	if d.Usage != nil || d.Msgs != nil {
-		cv.input.SetUsage(cv.last.tokens, cv.last.messages)
-	}
-
-	nextBusy := d.Busy != nil && *d.Busy
-	if cv.last.busy != nextBusy {
-		cv.last.busy = nextBusy
-		cb.Append(cv.input.SetSpinner(cv.last.busy))
-	}
-
-	cv.recalcLayout()
-	slog.Debug("Viewport content updated", "lines", cv.last.lineCount)
-
-	return cb.Batch()
-}
-
 func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
 	mi, cmd := cv.input.Update(msg)
 	cv.input = mi.(*InputArea)
