@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -81,21 +82,27 @@ func (u *AppUI) Run(ctx context.Context) error {
 	go func() {
 		r := NewTranscriptRenderer()
 
-		var prev transcript.Entry
+		var ps transcript.Stamp
+		pe := u.model.History().Last()
 		for d := range u.model.History().Updates() {
-			if d.Reset {
-				prev = nil
-			}
-
-			if d.To <= d.From {
+			var ents []transcript.Entry
+			if d.Epoch != ps.Epoch {
+				slog.Debug("Rendering new history snapshot epoch", "last", ps.Epoch, "current", d.Epoch)
+				pe = nil
+				ents = u.model.History().Snapshot(0, d.To)
+			} else if d.To <= ps.To {
+				slog.Warn("Received out-of-order history snapshot", "prev", ps, "delta", d)
 				continue
+			} else {
+				// slog.Debug("Rendering history snapshot", "prev", ps, "delta", d)
+				ents = u.model.History().Snapshot(ps.To, d.To)
 			}
 
-			ents := u.model.History().Snapshot(d.From, d.To)
+			ps = d
 			lines := strings.Builder{}
 			for _, e := range ents {
-				lines.WriteString(r.Render(e, prev))
-				prev = e
+				lines.WriteString(r.Render(e, pe))
+				pe = e
 			}
 
 			s := lines.String()

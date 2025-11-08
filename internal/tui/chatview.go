@@ -172,13 +172,6 @@ func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
 func (cv *ChatView) buildOverlay() string {
 	var parts []string
 	var prev transcript.Entry
-	if n := cv.model.History().Len(); n > 0 {
-		tail := cv.model.History().Snapshot(n-1, n)
-		if len(tail) == 1 {
-			prev = tail[0]
-		}
-	}
-
 	if asst, ok := cv.model.Round().AssistantResponse(); ok && strings.TrimSpace(asst) != "" {
 		ae := transcript.NewAssistant(0, strings.TrimSpace(asst), time.Now())
 		parts = append(parts, cv.renderer.Render(ae, prev))

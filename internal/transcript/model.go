@@ -76,6 +76,7 @@ func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]in
 	return true
 }
 
+// cancel marks all running tools as canceled.
 func (tt *toolTracker) cancel() {
 	tt.mu.Lock()
 	defer tt.mu.Unlock()
@@ -88,6 +89,7 @@ func (tt *toolTracker) cancel() {
 	}
 }
 
+// Entries returns all tracked tools in insertion order.
 func (tt *toolTracker) Entries() []Entry {
 	tt.mu.RLock()
 	defer tt.mu.RUnlock()
@@ -101,30 +103,43 @@ func (tt *toolTracker) Entries() []Entry {
 	return out
 }
 
-// EntriesDelta is a coalesced, range-based notification for committed entries.
-// From is inclusive; To is exclusive. Reset indicates history was cleared.
-type EntriesDelta struct {
+// Stamp represents a range of committed entries.
+type Stamp struct {
 	From  int
 	To    int
-	Reset bool
+	Epoch uint32
 }
 
 type history struct {
 	mu    sync.RWMutex
 	items []Entry
-	ch    chan EntriesDelta
+	epoch uint32
+	ch    chan Stamp
 }
 
 func newHistory() *history {
 	return &history{
 		items: []Entry{},
-		ch:    make(chan EntriesDelta, 16),
+		ch:    make(chan Stamp, 16),
 	}
 }
 
 // Updates returns a coalescing channel of committed-entry range updates.
-func (h *history) Updates() <-chan EntriesDelta { return h.ch }
+func (h *history) Updates() <-chan Stamp { return h.ch }
 
+// Last returns the last committed entry, or nil if none.
+func (h *history) Last() Entry {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	if len(h.items) < 1 {
+		return nil
+	}
+
+	return h.items[len(h.items)-1]
+}
+
+// Entries returns a copy of all committed entries.
 func (h *history) Entries() []Entry {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -150,35 +165,33 @@ func (h *history) Snapshot(from, to int) []Entry {
 }
 
 func (h *history) commit(e ...Entry) {
+	if len(e) < 1 {
+		return
+	}
+
 	h.mu.Lock()
 	from := len(h.items)
 	h.items = append(h.items, e...)
 	to := len(h.items)
 	h.mu.Unlock()
 
-	h.notify(EntriesDelta{From: from, To: to, Reset: false})
+	h.notify(Stamp{From: from, To: to, Epoch: h.epoch})
 }
 
-func (h *history) reset() {
+func (h *history) reset(epoch uint32) {
 	h.mu.Lock()
 	h.items = h.items[0:0]
+	h.epoch = epoch
 	h.mu.Unlock()
 
-	h.notify(EntriesDelta{From: 0, To: 0, Reset: true})
+	h.notify(Stamp{From: 0, To: 0, Epoch: epoch})
 }
 
-func (h *history) notify(snapshot EntriesDelta) {
+func (h *history) notify(snapshot Stamp) {
 	select {
 	case h.ch <- snapshot:
 	default:
 	}
-}
-
-// Len returns the number of committed entries.
-func (h *history) Len() int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return len(h.items)
 }
 
 // LiveRoundReader provides read access to the live, in-progress round.
@@ -282,10 +295,10 @@ func NewTranscriptModel() *TranscriptModel {
 
 // HistoryReader provides read access to committed transcript history.
 type HistoryReader interface {
-	Updates() <-chan EntriesDelta
+	Updates() <-chan Stamp
 	Snapshot(from, to int) []Entry
+	Last() Entry
 	Entries() []Entry
-	Len() int
 }
 
 // History exposes the committed transcript history reader.
@@ -318,7 +331,7 @@ func (m *TranscriptModel) Reset() {
 	m.epoch++
 	m.nextSeq = 0
 
-	m.committedEntries.reset()
+	m.committedEntries.reset(m.epoch)
 	m.activeRound.reset()
 }
 
