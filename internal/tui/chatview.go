@@ -9,25 +9,18 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/transcript"
-	"github.com/midsbie/monke/internal/types"
 )
 
 const maxInputHeight = 10
-
-type snapshot struct {
-	lineCount int
-	tokens    types.TokenUsage
-	messages  types.MessageCounters
-}
 
 type ChatView struct {
 	width, height int
 	vp            viewport.Model // transcript
 	input         *InputArea     // input area component
+	lineCount     int
 	modal         bool
 	model         *transcript.TranscriptModel
 	emit          func(Intent) tea.Cmd
-	last          snapshot
 	renderer      transcriptRenderer
 	busy          bool
 }
@@ -180,7 +173,7 @@ func (cv *ChatView) buildOverlay() string {
 	}
 
 	content := strings.Join(parts, "\n")
-	cv.last.lineCount = CountLines(content)
+	cv.lineCount = CountLines(content)
 	return content
 }
 
@@ -194,7 +187,7 @@ func (cv *ChatView) recalcLayout() {
 	inputH := cv.input.Height()
 	maxBodyH := max(0, cv.height-inputH)
 	// Grow viewport only as content grows, up to available space
-	lines := cv.last.lineCount
+	lines := cv.lineCount
 	bodyH := min(maxBodyH, lines)
 	if cv.modal {
 		bodyH = min(max(bodyH, 20), maxBodyH)
