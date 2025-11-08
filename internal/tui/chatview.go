@@ -122,9 +122,12 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (cv *ChatView) View() string {
-	body := cv.vp.View()
-	inputView := cv.input.View()
-	return RenderVertical(body, inputView)
+	blocks := make([]string, 0, 2)
+	if cv.lineCount > 0 {
+		blocks = append(blocks, cv.vp.View())
+	}
+	blocks = append(blocks, cv.input.View())
+	return strings.Join(blocks, "\n")
 }
 
 func (cv *ChatView) handleSubmit(text string) tea.Cmd {
