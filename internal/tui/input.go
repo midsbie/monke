@@ -163,7 +163,10 @@ func (m *InputArea) Tick() tea.Cmd {
 func (m *InputArea) Value() string { return m.ta.Value() }
 
 // Reset clears the textarea content.
-func (m *InputArea) Reset() { m.ta.Reset() }
+func (m *InputArea) Reset() {
+	m.ta.Reset()
+	m.ta.SetHeight(1)
+}
 
 // InputHeight returns the current height of the component.
 func (m *InputArea) Height() int {
