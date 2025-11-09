@@ -67,6 +67,7 @@ func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]in
 		return false
 	}
 
+	// Not replacing Preview since it is only communicated on execution start
 	t.State = ToolDone
 	t.Summary = summary
 	t.Output = output

@@ -3,10 +3,11 @@ package mappings
 import (
 	"encoding/json"
 
+	"log/slog"
+
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
-	"log/slog"
 )
 
 // EventToACPUpdate maps internal events to ACP SessionUpdate for transport.
@@ -19,11 +20,13 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 		return &upd, e.Meta
 
 	case events.ToolCallStartEvent:
-		title := e.Preview
-		if title == "" {
-			title = e.Name
-		}
-		upd := acp.StartToolCall(acp.ToolCallId(e.CallID), title)
+		// Encoding execution preview under Content on start.
+		upd := acp.StartToolCall(acp.ToolCallId(e.CallID), func() string {
+			if e.Name == "" {
+				return e.Preview
+			}
+			return e.Name
+		}(), acp.WithStartContent(ACPToolCallTextBlockContent(e.Preview)))
 		return &upd, nil
 
 	case events.ToolResultEvent:
@@ -101,7 +104,8 @@ func acpAgentMessageChunkToEv(upd *acp.SessionUpdateAgentMessageChunk, meta any,
 }
 
 func acpToolCallToEv(tc *acp.SessionUpdateToolCall, out []events.Event) []events.Event {
-	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, tc.Title))
+	preview := extractToolCallTextContent(tc.Content)
+	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, preview))
 }
 
 func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []events.Event) []events.Event {
@@ -111,22 +115,21 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 		return out
 	}
 
-	var output string
-	for _, content := range tcu.Content {
-		if content.Content != nil && content.Content.Content.Text != nil {
-			output += content.Content.Content.Text.Text
-		}
+	var name string
+	if tcu.Title != nil {
+		name = *tcu.Title
 	}
 
+	output := extractToolCallTextContent(tcu.Content)
 	success := *tcu.Status == acp.ToolCallStatusCompleted
 	return append(out, events.NewToolResult(
 		string(tcu.ToolCallId), // callID
-		"",                     // name not tracked in ACP notification
-		output,                 // output
-		0,                      // duration not tracked in ACP notification
-		"",                     // summary
-		nil,                    // metrics
-		success,                // success
+		name,
+		output,
+		0,   // duration not tracked in ACP notification
+		"",  // summary
+		nil, // metrics
+		success,
 	))
 }
 
@@ -182,4 +185,14 @@ func ACPToolCallTextBlockContent(blocks ...string) []acp.ToolCallContent {
 		}
 	}
 	return content
+}
+
+func extractToolCallTextContent(tcc []acp.ToolCallContent) string {
+	output := ""
+	for _, content := range tcc {
+		if content.Content != nil && content.Content.Content.Text != nil {
+			output += content.Content.Content.Text.Text
+		}
+	}
+	return output
 }
