@@ -7,7 +7,6 @@ import (
 
 	"log/slog"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/transcript"
 )
@@ -16,9 +15,7 @@ const maxInputHeight = 10
 
 type ChatView struct {
 	width, height int
-	vp            viewport.Model // transcript
-	input         *InputArea     // input area component
-	lineCount     int
+	input         *InputArea // input area component
 	model         *transcript.TranscriptModel
 	emit          func(Intent) tea.Cmd
 	renderer      transcriptRenderer
@@ -36,12 +33,10 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatViewOption {
 
 func NewChatView(rm *transcript.TranscriptModel, opts ...ChatViewOption) *ChatView {
 	m := &ChatView{
-		vp:    viewport.New(80, 0),
 		model: rm,
 	}
 
 	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
-	m.vp.SetContent("")
 	m.renderer = NewTranscriptRenderer()
 	m.focus = m.input
 
@@ -58,23 +53,18 @@ func NewChatView(rm *transcript.TranscriptModel, opts ...ChatViewOption) *ChatVi
 }
 
 func (cv *ChatView) Init() tea.Cmd {
-	overlay := cv.buildOverlay()
-	cv.vp.SetContent(overlay)
 	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
 	cv.focus = cv.input
 	return cv.input.Enable()
 }
 
 func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	needsRecalc := false
-
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		cv.width = msg.Width
 		cv.height = msg.Height
 		// Ensure input width is set before layout recalculation
 		cv.input.SetWidth(cv.width)
-		needsRecalc = true
 
 	case RequestToolAuthtMsg:
 		cv.focus = NewToolAuthPrompt(msg.Name, msg.Preview, false, WithAuth(func(allow bool) tea.Cmd {
@@ -94,16 +84,11 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cv, cv.input.Enable()
 
 	case LiveRoundUpdatedMsg:
-		cv.updateOverlay()
 		cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
 		return cv, nil
 	}
 
 	cb := NewCmdBuilder()
-	cb.Collect(func() (cmd tea.Cmd) {
-		cv.vp, cmd = cv.vp.Update(msg)
-		return cmd
-	})
 	cb.Collect(func() (cmd tea.Cmd) {
 		if cv.focus == nil {
 			return nil
@@ -113,21 +98,21 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cmd
 	})
 
-	if needsRecalc {
-		cv.recalcLayout()
-	}
-
 	return cv, cb.Batch()
 }
 
 func (cv *ChatView) View() string {
 	blocks := make([]string, 0, 2)
-	if cv.lineCount > 0 {
-		blocks = append(blocks, cv.vp.View())
+	s := cv.buildOverlay()
+	if s != "" {
+		blocks = append(blocks, s)
 	}
 
 	if cv.focus != nil {
-		blocks = append(blocks, cv.focus.View())
+		s = cv.focus.View()
+		if s != "" {
+			blocks = append(blocks, s)
+		}
 	}
 	return strings.Join(blocks, "\n")
 }
@@ -154,12 +139,6 @@ func (cv *ChatView) handleCancel() tea.Cmd {
 	return cv.emit(CancelTurnIntent{})
 }
 
-func (cv *ChatView) updateOverlay() {
-	overlay := cv.buildOverlay()
-	cv.vp.SetContent(overlay)
-	cv.recalcLayout()
-}
-
 // buildOverlay constructs the live overlay from assistant stream and active tools.
 func (cv *ChatView) buildOverlay() string {
 	var parts []string
@@ -176,48 +155,8 @@ func (cv *ChatView) buildOverlay() string {
 	}
 
 	content := strings.Join(parts, "\n")
-	cv.lineCount = CountLines(content)
-	return content
-}
-
-func (cv *ChatView) recalcLayout() {
-	if cv.width < 1 || cv.height < 1 {
-		slog.Warn("Skipping layout recalculation due to zero dimension",
-			"w", cv.width, "h", cv.height)
-		return
+	if content == "" {
+		return ""
 	}
-
-	inputH := 0
-	if cv.focus != nil {
-		type heightAware interface{ Height() int }
-		if h, ok := cv.focus.(heightAware); ok {
-			inputH = h.Height()
-		} else {
-			inputH = CountLines(cv.focus.View())
-		}
-	} else {
-		inputH = cv.input.Height()
-	}
-
-	maxBodyH := max(0, cv.height-inputH)
-	// Grow viewport only as content grows, up to available space
-	lines := cv.lineCount
-	bodyH := min(maxBodyH, lines)
-
-	cv.vp.Width = cv.width
-	cv.vp.Height = bodyH
-	cv.vp.GotoBottom()
-
-	slog.Debug("Layout recalculated",
-		"size.w", cv.width,
-		"size.h", cv.height,
-		"body.height", bodyH,
-		"input.height", inputH,
-		"input.line_count", func() int {
-			if cv.input != nil {
-				return cv.input.LineCount()
-			}
-			return -1
-		}(),
-		"content.line_count", lines)
+	return content + "\n"
 }
