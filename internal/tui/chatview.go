@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -137,9 +138,13 @@ func (cv *ChatView) handleSubmit(text string) tea.Cmd {
 		return nil
 	}
 
-	// If slash-prefixed, forward input to app router.
+	// If slash-prefixed, forward input to app router if in form:
+	//   /command subcommand ...
 	if strings.HasPrefix(s, "/") {
-		return cv.emit(CommandLineIntent{Text: s})
+		cmdRegex := regexp.MustCompile(`^/[A-Za-z]+(?:\s+.*)?$`)
+		if cmdRegex.MatchString(s) {
+			return cv.emit(CommandLineIntent{Text: s})
+		}
 	}
 
 	return cv.emit(SubmitTextIntent{Text: s})
