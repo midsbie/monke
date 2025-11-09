@@ -57,6 +57,20 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 	blocks := []Block{TextBlock{Text: text}}
 	sr, err := s.up.SendPrompt(ctx, blocks)
 
+	// Establish an ordering fence: ensure all server-sourced events already enqueued on the bus
+	// have been observed by the forwarder before we publish any local postamble (error, turn
+	// end).
+	barrierDone := make(chan struct{})
+	if berr := s.bus.Publish(events.NewBarrier(barrierDone)); berr != nil {
+		slog.Warn("Failed to publish barrier event; proceeding without fence", "error", berr)
+	} else {
+		select {
+		case <-barrierDone:
+		case <-ctx.Done():
+			slog.Debug("Barrier wait cancelled by context")
+		}
+	}
+
 	// If upstream reported an error or an error stop reason, publish an error message to the
 	// transcript for user visibility.
 	if err != nil || sr == types.StopReasonError {

@@ -95,3 +95,23 @@ func NewError(code ErrorCode, message string, details map[string]string) ErrorEv
 		Details: details,
 	}
 }
+
+// BarrierEvent is a local-only synchronization event used to establish an
+// ordering fence on the client event bus. It is not transported over ACP.
+// Forwarders should acknowledge it by signaling Done, without forwarding to
+// the transcript model or UI.
+type BarrierEvent struct {
+	Done chan struct{}
+}
+
+func (BarrierEvent) event()  {}
+func (BarrierEvent) always() {}
+
+// NewBarrier constructs a BarrierEvent with the provided channel. If done is
+// nil, a new channel is created and returned to the caller via the struct.
+func NewBarrier(done chan struct{}) BarrierEvent {
+	if done == nil {
+		done = make(chan struct{})
+	}
+	return BarrierEvent{Done: done}
+}

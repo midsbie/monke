@@ -177,6 +177,14 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, model *transcr
 						c.sess.Auth().Respond(ev.CallID, allow)
 					}
 				})
+
+			case events.BarrierEvent:
+				// Acknowledge barrier without forwarding to transcript/UI
+				if ev.Done != nil {
+					close(ev.Done)
+				}
+				// Skip applying to transcript
+				continue
 			}
 
 			logger.Debug("Forwarding event to transcript model",
