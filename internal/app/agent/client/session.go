@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
@@ -68,6 +69,8 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 		case <-barrierDone:
 		case <-ctx.Done():
 			slog.Debug("Barrier wait cancelled by context")
+		case <-time.After(250 * time.Millisecond):
+			slog.Warn("Barrier wait timed out; proceeding without fence")
 		}
 	}
 
