@@ -2,7 +2,9 @@ package client
 
 import (
 	"context"
+	"log/slog"
 
+	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
 )
 
@@ -42,16 +44,41 @@ func NewSession(id string, up Upstream, fs FS) ClientSession {
 func (s *session) ID() string { return s.id }
 
 // Prompt sends a text prompt via the upstream interface using app-native types.
-// For backward compatibility, it returns types.Status (mapped from StopCode).
 func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, error) {
-	blocks := []Block{TextBlock{Text: text}}
-
-	sr, err := s.up.SendPrompt(ctx, blocks)
-	if err != nil {
+	// Emit lifecycle prelude immediately so UI reflects user action promptly
+	if err := s.bus.Publish(events.NewTurnBegin()); err != nil {
+		return types.StopReasonCancelled, err
+	}
+	if err := s.bus.Publish(events.NewUserText(text)); err != nil {
 		return types.StopReasonCancelled, err
 	}
 
-	return sr, nil
+	// Send prompt upstream
+	blocks := []Block{TextBlock{Text: text}}
+	sr, err := s.up.SendPrompt(ctx, blocks)
+
+	// If upstream reported an error or an error stop reason, publish an error message to the
+	// transcript for user visibility.
+	if err != nil || sr == types.StopReasonError {
+		msg := "An error occurred"
+		if err != nil {
+			msg = err.Error()
+		}
+		if perr := s.bus.Publish(events.NewError(events.ErrorCodeUnknown, msg, nil)); perr != nil {
+			slog.Warn("Failed to publish Error event", "error", perr)
+		}
+		// Normalize stop reason when error path
+		if sr != types.StopReasonCancelled {
+			sr = types.StopReasonError
+		}
+	}
+
+	// Publish TurnEnd as the final local lifecycle event.
+	if e := s.bus.Publish(events.NewTurnEnd(sr)); e != nil {
+		slog.Warn("Failed to publish TurnEnd event", "error", e)
+	}
+
+	return sr, err
 }
 
 // Cancel requests cancellation of the current turn via the upstream interface.

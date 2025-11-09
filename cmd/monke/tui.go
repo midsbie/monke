@@ -17,7 +17,6 @@ import (
 	"github.com/midsbie/monke/internal/events"
 	infrafs "github.com/midsbie/monke/internal/infra/fs"
 	"github.com/midsbie/monke/internal/logging"
-	"github.com/midsbie/monke/internal/mappings"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/tui"
 	"github.com/midsbie/monke/internal/types"
@@ -240,39 +239,9 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 				go func() {
 					defer func() { _ = app.currentPrompt.Cancel() }()
 
-					if err := c.sess.Bus().Publish(events.NewTurnBegin()); err != nil {
-						logger.Error("Failed to publish TurnBegin event", "error", err)
-						return
-					}
-
-					if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
-						logger.Error("Failed to publish user text event", "error", err)
-						return
-					}
-
 					sr, err := c.sess.Prompt(pctx, it.Text)
-
-					// Handle errors from return value or stop reason
 					if err != nil || sr == types.StopReasonError {
 						logger.Error("Prompt failed", "error", err, "stop_reason", sr)
-
-						errMsg := "An error occurred"
-						if err != nil {
-							errMsg = err.Error()
-						}
-
-						if err2 := c.sess.Bus().Publish(events.NewError(events.ErrorCodeUnknown, errMsg, nil)); err2 != nil {
-							logger.Warn("Failed to publish Error event", "error", err2)
-						}
-
-						sr = types.StopReasonError
-					} else {
-						logger.Debug("Prompt completed",
-							"stop_reason", string(mappings.StopReasonToACP(sr)))
-					}
-
-					if err := c.sess.Bus().Publish(events.NewTurnEnd(sr)); err != nil {
-						logger.Error("Failed to publish TurnEnd event", "error", err)
 					}
 				}()
 
