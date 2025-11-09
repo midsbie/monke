@@ -18,7 +18,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/martinohmann/go-difflib v1.1.0
 	github.com/oklog/ulid/v2 v2.1.1
-	github.com/rmhubbert/bubbletea-overlay v0.4.3
 	github.com/spf13/cobra v1.8.1
 	github.com/stretchr/testify v1.11.1
 	google.golang.org/genai v1.13.0
