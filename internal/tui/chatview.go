@@ -18,19 +18,22 @@ type ChatView struct {
 	vp            viewport.Model // transcript
 	input         *InputArea     // input area component
 	lineCount     int
-	modal         bool
 	model         *transcript.TranscriptModel
 	emit          func(Intent) tea.Cmd
 	renderer      transcriptRenderer
-	busy          bool
+	// focus holds an inline, focused component (e.g., ToolAuthPrompt) which
+	// takes over input and hint rendering when present.
+	focus tea.Model
 }
 
-type BodyOption func(*ChatView)
+type ChatViewOption func(*ChatView)
 
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
-func WithIntentEmitter(fn func(Intent) tea.Cmd) BodyOption { return func(m *ChatView) { m.emit = fn } }
+func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatViewOption {
+	return func(m *ChatView) { m.emit = fn }
+}
 
-func NewChatView(rm *transcript.TranscriptModel, opts ...BodyOption) *ChatView {
+func NewChatView(rm *transcript.TranscriptModel, opts ...ChatViewOption) *ChatView {
 	m := &ChatView{
 		vp:    viewport.New(80, 0),
 		model: rm,
@@ -39,6 +42,7 @@ func NewChatView(rm *transcript.TranscriptModel, opts ...BodyOption) *ChatView {
 	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
 	m.vp.SetContent("")
 	m.renderer = NewTranscriptRenderer()
+	m.focus = m.input
 
 	for _, o := range opts {
 		o(m)
@@ -56,14 +60,12 @@ func (cv *ChatView) Init() tea.Cmd {
 	overlay := cv.buildOverlay()
 	cv.vp.SetContent(overlay)
 	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
-	return cv.input.SetSpinner(false)
+	cv.focus = cv.input
+	return cv.input.Enable()
 }
 
 func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	needsRecalc := false
-
-	// Disabled as too noisy:
-	// slog.Trace().Str("type", fmt.Sprintf("%T", msg)).Interface("message", msg).Msg("Body Update")
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -73,31 +75,22 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cv.input.SetWidth(cv.width)
 		needsRecalc = true
 
-	case tea.KeyMsg:
-		if cv.modal {
-			return cv, nil
-		}
-
-		cmd := cv.updateInput(msg)
-		return cv, cmd
-
-	case ModalChangeMsg:
-		cv.modal = msg.Modal
-		if msg.Modal {
-			cv.input.Disable()
-		} else {
-			cv.input.Enable()
-		}
-
+	case RequestToolAuthtMsg:
+		cv.focus = NewToolAuthPrompt(msg.Name, msg.Preview, false, WithAuth(func(allow bool) tea.Cmd {
+			return tea.Batch(msg.OnAuth(allow), Dispatch(EndToolAuthRequestMsg{}))
+		}))
 		return cv, nil
 
+	case EndToolAuthRequestMsg:
+		cv.focus = cv.input
+		return cv, cv.input.Tick()
+
 	case BeginTurnMsg:
-		cv.busy = true
-		return cv, cv.input.SetSpinner(true)
+		return cv, cv.input.Disable()
 
 	case EndTurnMsg:
-		cv.busy = false
-		return cv, cv.input.SetSpinner(false)
+		cv.input.Enable()
+		return cv, cv.input.Enable()
 
 	case LiveRoundUpdatedMsg:
 		cv.updateOverlay()
@@ -111,7 +104,12 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cmd
 	})
 	cb.Collect(func() (cmd tea.Cmd) {
-		return cv.updateInput(msg)
+		if cv.focus == nil {
+			return nil
+		}
+
+		cv.focus, cmd = cv.focus.Update(msg)
+		return cmd
 	})
 
 	if needsRecalc {
@@ -126,7 +124,10 @@ func (cv *ChatView) View() string {
 	if cv.lineCount > 0 {
 		blocks = append(blocks, cv.vp.View())
 	}
-	blocks = append(blocks, cv.input.View())
+
+	if cv.focus != nil {
+		blocks = append(blocks, cv.focus.View())
+	}
 	return strings.Join(blocks, "\n")
 }
 
@@ -146,12 +147,6 @@ func (cv *ChatView) handleSubmit(text string) tea.Cmd {
 
 func (cv *ChatView) handleCancel() tea.Cmd {
 	return cv.emit(CancelTurnIntent{})
-}
-
-func (cv *ChatView) updateInput(msg tea.Msg) tea.Cmd {
-	mi, cmd := cv.input.Update(msg)
-	cv.input = mi.(*InputArea)
-	return cmd
 }
 
 func (cv *ChatView) updateOverlay() {
@@ -187,14 +182,22 @@ func (cv *ChatView) recalcLayout() {
 		return
 	}
 
-	inputH := cv.input.Height()
+	inputH := 0
+	if cv.focus != nil {
+		type heightAware interface{ Height() int }
+		if h, ok := cv.focus.(heightAware); ok {
+			inputH = h.Height()
+		} else {
+			inputH = CountLines(cv.focus.View())
+		}
+	} else {
+		inputH = cv.input.Height()
+	}
+
 	maxBodyH := max(0, cv.height-inputH)
 	// Grow viewport only as content grows, up to available space
 	lines := cv.lineCount
 	bodyH := min(maxBodyH, lines)
-	if cv.modal {
-		bodyH = min(max(bodyH, 20), maxBodyH)
-	}
 
 	cv.vp.Width = cv.width
 	cv.vp.Height = bodyH
@@ -203,7 +206,6 @@ func (cv *ChatView) recalcLayout() {
 	slog.Debug("Layout recalculated",
 		"size.w", cv.width,
 		"size.h", cv.height,
-		"modal", cv.modal,
 		"body.height", bodyH,
 		"input.height", inputH,
 		"input.line_count", func() int {

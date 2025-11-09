@@ -33,14 +33,6 @@ func (StatsIntent) isIntent()         {}
 func (PromptsListIntent) isIntent()   {}
 func (PromptsReloadIntent) isIntent() {}
 
-// Events is a narrow sink for UI-facing events.
-type Events interface {
-	BeginTurn()
-	EndTurn()
-	ToolAuthRequest(name, preview string, respond func(allowed bool))
-	CloseModal()
-}
-
 // AppUI hides Bubble Tea details while exposing a stable facade.
 type AppUI struct {
 	p       *tea.Program
@@ -136,7 +128,7 @@ func (u *AppUI) Run(ctx context.Context) error {
 }
 
 // Events returns the event sink adapters use to forward domain/UI events.
-func (u *AppUI) Events() Events { return u.sink }
+func (u *AppUI) Events() *eventSink { return u.sink }
 
 // Intents returns a channel of user intents emitted by the TUI.
 func (u *AppUI) Intents() <-chan Intent { return u.intents }
@@ -145,25 +137,26 @@ func (u *AppUI) Intents() <-chan Intent { return u.intents }
 type eventSink struct{ p *tea.Program }
 
 func (e *eventSink) BeginTurn() {
-	SendBeginTurn(e.p)
+	e.p.Send(BeginTurnMsg{})
 }
 
 func (e *eventSink) EndTurn() {
-	SendEndTurn(e.p)
+	e.p.Send(EndTurnMsg{})
 }
 
-func (e *eventSink) ToolAuthRequest(name, preview string, respond func(allowed bool)) {
-	SendToolAuthRequest(e.p, name, preview, func(allowed bool) tea.Cmd {
-		if respond != nil {
-			respond(allowed)
-		}
+func (e *eventSink) RequestToolAuth(name, preview string, respond func(allowed bool)) {
+	if respond == nil {
+		return
+	}
+
+	e.p.Send(RequestToolAuthtMsg{Name: name, Preview: preview, OnAuth: func(allowed bool) tea.Cmd {
+		respond(allowed)
 		return nil
-	})
+	}})
 }
-
-func (e *eventSink) CloseModal() { CloseModal(e.p) }
-
-// no other event sink methods are required; transcript drives rendering
 
 // Close requests the Bubble Tea program to quit.
-func (u *AppUI) Close() { u.p.Quit() }
+func (u *AppUI) Close() {
+	u.model.Close()
+	u.p.Quit()
+}

@@ -16,9 +16,8 @@ import (
 // a hint line, and a textarea. It implements tea.Model and exposes Enable/Disable
 // to control interaction when a modal is active.
 type InputArea struct {
-	width   int
-	enabled bool
-	keymap  KeyMap
+	width  int
+	keymap KeyMap
 
 	ta textarea.Model
 	sp *spinner.Model
@@ -46,7 +45,6 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 	m := &InputArea{
 		keymap:   DefaultKeyMap(),
 		ta:       ta,
-		enabled:  true,
 		onSubmit: onSubmit,
 		onCancel: onCancel,
 	}
@@ -118,38 +116,48 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *InputArea) View() string {
 	header := m.header
-
-	if m.sp != nil {
-		// disabled -> waiting; enabled -> thinking
-		label := func() string {
-			if m.enabled {
-				return "Thinking"
-			}
-			return "Waiting"
-		}()
-
-		header = m.sp.View() + " " + label + "\n" + header
-		header = styleHeader.Render(header)
-		return header
-	}
-
 	input := ""
 	hint := ""
 
-	if m.enabled {
+	if m.sp == nil {
 		input = m.ta.View()
 		hint = m.helpInputLine()
+	} else {
+		header = header + "\n" + m.sp.View() + " Thinking"
+		header = styleHeader.Render(header)
+		return header
 	}
 
 	header = styleHeader.Render(header)
 	return strings.Join([]string{header, input, hint}, "\n")
 }
 
-// Enable allows interaction with the input area (used when no modal is shown).
-func (m *InputArea) Enable() { m.enabled = true }
+func (m *InputArea) Enable() tea.Cmd {
+	slog.Debug("Enabling input")
+	m.sp = nil
+	return nil
+}
 
-// Disable prevents interaction with the input area (used when a modal is shown).
-func (m *InputArea) Disable() { m.enabled = false }
+func (m *InputArea) Disable() tea.Cmd {
+	if m.sp != nil {
+		return m.sp.Tick
+	}
+
+	slog.Debug("Disabling input")
+	sp := spinner.New()
+	m.sp = &sp
+	m.sp.Spinner = spinner.Dot
+
+	return m.sp.Tick
+}
+
+func (m *InputArea) Tick() tea.Cmd {
+	if m.sp == nil {
+		return nil
+	}
+
+	return m.sp.Tick
+}
 
 // Value returns the current textarea content.
 func (m *InputArea) Value() string { return m.ta.Value() }
@@ -172,7 +180,7 @@ func (m *InputArea) SetWidth(w int) {
 }
 
 func (m *InputArea) isActive() bool {
-	return m.enabled && m.sp == nil
+	return m.sp == nil
 }
 
 func (m *InputArea) updateHeader() {
@@ -187,28 +195,6 @@ func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 	m.usage.tokens = tokens
 	m.usage.messages = messages
 	m.updateHeader()
-}
-
-// SetSpinner toggles spinner state; returns a command to start ticking when enabling.
-func (m *InputArea) SetSpinner(on bool) tea.Cmd {
-	if on {
-		if m.sp != nil {
-			return nil
-		}
-
-		slog.Debug("Enabling spinner", "on", on)
-		sp := spinner.New()
-		m.sp = &sp
-		m.sp.Spinner = spinner.Dot
-
-		return m.sp.Tick
-	} else if m.sp == nil {
-		return nil
-	}
-
-	slog.Debug("Disabling spinner", "on", on)
-	m.sp = nil
-	return nil
 }
 
 func (m *InputArea) helpInputLine() string {

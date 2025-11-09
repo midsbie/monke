@@ -10,13 +10,13 @@ type (
 	BeginTurnMsg struct{}
 	EndTurnMsg   struct{}
 
-	ToolAuthRequestMsg struct {
+	RequestToolAuthtMsg struct {
 		Name, Preview string
 		OnAuth        func(allowed bool) tea.Cmd
 	}
+	EndToolAuthRequestMsg struct{}
 
-	ModalChangeMsg struct{ Modal bool }
-	QuitMsg        struct{}
+	QuitMsg struct{}
 	// LiveRoundUpdatedMsg signals that the live round (assistant/tools) changed.
 	LiveRoundUpdatedMsg struct{}
 )

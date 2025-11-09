@@ -284,6 +284,10 @@ type TranscriptModel struct {
 	// id generation (epoch<<32 | seq)
 	epoch   uint32
 	nextSeq uint32
+
+	// lifecycle
+	closed    bool
+	closeOnce sync.Once
 }
 
 func NewTranscriptModel() *TranscriptModel {
@@ -299,6 +303,21 @@ type HistoryReader interface {
 	Snapshot(from, to int) []Entry
 	Last() Entry
 	Entries() []Entry
+}
+
+func (m *TranscriptModel) Close() {
+	m.closeOnce.Do(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+
+		// Flush any in-progress state into history before closing channels.
+		m.endTurn(types.StopReasonCancelled, time.Now())
+
+		close(m.committedEntries.ch)
+		close(m.activeRound.ch)
+
+		m.closed = true
+	})
 }
 
 // History exposes the committed transcript history reader.
@@ -322,6 +341,11 @@ func (m *TranscriptModel) MessageCounters() types.MessageCounters {
 }
 
 func (m *TranscriptModel) Reset() {
+	// No-op after close to avoid sending on closed channels
+	if m.closed {
+		slog.Debug("TranscriptModel.Reset called after Close; ignoring")
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -336,6 +360,11 @@ func (m *TranscriptModel) Reset() {
 }
 
 func (m *TranscriptModel) Apply(ev events.Event) {
+	// No-op after close to avoid sending on closed channels
+	if m.closed {
+		slog.Debug("TranscriptModel.Apply called after Close; ignoring", "event", ev)
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
