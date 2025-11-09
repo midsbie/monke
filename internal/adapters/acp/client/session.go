@@ -19,7 +19,6 @@ type ClientSessionAdapter struct {
 	id   string
 	tr   client.Transport
 	sess appclient.ClientSession
-	bus  appclient.EventBus
 }
 
 // NewClientSessionAdapter constructs a ClientSessionAdapter with a Gateway-wrapped app session.
@@ -30,7 +29,6 @@ func NewClientSessionAdapter(id string, tr client.Transport, fs appclient.FS) *C
 		id:   id,
 		tr:   tr,
 		sess: sess,
-		bus:  sess.Bus(),
 	}
 }
 
@@ -51,7 +49,7 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 	name := extractToolName(params.ToolCall)
 	preview := extractPreview(params.ToolCall)
 
-	if err := s.bus.Publish(events.NewToolAuthRequest(callID, name, preview)); err != nil {
+	if err := s.sess.Bus().Publish(events.NewToolAuthRequest(callID, name, preview)); err != nil {
 		return acp.RequestPermissionResponse{}, fmt.Errorf("failed to publish auth request: %w", err)
 	}
 
@@ -85,7 +83,7 @@ func (s *ClientSessionAdapter) SessionUpdate(ctx context.Context, params acp.Ses
 	}
 
 	for _, ev := range events {
-		s.bus.Publish(ev)
+		s.sess.Bus().Publish(ev)
 	}
 
 	return nil
