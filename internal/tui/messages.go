@@ -10,7 +10,7 @@ type (
 	BeginTurnMsg struct{}
 	EndTurnMsg   struct{}
 
-	RequestToolAuthtMsg struct {
+	RequestToolAuthMsg struct {
 		Name, Preview string
 		OnAuth        func(allowed bool) tea.Cmd
 	}

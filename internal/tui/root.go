@@ -7,8 +7,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// UI implements tea.Model, and manages the browser UI.
-type UI struct {
+// Root implements tea.Model, and is the UI orchestrator.
+type Root struct {
 	keymap KeyMap
 	chat   tea.Model
 
@@ -16,8 +16,8 @@ type UI struct {
 	onQuit func() tea.Cmd
 }
 
-func NewUI(chat *ChatView, opts ...UIOption) *UI {
-	m := &UI{
+func NewRoot(chat *Chat, opts ...RootOption) *Root {
+	m := &Root{
 		keymap: DefaultKeyMap(),
 		chat:   chat,
 	}
@@ -29,15 +29,15 @@ func NewUI(chat *ChatView, opts ...UIOption) *UI {
 	return m
 }
 
-type UIOption func(*UI)
+type RootOption func(*Root)
 
-func WithQuit(fn func() tea.Cmd) UIOption { return func(m *UI) { m.onQuit = fn } }
+func WithQuit(fn func() tea.Cmd) RootOption { return func(m *Root) { m.onQuit = fn } }
 
 // Init initialises the UI on program load.
-func (m *UI) Init() tea.Cmd { return m.chat.Init() }
+func (m *Root) Init() tea.Cmd { return m.chat.Init() }
 
 // Update handles event and manages internal state.
-func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch {
@@ -61,4 +61,4 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View applies and styling and handles rendering the view. It partly implements the tea.Model
 // interface.
-func (m *UI) View() string { return m.chat.View() }
+func (m *Root) View() string { return m.chat.View() }

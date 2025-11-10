@@ -13,7 +13,7 @@ import (
 
 const maxInputHeight = 10
 
-type ChatView struct {
+type Chat struct {
 	width, height int
 	input         *InputArea // input area component
 	model         *transcript.TranscriptModel
@@ -24,15 +24,15 @@ type ChatView struct {
 	focus tea.Model
 }
 
-type ChatViewOption func(*ChatView)
+type ChatOption func(*Chat)
 
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
-func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatViewOption {
-	return func(m *ChatView) { m.emit = fn }
+func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
+	return func(m *Chat) { m.emit = fn }
 }
 
-func NewChatView(rm *transcript.TranscriptModel, opts ...ChatViewOption) *ChatView {
-	m := &ChatView{
+func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
+	m := &Chat{
 		model: rm,
 	}
 
@@ -52,19 +52,19 @@ func NewChatView(rm *transcript.TranscriptModel, opts ...ChatViewOption) *ChatVi
 	return m
 }
 
-func (cv *ChatView) Init() tea.Cmd {
+func (cv *Chat) Init() tea.Cmd {
 	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
 	cv.focus = cv.input
 	return cv.input.Enable()
 }
 
-func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		cv.width = msg.Width
 		cv.height = msg.Height
 
-	case RequestToolAuthtMsg:
+	case RequestToolAuthMsg:
 		cv.focus = NewToolAuthPrompt(msg.Name, msg.Preview, false, WithAuth(func(allow bool) tea.Cmd {
 			return tea.Batch(msg.OnAuth(allow), Dispatch(EndToolAuthRequestMsg{}))
 		}))
@@ -98,7 +98,7 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return cv, cb.Batch()
 }
 
-func (cv *ChatView) View() string {
+func (cv *Chat) View() string {
 	blocks := make([]string, 0, 2)
 	s := cv.buildOverlay()
 	if s != "" {
@@ -114,7 +114,7 @@ func (cv *ChatView) View() string {
 	return strings.Join(blocks, "\n")
 }
 
-func (cv *ChatView) handleSubmit(text string) tea.Cmd {
+func (cv *Chat) handleSubmit(text string) tea.Cmd {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return nil
@@ -132,12 +132,12 @@ func (cv *ChatView) handleSubmit(text string) tea.Cmd {
 	return cv.emit(SubmitTextIntent{Text: s})
 }
 
-func (cv *ChatView) handleCancel() tea.Cmd {
+func (cv *Chat) handleCancel() tea.Cmd {
 	return cv.emit(CancelTurnIntent{})
 }
 
 // buildOverlay constructs the live overlay from assistant stream and active tools.
-func (cv *ChatView) buildOverlay() string {
+func (cv *Chat) buildOverlay() string {
 	var prev transcript.Entry
 	ov := strings.Builder{}
 	if asst, ok := cv.model.Round().AssistantResponse(); ok {

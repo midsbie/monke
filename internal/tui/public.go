@@ -45,14 +45,14 @@ type AppUI struct {
 func New(m *transcript.TranscriptModel) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 
-	chat := NewChatView(m, WithIntentEmitter(func(in Intent) tea.Cmd {
+	chat := NewChat(m, WithIntentEmitter(func(in Intent) tea.Cmd {
 		return func() tea.Msg {
 			intents <- in
 			return nil
 		}
 	}))
 
-	ui := NewUI(chat, WithQuit(func() tea.Cmd {
+	ui := NewRoot(chat, WithQuit(func() tea.Cmd {
 		return tea.Batch(
 			func() tea.Msg { intents <- QuitIntent{}; return nil },
 			tea.Quit,
@@ -150,7 +150,7 @@ func (e *eventSink) RequestToolAuth(name, preview string, respond func(allowed b
 		return
 	}
 
-	e.p.Send(RequestToolAuthtMsg{Name: name, Preview: preview, OnAuth: func(allowed bool) tea.Cmd {
+	e.p.Send(RequestToolAuthMsg{Name: name, Preview: preview, OnAuth: func(allowed bool) tea.Cmd {
 		respond(allowed)
 		return nil
 	}})
