@@ -63,8 +63,6 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		cv.width = msg.Width
 		cv.height = msg.Height
-		// Ensure input width is set before layout recalculation
-		cv.input.SetWidth(cv.width)
 
 	case RequestToolAuthtMsg:
 		cv.focus = NewToolAuthPrompt(msg.Name, msg.Preview, false, WithAuth(func(allow bool) tea.Cmd {
@@ -80,7 +78,6 @@ func (cv *ChatView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cv, cv.input.Disable()
 
 	case EndTurnMsg:
-		cv.input.Enable()
 		return cv, cv.input.Enable()
 
 	case LiveRoundUpdatedMsg:

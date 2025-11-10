@@ -39,7 +39,6 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 	ta.ShowLineNumbers = false
 	ta.SetWidth(80)
 	ta.SetHeight(1)
-	ta.MaxHeight = maxInputHeight
 
 	keymap := DefaultKeyMap()
 	ta.KeyMap.WordBackward = keymap.WordBackward
@@ -62,15 +61,15 @@ func (m *InputArea) Init() tea.Cmd { return nil }
 
 func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
+	lo := 0
 
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = t.Width
 		m.ta.SetWidth(t.Width)
-		return m, nil
 
 	case tea.KeyMsg:
-		if !m.isActive() {
+		if m.sp != nil {
 			switch {
 			case key.Matches(t, m.keymap.Cancel):
 				if m.onCancel != nil {
@@ -85,9 +84,7 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch {
 		case key.Matches(t, m.keymap.InsertNewline):
-			// Must preempt height increase or the newline will not be visible.
-			m.ta.SetHeight(m.ta.LineCount() + 1)
-			// m.ta.InsertString("\n")
+			lo = 1
 
 		case key.Matches(t, m.keymap.Cancel):
 			m.ta.Reset()
@@ -100,15 +97,11 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-
-		var cmd tea.Cmd
-		m.ta, cmd = m.ta.Update(t)
-		// Setting the height to the current line count makes it auto-expand; behavior is
-		// repeated for ctrl+j case.
-		m.ta.SetHeight(m.ta.LineCount())
-		return m, cmd
-
 	}
+
+	l := m.ta.LineCount()
+	m.ta.ShowLineNumbers = l > 1
+	m.ta.SetHeight(min(l+lo, maxInputHeight))
 
 	if m.sp != nil {
 		cb.Collect(func() (cmd tea.Cmd) {
@@ -116,6 +109,11 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return cmd
 		})
 	}
+
+	cb.Collect(func() (cmd tea.Cmd) {
+		m.ta, cmd = m.ta.Update(msg)
+		return cmd
+	})
 
 	return m, cb.Batch()
 }
@@ -174,22 +172,10 @@ func (m *InputArea) Reset() {
 	m.ta.SetHeight(1)
 }
 
-// InputHeight returns the current height of the component.
-func (m *InputArea) Height() int {
-	return 1 + min(maxInputHeight, max(1, m.ta.LineCount())) + 1
-}
-
-// LineCount returns the number of lines in the textarea.
-func (m *InputArea) LineCount() int { return m.ta.LineCount() }
-
 // SetWidth sets the width of the input area and textarea.
 func (m *InputArea) SetWidth(w int) {
 	m.width = w
 	m.ta.SetWidth(w)
-}
-
-func (m *InputArea) isActive() bool {
-	return m.sp == nil
 }
 
 func (m *InputArea) updateHeader() {
