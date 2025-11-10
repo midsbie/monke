@@ -40,10 +40,16 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 	ta.SetWidth(80)
 	ta.SetHeight(1)
 	ta.MaxHeight = maxInputHeight
+
+	keymap := DefaultKeyMap()
+	ta.KeyMap.WordBackward = keymap.WordBackward
+	ta.KeyMap.WordForward = keymap.WordForward
+	ta.KeyMap.InsertNewline = keymap.InsertNewline
+
 	ta.Focus()
 
 	m := &InputArea{
-		keymap:   DefaultKeyMap(),
+		keymap:   keymap,
 		ta:       ta,
 		onSubmit: onSubmit,
 		onCancel: onCancel,
@@ -78,10 +84,10 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch {
-		case key.Matches(t, m.keymap.Newline):
+		case key.Matches(t, m.keymap.InsertNewline):
 			// Must preempt height increase or the newline will not be visible.
 			m.ta.SetHeight(m.ta.LineCount() + 1)
-			m.ta.InsertString("\n")
+			// m.ta.InsertString("\n")
 
 		case key.Matches(t, m.keymap.Cancel):
 			m.ta.Reset()
@@ -203,7 +209,7 @@ func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 func (m *InputArea) helpInputLine() string {
 	parts := []string{
 		helpItem(m.keymap.Submit.Help().Key, "submit"),
-		helpItem(m.keymap.Newline.Help().Key, "newline"),
+		helpItem(m.keymap.InsertNewline.Help().Key, "newline"),
 		helpItem(m.keymap.Cancel.Help().Key, "clear"),
 		helpItem(m.keymap.Quit.Help().Key, "quit"),
 	}
