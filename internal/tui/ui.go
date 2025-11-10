@@ -1,9 +1,10 @@
 package tui
 
 import (
+	"log/slog"
+
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
-	"log/slog"
 )
 
 // UI implements tea.Model, and manages the browser UI.
@@ -45,9 +46,11 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case QuitMsg:
-		slog.Debug("Quit message received")
 		if m.onQuit != nil {
+			slog.Info("Quit message received")
 			return m, m.onQuit()
+		} else {
+			slog.Warn("Quit message received but no handler set")
 		}
 	}
 
