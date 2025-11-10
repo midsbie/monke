@@ -14,11 +14,10 @@ import (
 const maxInputHeight = 10
 
 type Chat struct {
-	width, height int
-	input         *InputArea // input area component
-	model         *transcript.TranscriptModel
-	emit          func(Intent) tea.Cmd
-	renderer      transcriptRenderer
+	input    *InputArea // input area component
+	model    *transcript.TranscriptModel
+	emit     func(Intent) tea.Cmd
+	renderer transcriptRenderer
 	// focus holds an inline, focused component (e.g., ToolAuthPrompt) which
 	// takes over input and hint rendering when present.
 	focus tea.Model
@@ -60,10 +59,6 @@ func (cv *Chat) Init() tea.Cmd {
 
 func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		cv.width = msg.Width
-		cv.height = msg.Height
-
 	case RequestToolAuthMsg:
 		cv.focus = NewToolAuthPrompt(msg.Name, msg.Preview, false, WithAuth(func(allow bool) tea.Cmd {
 			return tea.Batch(msg.OnAuth(allow), Dispatch(EndToolAuthRequestMsg{}))
