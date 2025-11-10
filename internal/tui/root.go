@@ -33,10 +33,8 @@ type RootOption func(*Root)
 
 func WithQuit(fn func() tea.Cmd) RootOption { return func(m *Root) { m.onQuit = fn } }
 
-// Init initialises the UI on program load.
 func (m *Root) Init() tea.Cmd { return m.chat.Init() }
 
-// Update handles event and manages internal state.
 func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
@@ -59,6 +57,4 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// View applies and styling and handles rendering the view. It partly implements the tea.Model
-// interface.
 func (m *Root) View() string { return m.chat.View() }
