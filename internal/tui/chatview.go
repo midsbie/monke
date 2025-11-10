@@ -141,22 +141,26 @@ func (cv *ChatView) handleCancel() tea.Cmd {
 
 // buildOverlay constructs the live overlay from assistant stream and active tools.
 func (cv *ChatView) buildOverlay() string {
-	var parts []string
 	var prev transcript.Entry
-	if asst, ok := cv.model.Round().AssistantResponse(); ok && strings.TrimSpace(asst) != "" {
-		ae := transcript.NewAssistant(0, strings.TrimSpace(asst), time.Now())
-		parts = append(parts, cv.renderer.Render(ae, prev))
-		prev = ae
+	ov := strings.Builder{}
+	if asst, ok := cv.model.Round().AssistantResponse(); ok {
+		s := strings.TrimSpace(asst)
+		if s != "" {
+			ae := transcript.NewAssistant(0, s, time.Now())
+			ov.WriteString(cv.renderer.Render(ae, prev))
+			prev = ae
+		}
 	}
 
-	for _, e := range cv.model.Round().Tools() {
-		parts = append(parts, cv.renderer.Render(e, prev))
-		prev = e
+	t := cv.model.Round().Tools()
+	if len(t) > 0 {
+		for _, e := range t {
+			ov.WriteString(cv.renderer.Render(e, prev))
+			prev = e
+		}
+
+		ov.WriteString(styleToolSectionEnd.Render(""))
 	}
 
-	content := strings.Join(parts, "\n")
-	if content == "" {
-		return ""
-	}
-	return content + "\n"
+	return ov.String()
 }

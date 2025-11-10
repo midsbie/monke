@@ -41,14 +41,14 @@ var (
 	styleBullet = lipgloss.NewStyle().PaddingRight(1)
 
 	// Tool line atoms
-	styleToolSection    = lipgloss.NewStyle().PaddingLeft(2)
-	styleToolSectionEnd = lipgloss.NewStyle().PaddingTop(1)
-	styleToolName       = lipgloss.NewStyle().Bold(true)
-	styleToolSummary    = lipgloss.NewStyle().Foreground(cInfo)
-	styleToolDuration   = lipgloss.NewStyle().Foreground(cMuted)
-	styleToolPreview    = lipgloss.NewStyle().Foreground(cAccent).PaddingLeft(2)
-	styleToolOutput     = lipgloss.NewStyle().Foreground(cMuted).
-				Margin(0, 0, 0, 3) // indent under bullet
+	styleToolSection      = lipgloss.NewStyle().Padding(0, 0, 0, 2)
+	styleToolSectionBegin = styleToolSection.PaddingTop(1)
+	styleToolSectionEnd   = styleToolSection.PaddingTop(1)
+	styleToolName         = lipgloss.NewStyle().Bold(true)
+	styleToolSummary      = lipgloss.NewStyle().Foreground(cInfo)
+	styleToolDuration     = lipgloss.NewStyle().Foreground(cMuted)
+	styleToolPreview      = lipgloss.NewStyle().Foreground(cAccent).Padding(1, 0, 0, 2)
+	styleToolOutput       = lipgloss.NewStyle().Foreground(cMuted).Padding(1, 0, 0, 4)
 
 	styleToolDone     = lipgloss.NewStyle().Foreground(cOK)
 	styleToolCanceled = lipgloss.NewStyle().Foreground(cErr)

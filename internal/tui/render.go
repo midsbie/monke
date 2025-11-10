@@ -169,6 +169,10 @@ func (r *transcriptRenderer) RenderAssistantChunk(v string) string {
 
 func (r *transcriptRenderer) style(ce transcript.Entry, le transcript.Entry) lipgloss.Style {
 	if _, ok := ce.(transcript.Tool); ok {
+		if _, wasTool := le.(transcript.Tool); wasTool {
+			return styleToolSectionBegin
+		}
+
 		return styleToolSection
 	}
 
@@ -208,11 +212,17 @@ func (r *transcriptRenderer) renderTool(v transcript.Tool) string {
 	}
 }
 
-func (r *transcriptRenderer) renderToolPending(v transcript.Tool) string  { return r.renderToolLine(v) }
-func (r *transcriptRenderer) renderToolRunning(v transcript.Tool) string  { return r.renderToolLine(v) }
-func (r *transcriptRenderer) renderToolComplete(v transcript.Tool) string { return r.renderToolLine(v) }
+func (r *transcriptRenderer) renderToolPending(v transcript.Tool) string {
+	return r.renderToolExecution(v)
+}
+func (r *transcriptRenderer) renderToolRunning(v transcript.Tool) string {
+	return r.renderToolExecution(v)
+}
+func (r *transcriptRenderer) renderToolComplete(v transcript.Tool) string {
+	return r.renderToolExecution(v)
+}
 
-func (r *transcriptRenderer) renderToolLine(v transcript.Tool) string {
+func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
 	bullet := styleBullet.Render("•")
 
 	var head StringBuilder
@@ -235,14 +245,13 @@ func (r *transcriptRenderer) renderToolLine(v transcript.Tool) string {
 	sb.Write(RenderHorizontal(bullet, head.String()))
 
 	if v.Preview != "" {
-		sb.Write("\n")
 		sb.Write(styleToolPreview.Render(v.Preview))
 	}
 
 	if out := strings.TrimRight(v.Output, "\n"); out != "" {
-		sb.Write("\n")
 		sb.Write(styleToolOutput.Render(out))
 	}
+
 	return sb.String()
 }
 
