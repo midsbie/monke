@@ -103,9 +103,9 @@ func (u *AppUI) Run(ctx context.Context) error {
 			// Why print directly here?
 			//
 			// Historically we posted a custom HistoryPrintMsg to the program and had
-			// ChatView turn it into a tea.Printf command returned from Update.  Bubble
-			// Tea executes batch commands concurrently (see Program.execBatchMsg), so
-			// two Printf commands could complete out of order under load.  On some rare
+			// Chat turn it into a tea.Printf command returned from Update.  Bubble Tea
+			// executes batch commands concurrently (see Program.execBatchMsg), so two
+			// Printf commands could complete out of order under load.  On some rare
 			// occasions, that race rendered content out of order.
 			//
 			// By printing directly from this goroutine via Program.Printf, we avoid

@@ -23,6 +23,8 @@ type MenuItemSelectedMsg struct {
 
 // MenuList is a numbered list widget with keyboard navigation
 type MenuList struct {
+	Vertical bool
+
 	items    []MenuItem
 	selected int
 }
@@ -65,8 +67,15 @@ func (ml *MenuList) Update(msg tea.Msg) (*MenuList, tea.Cmd) {
 	return ml, nil
 }
 
-// View renders the numbered list with optional status line
 func (ml *MenuList) View() string {
+	if ml.Vertical {
+		return ml.renderVertical()
+	}
+
+	return ml.renderHorizontal()
+}
+
+func (ml *MenuList) renderVertical() string {
 	lines := make([]string, 0, len(ml.items)*2+2)
 	var status string
 
@@ -84,6 +93,38 @@ func (ml *MenuList) View() string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+func (ml *MenuList) renderHorizontal() string {
+	parts := make([]string, 0, len(ml.items))
+	for i, opt := range ml.items {
+		sel := i == ml.selected
+		var style lipgloss.Style
+		if sel {
+			style = styleOptionActive
+		} else {
+			style = styleOption
+		}
+
+		key := strconv.Itoa(i + 1)
+		part := RenderHorizontal(ml.helpListKey(key), " ", style.Render(opt.Label))
+		parts = append(parts, part)
+	}
+
+	// Use a single space as separator; individual option styles already add
+	// right margin for breathing room.
+	return strings.Join(parts, " ")
+}
+
+// StatusLine returns the description of the selected item rendered with the
+// status style. Returns an empty string when there's no description.
+func (ml *MenuList) StatusLine() string {
+	if ml.selected >= 0 && ml.selected < len(ml.items) {
+		if s := ml.items[ml.selected].Description; s != "" {
+			return styleOptionStatus.Render(s)
+		}
+	}
+	return ""
 }
 
 // Selected returns the currently selected index

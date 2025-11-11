@@ -15,8 +15,8 @@ const (
 const maxAuthPreviewLines = 6
 
 // ToolAuthPrompt is an inline, focused component to authorize a tool call.
-// It is intentionally compact and suitable to be rendered within ChatView
-// instead of via a modal overlay.
+// It is intentionally compact and suitable to be rendered within Chat instead of via a modal
+// overlay.
 type ToolAuthPrompt struct {
 	width   int
 	height  int
@@ -91,14 +91,7 @@ func (m *ToolAuthPrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// Height reports the number of lines rendered by the prompt. This is used by
-// ChatView layout to compute the remaining viewport height.
-func (m *ToolAuthPrompt) Height() int {
-	return CountLines(m.View())
-}
-
 func (m *ToolAuthPrompt) View() string {
-	// Compact inline rendering: single-line header, clamped preview, options, hint
 	header := styleSectionHd.Render("Authorize ") + styleToolName.Render(strings.ToLower(m.title))
 
 	cmd := styleCommandPreview.Render(func() string {
@@ -109,22 +102,24 @@ func (m *ToolAuthPrompt) View() string {
 		return "(no preview)"
 	}())
 
-	hint := []string{
+	body := []string{
+		header,
+		cmd,
+		m.menuList.View(),
+	}
+
+	if status := m.menuList.StatusLine(); status != "" {
+		body = append(body, status)
+	}
+
+	hints := []string{
 		helpCombo([]string{"1", "2", "3"}, "choose"),
 		helpCombo([]string{"TAB", "S-Tab", "up", "down"}, "select"),
 		helpItem("RET", "confirm"),
 		helpItem("ESC", "deny"),
 	}
-	hintLine := strings.Join(hint, "   ")
+	body = append(body, strings.Join(hints, "   "))
 
-	// Minimal blank lines to suit inline presentation
-	body := []string{
-		header,
-		cmd,
-		styleSectionHd.Render("Options:"),
-		m.menuList.View(),
-		hintLine,
-	}
 	return strings.Join(body, "\n")
 }
 
