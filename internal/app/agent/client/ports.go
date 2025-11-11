@@ -55,10 +55,16 @@ type FilesPort interface {
 	Write(ctx context.Context, path string, data []byte) error
 }
 
+// AuthorizationDecision captures a user's decision for a tool call.
+type AuthorizationDecision struct {
+	Allow    bool
+	Remember bool
+}
+
 // AuthPort coordinates tool authorization prompts.
 type AuthPort interface {
-	Begin(callID, name, preview string) (<-chan bool, func())
-	Respond(callID string, allow bool) bool
+	Begin(callID, name, preview string) (<-chan AuthorizationDecision, func())
+	Respond(callID string, d AuthorizationDecision) bool
 }
 
 // FS is the lower-level file system dependency for FilesPort.

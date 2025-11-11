@@ -80,7 +80,7 @@ func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, er
 		return nil, fmt.Errorf("failed to create session factory: %w", err)
 	}
 
-	store := serveradapter.NewStore(factory)
+	store := serveradapter.NewStore(factory, &conf, ws)
 	srv := server.NewServer(in, out, store)
 	slog.Info("Stdio server created, ready to accept connections")
 

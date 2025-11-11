@@ -94,6 +94,8 @@ type AgentConfig struct {
 
 type ToolsConfig struct {
 	Policy ToolsPolicy `yaml:"policy"`
+	// Optional per-tool policies
+	RunCommand *RunCommandPolicy `yaml:"run_command"`
 }
 
 type ToolsPolicy struct {
@@ -105,6 +107,18 @@ type ToolsPolicy struct {
 type ToolsRememberPolicy struct {
 	Enabled bool   `yaml:"enabled"`
 	Scope   string `yaml:"scope"` // session | workspace
+}
+
+// RunCommandPolicy controls authorization for the RUN_COMMAND tool.
+type RunCommandPolicy struct {
+	Allow PatternSet `yaml:"allow"`
+	Deny  PatternSet `yaml:"deny"`
+}
+
+// PatternSet holds command names and regex patterns to match.
+type PatternSet struct {
+	Commands []string `yaml:"commands"`
+	Patterns []string `yaml:"patterns"`
 }
 
 type TUIConfig struct {
@@ -267,6 +281,11 @@ func (c *Config) finalizeAndValidate() error {
 	case TUIThemeAuto:
 	default:
 		return fmt.Errorf("invalid tui.theme: %q", c.TUI.Theme)
+	}
+
+	// Tools policy: normalize empty RunCommand
+	if c.Tools.RunCommand == nil {
+		c.Tools.RunCommand = &RunCommandPolicy{}
 	}
 
 	return nil

@@ -7,22 +7,22 @@ import (
 // authPort coordinates tool authorization requests and responses.
 type authPort struct {
 	mu      sync.RWMutex
-	pending map[string]chan bool // callID → response channel
+	pending map[string]chan AuthorizationDecision // callID => response channel
 }
 
 func newAuthPort() AuthPort {
 	return &authPort{
-		pending: make(map[string]chan bool),
+		pending: make(map[string]chan AuthorizationDecision),
 	}
 }
 
 // Begin registers a pending authorization request and returns a channel
 // that will receive the user's decision.
-func (a *authPort) Begin(callID, name, preview string) (<-chan bool, func()) {
+func (a *authPort) Begin(callID, name, preview string) (<-chan AuthorizationDecision, func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	ch := make(chan bool, 1)
+	ch := make(chan AuthorizationDecision, 1)
 	a.pending[callID] = ch
 
 	cancel := func() {
@@ -39,7 +39,7 @@ func (a *authPort) Begin(callID, name, preview string) (<-chan bool, func()) {
 
 // Respond delivers the user's authorization decision for a pending request.
 // Returns true if the request was found and answered, false otherwise.
-func (a *authPort) Respond(callID string, allow bool) bool {
+func (a *authPort) Respond(callID string, d AuthorizationDecision) bool {
 	a.mu.RLock()
 	ch, ok := a.pending[callID]
 	a.mu.RUnlock()
@@ -49,7 +49,7 @@ func (a *authPort) Respond(callID string, allow bool) bool {
 	}
 
 	select {
-	case ch <- allow:
+	case ch <- d:
 		a.mu.Lock()
 		close(ch)
 		delete(a.pending, callID)

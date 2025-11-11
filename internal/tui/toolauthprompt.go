@@ -24,12 +24,12 @@ type ToolAuthPrompt struct {
 	preview string
 
 	menuList *MenuList
-	onAuth   func(allow bool) tea.Cmd
+	onAuth   func(allow bool, remember bool) tea.Cmd
 }
 
 type ToolAuthPromptOption func(*ToolAuthPrompt)
 
-func WithAuth(fn func(allow bool) tea.Cmd) ToolAuthPromptOption {
+func WithAuth(fn func(allow bool, remember bool) tea.Cmd) ToolAuthPromptOption {
 	return func(m *ToolAuthPrompt) { m.onAuth = fn }
 }
 
@@ -69,20 +69,20 @@ func (m *ToolAuthPrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case MenuItemSelectedMsg:
 		switch t.ID {
 		case taAuthorize:
-			return m.respond(true)
+			return m.respond(true, false)
 		case taAuthorizeRemember:
-			return m.respond(true)
+			return m.respond(true, true)
 		case taDeny:
-			return m.respond(false)
+			return m.respond(false, false)
 		}
 		return m, nil
 
 	case tea.KeyMsg:
 		switch t.String() {
 		case "y", "a":
-			return m.respond(true)
+			return m.respond(true, false)
 		case "n", "esc":
-			return m.respond(false)
+			return m.respond(false, false)
 		}
 	}
 
@@ -123,10 +123,10 @@ func (m *ToolAuthPrompt) View() string {
 	return strings.Join(body, "\n")
 }
 
-func (m *ToolAuthPrompt) respond(allow bool) (*ToolAuthPrompt, tea.Cmd) {
+func (m *ToolAuthPrompt) respond(allow bool, remember bool) (*ToolAuthPrompt, tea.Cmd) {
 	cmds := []tea.Cmd{}
 	if m.onAuth != nil {
-		cmds = append(cmds, m.onAuth(allow))
+		cmds = append(cmds, m.onAuth(allow, remember))
 	}
 	return m, tea.Batch(cmds...)
 }

@@ -33,6 +33,9 @@ type AuthorizationResult struct {
 	Status ToolAuthStatus
 	Reason string // human-readable, for logs/UI
 	Err    error  // non-nil only for *_Error statuses
+	// Remember indicates the decision should be remembered for future calls
+	// with the same subject (scope controlled by policy/orchestrator).
+	Remember bool
 }
 
 func (r AuthorizationResult) IsApproved() bool { return r.Status == ToolAuthApproved }

@@ -58,13 +58,16 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 	defer cancel()
 
 	select {
-	case allow, ok := <-respCh:
+	case decision, ok := <-respCh:
 		if !ok {
 			return acp.RequestPermissionResponse{}, fmt.Errorf("authorization cancelled")
 		}
 
 		outcome := func() acp.RequestPermissionOutcome {
-			if allow {
+			if decision.Allow {
+				if decision.Remember {
+					return acp.NewRequestPermissionOutcomeSelected("approve_always")
+				}
 				return acp.NewRequestPermissionOutcomeSelected("approve")
 			}
 			return acp.NewRequestPermissionOutcomeSelected("deny")

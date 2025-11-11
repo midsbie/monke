@@ -172,9 +172,9 @@ func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, model *transcr
 
 			// Special case for handling authorization requests
 			case events.ToolAuthRequestEvent:
-				ui.Events().RequestToolAuth(ev.Name, ev.Preview, func(allow bool) {
+				ui.Events().RequestToolAuth(ev.Name, ev.Preview, func(allow bool, remember bool) {
 					if ctx.Err() == nil {
-						c.sess.Auth().Respond(ev.CallID, allow)
+						c.sess.Auth().Respond(ev.CallID, appclient.AuthorizationDecision{Allow: allow, Remember: remember})
 					}
 				})
 

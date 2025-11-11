@@ -145,13 +145,13 @@ func (e *eventSink) EndTurn() {
 	e.p.Send(EndTurnMsg{})
 }
 
-func (e *eventSink) RequestToolAuth(name, preview string, respond func(allowed bool)) {
+func (e *eventSink) RequestToolAuth(name, preview string, respond func(allowed bool, remember bool)) {
 	if respond == nil {
 		return
 	}
 
-	e.p.Send(RequestToolAuthMsg{Name: name, Preview: preview, OnAuth: func(allowed bool) tea.Cmd {
-		respond(allowed)
+	e.p.Send(RequestToolAuthMsg{Name: name, Preview: preview, OnAuth: func(allowed bool, remember bool) tea.Cmd {
+		respond(allowed, remember)
 		return nil
 	}})
 }

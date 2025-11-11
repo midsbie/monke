@@ -49,6 +49,11 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview
 				Kind:     acpsdk.PermissionOptionKindAllowOnce,
 			},
 			{
+				OptionId: "approve_always",
+				Name:     "Approve and remember",
+				Kind:     acpsdk.PermissionOptionKindAllowAlways,
+			},
+			{
 				OptionId: "deny",
 				Name:     "Deny",
 				Kind:     acpsdk.PermissionOptionKindRejectOnce,
@@ -71,10 +76,9 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview
 		// User selected an option
 		switch resp.Outcome.Selected.OptionId {
 		case "approve":
-			return agent.AuthorizationResult{
-				Status: agent.ToolAuthApproved,
-				Reason: "user approved",
-			}, nil
+			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "user approved"}, nil
+		case "approve_always":
+			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "user approved (remember)", Remember: true}, nil
 
 		case "deny":
 			return agent.AuthorizationResult{

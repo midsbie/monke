@@ -12,7 +12,7 @@ type (
 
 	RequestToolAuthMsg struct {
 		Name, Preview string
-		OnAuth        func(allowed bool) tea.Cmd
+		OnAuth        func(allowed bool, remember bool) tea.Cmd
 	}
 	EndToolAuthRequestMsg struct{}
 

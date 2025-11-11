@@ -6,6 +6,9 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	appagent "github.com/midsbie/monke/internal/app/agent"
+	"github.com/midsbie/monke/internal/authz"
+	"github.com/midsbie/monke/internal/config"
+	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/acp/server"
 )
 
@@ -19,11 +22,13 @@ type Store struct {
 	mu       sync.RWMutex
 	factory  appagent.SessionFactory
 	sessions map[string]server.ACPSession
+	cfg      *config.Config
+	ws       *workspace.Workspace
 }
 
 // NewStore constructs a new Store.
-func NewStore(factory appagent.SessionFactory) *Store {
-	return &Store{factory: factory, sessions: make(map[string]server.ACPSession)}
+func NewStore(factory appagent.SessionFactory, cfg *config.Config, ws *workspace.Workspace) *Store {
+	return &Store{factory: factory, sessions: make(map[string]server.ACPSession), cfg: cfg, ws: ws}
 }
 
 // Create creates a core session via the factory, wraps it in a transport-specific
@@ -32,7 +37,9 @@ func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessi
 	// Per-session sequencing for ordered updates and barriers
 	seq := newSeqState()
 	// Build per-session factories
-	af := &rpcAuthorizerFactory{conn: conn, seq: seq}
+	baseAF := &rpcAuthorizerFactory{conn: conn, seq: seq}
+	// Wrap with policy authorizer that can preempt prompts and remember decisions.
+	af := authz.NewFactory(baseAF, s.cfg, s.ws)
 	pf := &publisherFactory{seq: seq}
 
 	coreSess, err := s.factory.Create(ctx, af, pf)
