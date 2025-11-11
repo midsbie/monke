@@ -16,10 +16,15 @@ func (tu *CmdBuilder) Append(cmds ...tea.Cmd) {
 
 func (tu *CmdBuilder) Collect(pred func() tea.Cmd) {
 	cmd := pred()
-	tu.cmds = append(tu.cmds, cmd)
+	if cmd != nil {
+		tu.cmds = append(tu.cmds, cmd)
+	}
 }
 
 func (tu *CmdBuilder) Batch() tea.Cmd {
-	// Batch will take care of special cases like nil or single commands.
+	if len(tu.cmds) < 1 {
+		return nil
+	}
+
 	return tea.Batch(tu.cmds...)
 }
