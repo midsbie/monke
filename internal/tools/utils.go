@@ -12,13 +12,6 @@ func escapePath(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func truncateForPreview(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen] + "..."
-}
-
 func resolveFile(w *workspace.Workspace, file string) (workspace.Path, error) {
 	p, err := w.Resolve(file)
 	if err != nil {

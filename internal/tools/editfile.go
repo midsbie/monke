@@ -56,8 +56,8 @@ func (t *EditFileTool) HumanName() string          { return "Edit file" }
 func (t *EditFileTool) IsInternal() bool           { return false }
 func (t *EditFileTool) IsSafe() bool               { return false }
 
-// Preview computes and returns the diff that would result from running the tool.
-func (t *EditFileTool) Preview(ctx context.Context, args *Args) (string, error) {
+// PermissionText computes and returns the diff that would result from running the tool.
+func (t *EditFileTool) PermissionText(args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return "", err

@@ -44,8 +44,9 @@ type Provider interface {
 	// IsSafe indicates whether this tool is safe to run in non-sandboxed environments.
 	IsSafe() bool
 
-	// Preview generates a dry-run description for the provided args (no side effects).
-	Preview(ctx context.Context, args *Args) (string, error)
+	// PermissionText returns a human-readable description of what the tool will do
+	// for authorization prompts. Must be side-effect free and fast.
+	PermissionText(args *Args) (string, error)
 	// Run executes the tool with the provided arguments.
 	Run(ctx context.Context, args *Args) ToolResult
 }

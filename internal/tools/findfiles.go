@@ -62,7 +62,7 @@ func (t *FindFilesTool) HumanName() string          { return "Find files" }
 func (t *FindFilesTool) IsInternal() bool           { return false }
 func (t *FindFilesTool) IsSafe() bool               { return true }
 
-func (t *FindFilesTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *FindFilesTool) PermissionText(args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return "", err

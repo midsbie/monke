@@ -46,11 +46,11 @@ func runEditFile() {
 	commit  = "abcd1234"`,
 	})
 
-	r, err := t.Preview(context.Background(), a)
+	r, err := t.PermissionText(a)
 	if err != nil {
 		panic(err.Error())
 	}
-	fmt.Printf("Preview:\n----------------\n%s\n", r)
+	fmt.Printf("Permission text:\n----------------\n%s\n", r)
 
 	rt := t.Run(context.Background(), a)
 	fmt.Printf("\nRun:\n----------------\n")
@@ -95,15 +95,16 @@ func runCommand() {
 
 	t := tools.RunCommandTool{WS: ws}
 	a := tools.NewArgs(map[string]any{
-		"command": *cmd,
-		"workdir": ws.Root().Rel(),
+		"command":    *cmd,
+		"executable": "sh", // dev-only placeholder; production paths set real program
+		"workdir":    ws.Root().Rel(),
 	})
 
-	r, err := t.Preview(context.Background(), a)
+	r, err := t.PermissionText(a)
 	if err != nil {
 		panic(err.Error())
 	}
-	fmt.Printf("Preview:\n----------------\n%s\n", r)
+	fmt.Printf("Permission text:\n----------------\n%s\n", r)
 
 	rt := t.Run(context.Background(), a)
 	fmt.Printf("\nRun:\n----------------\n")

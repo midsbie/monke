@@ -244,8 +244,8 @@ func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
 	var sb StringBuilder
 	sb.Write(RenderHorizontal(bullet, head.String()))
 
-	if v.Preview != "" {
-		sb.Write(styleToolPreview.Render(v.Preview))
+	if v.PermissionText != "" {
+		sb.Write(styleToolPermissionText.Render(v.PermissionText))
 	}
 
 	if out := strings.TrimRight(v.Output, "\n"); out != "" {

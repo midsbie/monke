@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"sync"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -17,6 +18,11 @@ type Call struct {
 	provider Provider
 	args     *Args
 	schema   *schema.ToolCall
+
+	// memoized permission text
+	ptOnce sync.Once
+	ptStr  string
+	ptErr  error
 }
 
 // newCall constructs a Call. The schema pointer is kept for logging/event needs.
@@ -29,9 +35,22 @@ func (c *Call) Execute(ctx context.Context) ToolResult {
 	return c.provider.Run(ctx, c.args)
 }
 
-// Preview returns a dry-run description from the provider.
-func (c *Call) Preview(ctx context.Context) (string, error) {
-	return c.provider.Preview(ctx, c.args)
+// PermissionText returns a cached, human-readable description suitable for
+// authorization prompts. It memoizes the provider's PermissionText output.
+func (c *Call) PermissionText() (string, error) {
+	c.ptOnce.Do(func() {
+		c.ptStr, c.ptErr = c.provider.PermissionText(c.args)
+	})
+	return c.ptStr, c.ptErr
+}
+
+// SubjectVariant returns the subject variant when the provider implements
+// SubjectProvider; otherwise ok=false.
+func (c *Call) SubjectVariant() (string, bool) {
+	if sp, ok := c.provider.(SubjectProvider); ok {
+		return sp.SubjectVariant(c.args)
+	}
+	return "", false
 }
 
 // Provider returns the underlying ToolProvider.

@@ -208,19 +208,19 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		}
 
 		// Request authorization using the Authorizer interface
-		preview, err := call.Preview(t.ctx)
+		permissionText, err := call.PermissionText()
 		if err != nil {
-			logToolCall(callLogger, &tc, err, "tool.preview.error")
-			preview = fmt.Sprintf("Preview unavailable: %v", err)
+			logToolCall(callLogger, &tc, err, "tool.permissionText.error")
+			permissionText = fmt.Sprintf("Permission text unavailable: %v", err)
 		}
 
-		// Preparation succeeded; log args and preview at Debug level
+		// Preparation succeeded; log args and permissionText at Debug level
 		logToolCall(callLogger, &tc, "tool.prep.ok")
-		callLogger.Debug("tool.preview.ok",
-			"preview.len", len(preview),
-			"preview.preview", redact(preview, 160))
+		callLogger.Debug("tool.permissionText.ok",
+			"permissionText.len", len(permissionText),
+			"permissionText.text", redact(permissionText, 160))
 
-		authResult, err := t.auth.Authorize(t.ctx, call, preview)
+		authResult, err := t.auth.Authorize(t.ctx, call)
 		if err != nil {
 			logToolCall(callLogger, &tc, err, "tool.auth.error")
 
@@ -236,7 +236,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 		switch authResult.Status {
 		case ToolAuthApproved:
-			if !sendEvent(t.ctx, t.pub, toolStartEvent(call, preview)) {
+			if !sendEvent(t.ctx, t.pub, toolStartEvent(call, permissionText)) {
 				return true
 			}
 
@@ -320,8 +320,8 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 	return shouldTerminate
 }
 
-func toolStartEvent(call *tools.Call, preview string) events.ToolCallStartEvent {
-	return events.NewToolCallStart(call.ID(), call.HumanName(), preview)
+func toolStartEvent(call *tools.Call, permissionText string) events.ToolCallStartEvent {
+	return events.NewToolCallStart(call.ID(), call.HumanName(), permissionText)
 }
 
 func failedToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration) events.ToolResultEvent {

@@ -60,7 +60,7 @@ func (cv *Chat) Init() tea.Cmd {
 func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case RequestToolAuthMsg:
-		cv.focus = NewToolAuthPrompt(msg.Name, msg.Preview, false, WithAuth(func(allow bool, remember bool) tea.Cmd {
+		cv.focus = NewToolAuthPrompt(msg.Name, msg.PermissionText, false, WithAuth(func(allow bool, remember bool) tea.Cmd {
 			return tea.Batch(msg.OnAuth(allow, remember), Dispatch(EndToolAuthRequestMsg{}))
 		}))
 		return cv, nil

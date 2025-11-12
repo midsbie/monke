@@ -60,7 +60,7 @@ func (t *GrepRepoTool) HumanName() string          { return "Grep repository" }
 func (t *GrepRepoTool) IsInternal() bool           { return false }
 func (t *GrepRepoTool) IsSafe() bool               { return true }
 
-func (t *GrepRepoTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *GrepRepoTool) PermissionText(args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return "", err

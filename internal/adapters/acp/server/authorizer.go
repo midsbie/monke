@@ -30,17 +30,18 @@ func (f *rpcAuthorizerFactory) New(sid string) agent.Authorizer {
 	return &rpcAuthorizer{conn: f.conn, sid: sid, seq: f.seq}
 }
 
-func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview string) (agent.AuthorizationResult, error) {
+func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
 	// Wait until all previously assigned events have been transported
 	_ = waitTransportBarrier(ctx, a.seq, slog.Default(), "authorize")
 
 	title := call.HumanName()
+	permissionText, _ := call.PermissionText()
 	req := acpsdk.RequestPermissionRequest{
 		SessionId: acpsdk.SessionId(a.sid),
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: acpsdk.ToolCallId(call.ID()),
 			Title:      &title,
-			Content:    mappings.ACPToolCallTextBlockContent(preview),
+			Content:    mappings.ACPToolCallTextBlockContent(permissionText),
 		},
 		Options: []acpsdk.PermissionOption{
 			{

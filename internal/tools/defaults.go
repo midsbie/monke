@@ -18,8 +18,12 @@ func NewDefaultRegistry(ws *workspace.Workspace) (*Registry, error) {
 	registry.Register(NewReadFileTool(ws))
 	registry.Register(NewRunCommandTool(ws))
 
-	registry.Register(NewRequestUserInputTool())
-	registry.Register(NewPlannerTool())
+	// Disabled as I have never personally witnessed the LLM using this tool.
+	// registry.Register(NewRequestUserInputTool())
+
+	// Disabled since usage of the planner tool by current gen of LLMs is hit and miss at best.
+	// Might as well release context for truly useful tools.
+	// registry.Register(NewPlannerTool())
 
 	return registry, nil
 }

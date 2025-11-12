@@ -61,7 +61,7 @@ func (t *ReadFileTool) HumanName() string          { return "Read file" }
 func (t *ReadFileTool) IsInternal() bool           { return false }
 func (t *ReadFileTool) IsSafe() bool               { return true }
 
-func (t *ReadFileTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *ReadFileTool) PermissionText(args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return "", err

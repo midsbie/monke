@@ -20,13 +20,12 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 		return &upd, e.Meta
 
 	case events.ToolCallStartEvent:
-		// Encoding execution preview under Content on start.
 		upd := acp.StartToolCall(acp.ToolCallId(e.CallID), func() string {
 			if e.Name == "" {
-				return e.Preview
+				return e.PermissionText
 			}
 			return e.Name
-		}(), acp.WithStartContent(ACPToolCallTextBlockContent(e.Preview)))
+		}(), acp.WithStartContent(ACPToolCallTextBlockContent(e.PermissionText)))
 		return &upd, nil
 
 	case events.ToolResultEvent:
@@ -104,8 +103,8 @@ func acpAgentMessageChunkToEv(upd *acp.SessionUpdateAgentMessageChunk, meta any,
 }
 
 func acpToolCallToEv(tc *acp.SessionUpdateToolCall, out []events.Event) []events.Event {
-	preview := extractToolCallTextContent(tc.Content)
-	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, preview))
+	permissionText := ExtractToolCallTextContent(tc.Content)
+	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, permissionText))
 }
 
 func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []events.Event) []events.Event {
@@ -120,7 +119,7 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 		name = *tcu.Title
 	}
 
-	output := extractToolCallTextContent(tcu.Content)
+	output := ExtractToolCallTextContent(tcu.Content)
 	success := *tcu.Status == acp.ToolCallStatusCompleted
 	return append(out, events.NewToolResult(
 		string(tcu.ToolCallId), // callID
@@ -187,7 +186,7 @@ func ACPToolCallTextBlockContent(blocks ...string) []acp.ToolCallContent {
 	return content
 }
 
-func extractToolCallTextContent(tcc []acp.ToolCallContent) string {
+func ExtractToolCallTextContent(tcc []acp.ToolCallContent) string {
 	output := ""
 	for _, content := range tcc {
 		if content.Content != nil && content.Content.Content.Text != nil {

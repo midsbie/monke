@@ -5,7 +5,6 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/chat"
-	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/types"
 )
 
@@ -24,12 +23,4 @@ type TranscriptStore interface {
 	Context() []*schema.Message
 	Append(msgs ...*chat.Message) error
 	Reset() error
-}
-
-// ToolPreviewer defines the minimal tool preview capability needed for authorization.
-// Agent doesn't need the full ToolProvider interface - just name and preview.
-// Exported for compile-time checks in provider packages.
-type ToolPreviewer interface {
-	Name() string
-	Preview(ctx context.Context, args tools.Args) (string, error)
 }

@@ -20,5 +20,5 @@ func NewFactory(base appagent.AuthorizerFactory, cfg *config.Config, ws *workspa
 
 func (f *Factory) New(sessionID string) agent.Authorizer {
 	base := f.base.New(sessionID)
-	return NewPolicyAuthorizer(f.cfg, f.ws, base)
+	return NewPolicyAuthorizer(f.cfg, base)
 }

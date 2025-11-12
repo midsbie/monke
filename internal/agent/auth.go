@@ -13,7 +13,7 @@ const (
 	ToolAuthUnknown ToolAuthStatus = iota // zero value; treat as bug
 	ToolAuthApproved
 	ToolAuthDeniedByUser
-	ToolAuthDeniedPrepError // e.g., preview/validation failed
+	ToolAuthDeniedPrepError // e.g. validation failed
 )
 
 func (s ToolAuthStatus) String() string {
@@ -43,5 +43,5 @@ func (r AuthorizationResult) IsDenied() bool   { return !r.IsApproved() }
 
 // Authorizer defines the interface for tool authorization decisions
 type Authorizer interface {
-	Authorize(ctx context.Context, call *tools.Call, preview string) (AuthorizationResult, error)
+	Authorize(ctx context.Context, call *tools.Call) (AuthorizationResult, error)
 }

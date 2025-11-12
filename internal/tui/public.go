@@ -145,15 +145,20 @@ func (e *eventSink) EndTurn() {
 	e.p.Send(EndTurnMsg{})
 }
 
-func (e *eventSink) RequestToolAuth(name, preview string, respond func(allowed bool, remember bool)) {
+func (e *eventSink) RequestToolAuth(name, permissionText string, respond func(allowed bool, remember bool)) {
 	if respond == nil {
 		return
 	}
 
-	e.p.Send(RequestToolAuthMsg{Name: name, Preview: preview, OnAuth: func(allowed bool, remember bool) tea.Cmd {
-		respond(allowed, remember)
-		return nil
-	}})
+	msg := RequestToolAuthMsg{
+		Name:           name,
+		PermissionText: permissionText,
+		OnAuth: func(allowed bool, remember bool) tea.Cmd {
+			respond(allowed, remember)
+			return nil
+		},
+	}
+	e.p.Send(msg)
 }
 
 // Close requests the Bubble Tea program to quit.

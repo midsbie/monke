@@ -50,15 +50,15 @@ type (
 		At   time.Time
 	}
 	Tool struct {
-		id           EntryID
-		CorrID, Name string
-		State        ToolState
-		Preview      string
-		Summary      string
-		Output       string
-		Metrics      map[string]int
-		StartAt      time.Time
-		EndAt        time.Time
+		id             EntryID
+		CorrID, Name   string
+		State          ToolState
+		PermissionText string
+		Summary        string
+		Output         string
+		Metrics        map[string]int
+		StartAt        time.Time
+		EndAt          time.Time
 	}
 	StatusEntry struct {
 		id         EntryID
@@ -105,12 +105,12 @@ func NewAssistant(id EntryID, text string, at time.Time) Assistant {
 	return Assistant{id: id, Text: text, At: at}
 }
 
-func NewToolPending(id EntryID, corrID, name string, preview string) Tool {
-	return Tool{id: id, CorrID: corrID, Name: name, State: ToolPending, Preview: preview}
+func NewToolPending(id EntryID, corrID, name string, permissionText string) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: ToolPending, PermissionText: permissionText}
 }
 
-func NewToolRunning(id EntryID, corrID, name string, preview string, startAt time.Time) Tool {
-	return Tool{id: id, CorrID: corrID, Name: name, State: ToolRunning, Preview: preview, StartAt: startAt}
+func NewToolRunning(id EntryID, corrID, name string, permissionText string, startAt time.Time) Tool {
+	return Tool{id: id, CorrID: corrID, Name: name, State: ToolRunning, PermissionText: permissionText, StartAt: startAt}
 }
 
 // NewStatusEntry constructs a status entry with a stop reason

@@ -47,14 +47,14 @@ func (s *ClientSessionAdapter) WriteTextFile(ctx context.Context, params acp.Wri
 func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	callID := string(params.ToolCall.ToolCallId)
 	name := extractToolName(params.ToolCall)
-	preview := extractPreview(params.ToolCall)
+	permissionText := mappings.ExtractToolCallTextContent(params.ToolCall.Content)
 
-	if err := s.sess.Bus().Publish(events.NewToolAuthRequest(callID, name, preview)); err != nil {
+	if err := s.sess.Bus().Publish(events.NewToolAuthRequest(callID, name, permissionText)); err != nil {
 		return acp.RequestPermissionResponse{}, fmt.Errorf("failed to publish auth request: %w", err)
 	}
 
 	// Begin authorization and wait for response
-	respCh, cancel := s.sess.Auth().Begin(callID, name, preview)
+	respCh, cancel := s.sess.Auth().Begin(callID, name)
 	defer cancel()
 
 	select {
@@ -126,17 +126,4 @@ func extractToolName(tc acp.ToolCallUpdate) string {
 
 	// Otherwise use the tool call ID as fallback
 	return string(tc.ToolCallId)
-}
-
-func extractPreview(tc acp.ToolCallUpdate) string {
-	// Try to extract text from Content blocks
-	if len(tc.Content) > 0 {
-		for _, content := range tc.Content {
-			if content.Content != nil && content.Content.Content.Text != nil {
-				return content.Content.Content.Text.Text
-			}
-		}
-	}
-
-	return extractToolName(tc)
 }

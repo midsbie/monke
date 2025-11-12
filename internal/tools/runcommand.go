@@ -105,7 +105,7 @@ func (t *RunCommandTool) SubjectVariant(args *Args) (string, bool) {
 	return exe, true
 }
 
-func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *RunCommandTool) PermissionText(args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return "", err

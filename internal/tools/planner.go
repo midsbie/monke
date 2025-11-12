@@ -69,7 +69,7 @@ func (t *PlannerTool) HumanName() string          { return "Planner" }
 func (t *PlannerTool) IsInternal() bool           { return true }
 func (t *PlannerTool) IsSafe() bool               { return true }
 
-func (t *PlannerTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *PlannerTool) PermissionText(args *Args) (string, error) {
 	return "", nil
 }
 

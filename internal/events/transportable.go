@@ -35,34 +35,34 @@ func NewAssistantChunk(text string, usage *types.TokenUsage) AssistantChunkEvent
 
 // ToolAuthRequestEvent signals that a tool requires user authorization.
 type ToolAuthRequestEvent struct {
-	At      time.Time
-	CallID  string // Correlation ID for this tool call
-	Name    string // Tool name (e.g., "bash")
-	Preview string // Human-readable command preview
+	At             time.Time
+	CallID         string // Correlation ID for this tool call
+	Name           string // Tool name (e.g., "bash")
+	PermissionText string // Human-readable command preview
 }
 
 func (ToolAuthRequestEvent) event()         {}
 func (ToolAuthRequestEvent) transportable() {}
 
 // NewToolAuthRequest constructs a ToolAuthRequestEvent.
-func NewToolAuthRequest(callID, name, preview string) ToolAuthRequestEvent {
-	return ToolAuthRequestEvent{At: time.Now(), CallID: callID, Name: name, Preview: preview}
+func NewToolAuthRequest(callID, name, permissionText string) ToolAuthRequestEvent {
+	return ToolAuthRequestEvent{At: time.Now(), CallID: callID, Name: name, PermissionText: permissionText}
 }
 
 // ToolCallStartEvent signals that a tool call is about to be executed.
 type ToolCallStartEvent struct {
-	At      time.Time
-	CallID  string
-	Name    string
-	Preview string
+	At             time.Time
+	CallID         string
+	Name           string
+	PermissionText string
 }
 
 func (ToolCallStartEvent) event()         {}
 func (ToolCallStartEvent) transportable() {}
 
 // NewToolCallStart constructs a ToolCallStartEvent.
-func NewToolCallStart(callID, name, preview string) ToolCallStartEvent {
-	return ToolCallStartEvent{At: time.Now(), CallID: callID, Name: name, Preview: preview}
+func NewToolCallStart(callID, name, permissionText string) ToolCallStartEvent {
+	return ToolCallStartEvent{At: time.Now(), CallID: callID, Name: name, PermissionText: permissionText}
 }
 
 // ToolResultEvent contains the result of a tool execution.

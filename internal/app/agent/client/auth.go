@@ -18,7 +18,7 @@ func newAuthPort() AuthPort {
 
 // Begin registers a pending authorization request and returns a channel
 // that will receive the user's decision.
-func (a *authPort) Begin(callID, name, preview string) (<-chan AuthorizationDecision, func()) {
+func (a *authPort) Begin(callID, name string) (<-chan AuthorizationDecision, func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 

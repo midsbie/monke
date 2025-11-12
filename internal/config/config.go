@@ -100,14 +100,8 @@ type ToolsConfig struct {
 }
 
 type ToolsPolicy struct {
-	AutoApproveSafe       bool                `yaml:"auto_approve_safe"`
-	RequireApprovalUnsafe bool                `yaml:"require_approval_unsafe"`
-	RememberDecisions     ToolsRememberPolicy `yaml:"remember_decisions"`
-}
-
-type ToolsRememberPolicy struct {
-	Enabled bool   `yaml:"enabled"`
-	Scope   string `yaml:"scope"` // session | workspace
+	AutoApproveSafe       bool `yaml:"auto_approve_safe"`
+	RequireApprovalUnsafe bool `yaml:"require_approval_unsafe"`
 }
 
 // Generic per-tool policy using subject pattern sets only (no preview patterns).

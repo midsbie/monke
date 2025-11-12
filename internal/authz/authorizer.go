@@ -8,7 +8,6 @@ import (
 	"github.com/midsbie/monke/internal/agent"
 	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/tools"
-	"github.com/midsbie/monke/internal/workspace"
 )
 
 // Subject identifies a granular permission target within a tool.
@@ -40,60 +39,6 @@ func NewMemoryStore() *MemoryStore { return &MemoryStore{m: make(map[Subject]Dec
 func (s *MemoryStore) Get(sub Subject) (Decision, bool) { d, ok := s.m[sub]; return d, ok }
 func (s *MemoryStore) Put(sub Subject, d Decision)      { s.m[sub] = d }
 
-// Extractor computes a Subject for a tool call.
-type Extractor interface {
-	SubjectFor(call *tools.Call) Subject
-}
-
-// DefaultExtractor implements Extractor for built-in tools.
-type DefaultExtractor struct{}
-
-func (DefaultExtractor) SubjectFor(call *tools.Call) Subject {
-	toolName := call.Name()
-	if strings.EqualFold(toolName, "RUN_COMMAND") {
-		cmd := call.Args().String("command", "")
-		exe := firstExecutable(cmd)
-		if exe == "" {
-			exe = "unknown"
-		}
-		return Subject{Tool: "RUN_COMMAND", Variant: strings.ToLower(exe)}
-	}
-	// Fallback: just the tool name
-	return Subject{Tool: toolName, Variant: "default"}
-}
-
-// firstExecutable extracts the first command token, skipping common wrappers
-// like "env" and "sudo", and stopping at control operators.
-func firstExecutable(script string) string {
-	if script == "" {
-		return ""
-	}
-	// Very small shlex that handles simple quotes; good enough for our allowlist.
-	tokens := shlex(script)
-	if len(tokens) == 0 {
-		return ""
-	}
-	i := 0
-	// Skip assignments (e.g., VAR=val cmd)
-	for i < len(tokens) && strings.Contains(tokens[i], "=") && !strings.HasPrefix(tokens[i], "=") {
-		i++
-	}
-	// Skip wrappers
-	wrappers := map[string]struct{}{"env": {}, "sudo": {}}
-	for i < len(tokens) {
-		t := tokens[i]
-		if _, ok := wrappers[strings.ToLower(t)]; ok {
-			i++
-			continue
-		}
-		if isControlOp(t) {
-			return ""
-		}
-		return stripPath(t)
-	}
-	return ""
-}
-
 func isControlOp(t string) bool {
 	switch t {
 	case "|", ";", "&&", "||":
@@ -118,32 +63,29 @@ func stripPath(s string) string {
 // to base authorizer otherwise. It also records remembered user decisions.
 type PolicyAuthorizer struct {
 	cfg     *config.Config
-	ws      *workspace.Workspace
 	base    agent.Authorizer
 	session Store
 }
 
-func NewPolicyAuthorizer(cfg *config.Config, ws *workspace.Workspace, base agent.Authorizer) *PolicyAuthorizer {
-	return &PolicyAuthorizer{cfg: cfg, ws: ws, base: base, session: NewMemoryStore()}
+func NewPolicyAuthorizer(cfg *config.Config, base agent.Authorizer) *PolicyAuthorizer {
+	return &PolicyAuthorizer{cfg: cfg, base: base, session: NewMemoryStore()}
 }
 
-func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview string) (agent.AuthorizationResult, error) {
-	if call.Provider().IsSafe() && p.cfg != nil && p.cfg.Tools.Policy.AutoApproveSafe {
+func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
+	if call.Provider().IsSafe() && (p.cfg == nil || p.cfg.Tools.Policy.AutoApproveSafe) {
 		return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "auto-approved safe tool"}, nil
 	}
 
 	sub := Subject{Tool: call.Name(), Variant: ""}
-	if sp, ok := call.Provider().(tools.SubjectProvider); ok {
-		if v, ok2 := sp.SubjectVariant(call.Args()); ok2 {
-			sub.Variant = strings.ToLower(strings.TrimSpace(v))
-		}
+	if v, ok := call.SubjectVariant(); ok {
+		sub.Variant = strings.ToLower(strings.TrimSpace(v))
 	}
 
 	if pol, ok := p.getPolicy(call, sub); ok {
 		return pol, nil
 	}
 
-	res, err := p.base.Authorize(ctx, call, preview)
+	res, err := p.base.Authorize(ctx, call)
 	if err != nil {
 		return res, err
 	}

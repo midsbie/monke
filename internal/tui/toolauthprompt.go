@@ -12,16 +12,16 @@ const (
 	taDeny
 )
 
-const maxAuthPreviewLines = 6
+const maxAuthTextLines = 6
 
 // ToolAuthPrompt is an inline, focused component to authorize a tool call.
 // It is intentionally compact and suitable to be rendered within Chat instead of via a modal
 // overlay.
 type ToolAuthPrompt struct {
-	width   int
-	height  int
-	title   string
-	preview string
+	width  int
+	height int
+	title  string
+	text   string
 
 	menuList *MenuList
 	onAuth   func(allow bool, remember bool) tea.Cmd
@@ -33,7 +33,7 @@ func WithAuth(fn func(allow bool, remember bool) tea.Cmd) ToolAuthPromptOption {
 	return func(m *ToolAuthPrompt) { m.onAuth = fn }
 }
 
-func NewToolAuthPrompt(title, preview string, defaultAllow bool, opts ...ToolAuthPromptOption) *ToolAuthPrompt {
+func NewToolAuthPrompt(title, text string, defaultAllow bool, opts ...ToolAuthPromptOption) *ToolAuthPrompt {
 	items := []MenuItem{
 		{ID: taAuthorize, Label: "Authorize", Description: "Authorize this tool call now."},
 		{ID: taAuthorizeRemember, Label: "Authorize, and don't ask again", Description: "Remember this choice for this command."},
@@ -47,7 +47,7 @@ func NewToolAuthPrompt(title, preview string, defaultAllow bool, opts ...ToolAut
 
 	m := &ToolAuthPrompt{
 		title:    title,
-		preview:  preview,
+		text:     text,
 		menuList: NewMenuList(items, initialSelection),
 	}
 
@@ -94,13 +94,13 @@ func (m *ToolAuthPrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *ToolAuthPrompt) View() string {
 	header := styleSectionHd.Render("Authorize ") + styleToolName.Render(strings.ToLower(m.title))
 
-	cmd := styleCommandPreview.Render(func() string {
-		if p := strings.TrimSpace(m.preview); p != "" {
-			c, _ := ellipsisLines(p, maxAuthPreviewLines)
-			return c
+	cmd := func() string {
+		if p := strings.TrimSpace(m.text); p != "" {
+			c, _ := ellipsisLines(p, maxAuthTextLines)
+			return styleCommandPreview.Render(c)
 		}
-		return "(no preview)"
-	}())
+		return ""
+	}()
 
 	body := []string{
 		header,

@@ -58,7 +58,7 @@ func (t *ListDirTool) HumanName() string          { return "List directory" }
 func (t *ListDirTool) IsInternal() bool           { return false }
 func (t *ListDirTool) IsSafe() bool               { return true }
 
-func (t *ListDirTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *ListDirTool) PermissionText(args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
 		return "", err

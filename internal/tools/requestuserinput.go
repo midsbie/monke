@@ -43,7 +43,7 @@ func (t *RequestUserInputTool) HumanName() string          { return "Request use
 func (t *RequestUserInputTool) IsInternal() bool           { return true }
 func (t *RequestUserInputTool) IsSafe() bool               { return true }
 
-func (t *RequestUserInputTool) Preview(ctx context.Context, args *Args) (string, error) {
+func (t *RequestUserInputTool) PermissionText(args *Args) (string, error) {
 	return "", nil
 }
 

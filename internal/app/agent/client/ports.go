@@ -63,7 +63,7 @@ type AuthorizationDecision struct {
 
 // AuthPort coordinates tool authorization prompts.
 type AuthPort interface {
-	Begin(callID, name, preview string) (<-chan AuthorizationDecision, func())
+	Begin(callID, name string) (<-chan AuthorizationDecision, func())
 	Respond(callID string, d AuthorizationDecision) bool
 }
 

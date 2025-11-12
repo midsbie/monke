@@ -67,7 +67,7 @@ func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]in
 		return false
 	}
 
-	// Not replacing Preview since it is only communicated on execution start
+	// Not replacing PermissionText since it is only communicated on execution start
 	t.State = ToolDone
 	t.Summary = summary
 	t.Output = output
@@ -512,7 +512,7 @@ func (m *TranscriptModel) mutateTool(mut func(*txn)) {
 func (m *TranscriptModel) addToolPending(e events.ToolAuthRequestEvent) {
 	m.mutateTool(func(tx *txn) {
 		_ = m.commitAssistant(tx, e.At)
-		t := NewToolPending(m.nextEntryID(), e.CallID, e.Name, e.Preview)
+		t := NewToolPending(m.nextEntryID(), e.CallID, e.Name, e.PermissionText)
 		if m.activeRound.tools.add(t) {
 			m.Msgs.Tools++
 		}
@@ -522,7 +522,7 @@ func (m *TranscriptModel) addToolPending(e events.ToolAuthRequestEvent) {
 func (m *TranscriptModel) addToolStart(e events.ToolCallStartEvent) {
 	m.mutateTool(func(tx *txn) {
 		_ = m.commitAssistant(tx, e.At)
-		t := NewToolRunning(m.nextEntryID(), e.CallID, e.Name, e.Preview, e.At)
+		t := NewToolRunning(m.nextEntryID(), e.CallID, e.Name, e.PermissionText, e.At)
 		if m.activeRound.tools.start(t) {
 			m.Msgs.Tools++
 		}
