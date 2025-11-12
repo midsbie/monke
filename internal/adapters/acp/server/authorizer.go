@@ -11,6 +11,12 @@ import (
 	"github.com/midsbie/monke/internal/tools"
 )
 
+const (
+	optionAllowOnce   = "approve"
+	optionAllowAlways = "approve_always"
+	optionDenyOnce    = "deny"
+)
+
 // rpcAuthorizer implements agent.Authorizer by forwarding requests to
 // the ACP client via RequestPermission RPC.
 type rpcAuthorizer struct {
@@ -45,17 +51,17 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.
 		},
 		Options: []acpsdk.PermissionOption{
 			{
-				OptionId: "approve",
+				OptionId: optionAllowOnce,
 				Name:     "Approve",
 				Kind:     acpsdk.PermissionOptionKindAllowOnce,
 			},
 			{
-				OptionId: "approve_always",
+				OptionId: optionAllowAlways,
 				Name:     "Approve and remember",
 				Kind:     acpsdk.PermissionOptionKindAllowAlways,
 			},
 			{
-				OptionId: "deny",
+				OptionId: optionDenyOnce,
 				Name:     "Deny",
 				Kind:     acpsdk.PermissionOptionKindRejectOnce,
 			},
@@ -75,12 +81,13 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.
 	if resp.Outcome.Selected != nil {
 		// User selected an option
 		switch resp.Outcome.Selected.OptionId {
-		case "approve":
+		case optionAllowOnce:
 			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "user approved"}, nil
-		case "approve_always":
+
+		case optionAllowAlways:
 			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "user approved (remember)", Remember: true}, nil
 
-		case "deny":
+		case optionDenyOnce:
 			return agent.AuthorizationResult{
 				Status: agent.ToolAuthDeniedByUser,
 				Reason: "user denied",

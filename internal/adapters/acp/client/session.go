@@ -66,11 +66,11 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 		outcome := func() acp.RequestPermissionOutcome {
 			if decision.Allow {
 				if decision.Remember {
-					return acp.NewRequestPermissionOutcomeSelected("approve_always")
+					return acp.NewRequestPermissionOutcomeSelected(findPermissionOptionID(params.Options, acp.PermissionOptionKindAllowAlways))
 				}
-				return acp.NewRequestPermissionOutcomeSelected("approve")
+				return acp.NewRequestPermissionOutcomeSelected(findPermissionOptionID(params.Options, acp.PermissionOptionKindAllowOnce))
 			}
-			return acp.NewRequestPermissionOutcomeSelected("deny")
+			return acp.NewRequestPermissionOutcomeSelected(findPermissionOptionID(params.Options, acp.PermissionOptionKindRejectOnce))
 		}()
 		return acp.RequestPermissionResponse{Outcome: outcome}, nil
 
@@ -126,4 +126,14 @@ func extractToolName(tc acp.ToolCallUpdate) string {
 
 	// Otherwise use the tool call ID as fallback
 	return string(tc.ToolCallId)
+}
+
+func findPermissionOptionID(options []acp.PermissionOption, kind acp.PermissionOptionKind) acp.PermissionOptionId {
+	for _, o := range options {
+		if o.Kind == kind {
+			return o.OptionId
+		}
+	}
+
+	return ""
 }
