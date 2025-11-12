@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/midsbie/monke/internal/strcase"
 	"gopkg.in/yaml.v3"
 )
 
@@ -94,8 +95,8 @@ type AgentConfig struct {
 
 type ToolsConfig struct {
 	Policy ToolsPolicy `yaml:"policy"`
-	// Optional per-tool policies
-	RunCommand *RunCommandPolicy `yaml:"run_command"`
+	// Optional per-tool policies keyed by tool name in lowercase snakecase (e.g., run_command)
+	Policies map[string]ToolPolicy `yaml:"policies"`
 }
 
 type ToolsPolicy struct {
@@ -109,16 +110,16 @@ type ToolsRememberPolicy struct {
 	Scope   string `yaml:"scope"` // session | workspace
 }
 
-// RunCommandPolicy controls authorization for the RUN_COMMAND tool.
-type RunCommandPolicy struct {
-	Allow PatternSet `yaml:"allow"`
-	Deny  PatternSet `yaml:"deny"`
+// Generic per-tool policy using subject pattern sets only (no preview patterns).
+type ToolPolicy struct {
+	Allow SubjectPatternSet `yaml:"allow"`
+	Deny  SubjectPatternSet `yaml:"deny"`
 }
 
-// PatternSet holds command names and regex patterns to match.
-type PatternSet struct {
-	Commands []string `yaml:"commands"`
-	Patterns []string `yaml:"patterns"`
+// SubjectPatternSet matches against a tool-provided subject variant.
+type SubjectPatternSet struct {
+	Subjects        []string `yaml:"subjects"`
+	SubjectPatterns []string `yaml:"subject_patterns"`
 }
 
 type TUIConfig struct {
@@ -283,12 +284,29 @@ func (c *Config) finalizeAndValidate() error {
 		return fmt.Errorf("invalid tui.theme: %q", c.TUI.Theme)
 	}
 
-	// Tools policy: normalize empty RunCommand
-	if c.Tools.RunCommand == nil {
-		c.Tools.RunCommand = &RunCommandPolicy{}
+	// Tools policy: normalize optional maps/blocks and canonicalize policy keys
+	if c.Tools.Policies == nil {
+		c.Tools.Policies = make(map[string]ToolPolicy)
+	} else {
+		canon := make(map[string]ToolPolicy, len(c.Tools.Policies))
+		for k, v := range c.Tools.Policies {
+			canon[strcase.LowerSnake(k)] = v
+		}
+		c.Tools.Policies = canon
 	}
 
 	return nil
+}
+
+// PolicyFor returns the ToolPolicy for a given tool name, applying canonical
+// lower_snakecase normalization to the key. Returns (zero, false) if not found.
+func (tc ToolsConfig) PolicyFor(toolName string) (ToolPolicy, bool) {
+	if len(tc.Policies) == 0 {
+		return ToolPolicy{}, false
+	}
+	key := strcase.LowerSnake(toolName)
+	pol, ok := tc.Policies[key]
+	return pol, ok
 }
 
 // ResolveModel returns ProviderConfig for a given name, or for defaults.model if name is empty.

@@ -45,19 +45,27 @@ type runCommandArgs struct {
 // NewRunCommandTool creates a new RunCommandTool with cached schema
 func NewRunCommandTool(ws *workspace.Workspace) *RunCommandTool {
 	description := fmt.Sprintf(`
-Execute commands inside workspace.
+Execute a single, non-interactive shell command inside the current workspace sandbox.
 
-You should use this tool if you must compile, run tests, lint, or inspect via CLI (go, npm, git,
-etc.)
+Use for: compile, test, lint, format, static analysis, VCS inspection (e.g., go, npm, git) or any
+other task that cannot be accomplished with any of the other tools.
 
-You should NOT use this tool to run commands that produce external side effects beyond the
-repository.
+Not for: commands that require a TTY, interactivity, background daemons, network side-effects
+beyond the repository, or privileged escalation.
 
 Execution notes:
 - Commands never run under a TTY; no PTY is allocated.
 - stdin is not attached; interactive prompts, REPLs, or pager-driven commands will not behave as
   they would in a terminal.
 - Large outputs are capped; a "%s" suffix will indicate clipping.
+
+Authorization:
+- You MUST provide the primary program name in 'executable' (e.g., "git", "go", "npm"). This is used
+  for policy/allow-list checks and UI only; execution always uses 'command'. Do not pass
+  shells/wrappers (e.g., "bash", "sudo") unless they are the actual target binary.
+- Examples:
+  * command="cd src && go test ./..." -> executable="go"
+  * command="ENV=1 npm run build" -> executable="npm"
 `, execx.PrefixTruncated)
 
 	return &RunCommandTool{
@@ -65,8 +73,9 @@ Execution notes:
 		toolInfo: makeToolInfo("RUN_COMMAND",
 			description,
 			map[string]*schema.ParameterInfo{
-				"command": str("Command to run", true),
-				"workdir": str("Working directory within workspace (defaults to root)", false),
+				"command":    str("Full shell command to run. Executed via sh -c. Include any cd, env assignments, control operators (&&, |), and arguments.", true),
+				"executable": str("Program/binary name invoked by command without path or args (e.g., 'ls'). Used only for authorization/policy and UI display; execution uses 'command'.", true),
+				"workdir":    str("Working directory within workspace (defaults to root)", false),
 			},
 			nil,
 		),
@@ -78,6 +87,23 @@ func (t *RunCommandTool) Name() string               { return t.toolInfo.Name }
 func (t *RunCommandTool) HumanName() string          { return "Run command" }
 func (t *RunCommandTool) IsInternal() bool           { return false }
 func (t *RunCommandTool) IsSafe() bool               { return false }
+
+// SubjectVariant implements tools.SubjectProvider to return the declared
+// executable as the variant for policy/remember decisions. When missing,
+// no subject variant is provided to avoid brittle parsing.
+func (t *RunCommandTool) SubjectVariant(args *Args) (string, bool) {
+	exe := strings.TrimSpace(args.String("executable", ""))
+	if exe == "" {
+		return "", false
+	}
+
+	// Normalize: lowercase and strip any path just in case
+	exe = strings.ToLower(exe)
+	if idx := strings.LastIndexAny(exe, "/\\"); idx >= 0 {
+		exe = exe[idx+1:]
+	}
+	return exe, true
+}
 
 func (t *RunCommandTool) Preview(ctx context.Context, args *Args) (string, error) {
 	va, err := t.validateAndNormalizeArgs(args)
@@ -197,13 +223,13 @@ func (t *RunCommandTool) validateAndNormalizeArgs(args *Args) (*runCommandArgs, 
 		return nil, fmt.Errorf("workspace not configured")
 	}
 
+	// Purposely not requiring or validating string parameter `executable`
 	command, err := args.RequiredString("command")
 	if err != nil {
 		return nil, err
 	}
 
 	workdir := args.String("workdir", "")
-
 	cmdWorkdir, err := (func() (workspace.Path, error) {
 		if workdir == "" {
 			return t.WS.Root(), nil

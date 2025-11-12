@@ -117,66 +117,75 @@ func stripPath(s string) string {
 // PolicyAuthorizer preempts prompts based on config/stores and delegates
 // to base authorizer otherwise. It also records remembered user decisions.
 type PolicyAuthorizer struct {
-	cfg       *config.Config
-	ws        *workspace.Workspace
-	base      agent.Authorizer
-	extractor Extractor
-	session   Store
-	// Future: workspace store for persistence
+	cfg     *config.Config
+	ws      *workspace.Workspace
+	base    agent.Authorizer
+	session Store
 }
 
 func NewPolicyAuthorizer(cfg *config.Config, ws *workspace.Workspace, base agent.Authorizer) *PolicyAuthorizer {
-	return &PolicyAuthorizer{
-		cfg:       cfg,
-		ws:        ws,
-		base:      base,
-		extractor: DefaultExtractor{},
-		session:   NewMemoryStore(),
-	}
+	return &PolicyAuthorizer{cfg: cfg, ws: ws, base: base, session: NewMemoryStore()}
 }
 
 func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview string) (agent.AuthorizationResult, error) {
-	// Global safe policy
 	if call.Provider().IsSafe() && p.cfg != nil && p.cfg.Tools.Policy.AutoApproveSafe {
 		return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "auto-approved safe tool"}, nil
 	}
 
-	sub := p.extractor.SubjectFor(call)
-
-	// Tool-specific: run_command allow/deny
-	if strings.EqualFold(sub.Tool, "RUN_COMMAND") && p.cfg != nil {
-		if rc := p.cfg.Tools.RunCommand; rc != nil {
-			exe := strings.ToLower(sub.Variant)
-			if inStringSlice(exe, rc.Deny.Commands) || anyMatch(preview, rc.Deny.Patterns) {
-				return agent.AuthorizationResult{Status: agent.ToolAuthDeniedByUser, Reason: "denied by run_command policy"}, nil
-			}
-			if inStringSlice(exe, rc.Allow.Commands) || anyMatch(preview, rc.Allow.Patterns) {
-				return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "pre-approved by run_command policy"}, nil
-			}
+	sub := Subject{Tool: call.Name(), Variant: ""}
+	if sp, ok := call.Provider().(tools.SubjectProvider); ok {
+		if v, ok2 := sp.SubjectVariant(call.Args()); ok2 {
+			sub.Variant = strings.ToLower(strings.TrimSpace(v))
 		}
 	}
 
-	// Remembered decisions (session)
-	if d, ok := p.session.Get(sub); ok {
-		if d.Allow {
-			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "approved (remembered)"}, nil
-		}
-		return agent.AuthorizationResult{Status: agent.ToolAuthDeniedByUser, Reason: "denied (remembered)"}, nil
+	if pol, ok := p.getPolicy(call, sub); ok {
+		return pol, nil
 	}
 
-	// Delegate to base authorizer (prompt path)
 	res, err := p.base.Authorize(ctx, call, preview)
 	if err != nil {
 		return res, err
 	}
 
-	// Record remember decisions when applicable
-	if res.Remember {
+	if res.Remember && sub.Variant != "" {
 		p.session.Put(sub, Decision{Allow: res.IsApproved(), Remember: true})
-		// Future: persist to workspace store based on cfg.Tools.Policy.RememberDecisions.Scope
 	}
 
 	return res, nil
+}
+
+// getPolicy checks for pre-defined policies and remembered decisions.
+func (p *PolicyAuthorizer) getPolicy(call *tools.Call, sub Subject) (agent.AuthorizationResult, bool) {
+	if sub.Variant == "" {
+		return agent.AuthorizationResult{}, false
+	}
+
+	if p.cfg != nil {
+		if pol, ok := p.cfg.Tools.PolicyFor(call.Name()); ok {
+			v := strings.ToLower(sub.Variant)
+			if inStringSlice(v, pol.Deny.Subjects) || anyMatch(v, pol.Deny.SubjectPatterns) {
+				return agent.AuthorizationResult{
+					Status: agent.ToolAuthDeniedByUser, Reason: "denied by policy"}, true
+			}
+			if inStringSlice(v, pol.Allow.Subjects) || anyMatch(v, pol.Allow.SubjectPatterns) {
+				return agent.AuthorizationResult{
+					Status: agent.ToolAuthApproved, Reason: "pre-approved by policy"}, true
+			}
+		}
+	}
+
+	if d, ok := p.session.Get(sub); ok {
+		if d.Allow {
+			return agent.AuthorizationResult{
+				Status: agent.ToolAuthApproved, Reason: "approved (remembered)"}, true
+		}
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthDeniedByUser, Reason: "denied (remembered)"}, true
+	}
+
+	return agent.AuthorizationResult{}, false
+
 }
 
 func inStringSlice(s string, ss []string) bool {

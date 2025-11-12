@@ -61,7 +61,6 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call, preview
 		},
 	}
 
-	// Make blocking RPC call
 	resp, err := a.conn.RequestPermission(ctx, req)
 	if err != nil {
 		return agent.AuthorizationResult{

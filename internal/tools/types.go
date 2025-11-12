@@ -49,3 +49,11 @@ type Provider interface {
 	// Run executes the tool with the provided arguments.
 	Run(ctx context.Context, args *Args) ToolResult
 }
+
+// SubjectProvider is an optional interface that a Provider can implement to
+// expose a fine-grained subject variant for authorization/remembering logic.
+// Returning ok=false signals that no subject variant is available and the
+// authorizer should treat the call as NoSubject (tool-level only).
+type SubjectProvider interface {
+	SubjectVariant(args *Args) (variant string, ok bool)
+}
