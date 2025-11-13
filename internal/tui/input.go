@@ -19,8 +19,9 @@ type InputArea struct {
 	width  int
 	keymap KeyMap
 
-	ta textarea.Model
-	sp *spinner.Model
+	ta     textarea.Model
+	sp     *spinner.Model
+	picker *FilePicker
 
 	header string
 	usage  struct {
@@ -50,6 +51,7 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 	m := &InputArea{
 		keymap:   keymap,
 		ta:       ta,
+		picker:   NewFilePicker(nil),
 		onSubmit: onSubmit,
 		onCancel: onCancel,
 	}
@@ -57,7 +59,9 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 	return m
 }
 
-func (m *InputArea) Init() tea.Cmd { return nil }
+func (m *InputArea) Init() tea.Cmd {
+	return m.picker.Init()
+}
 
 func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cb := NewCmdBuilder()
@@ -84,19 +88,28 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch {
 		case key.Matches(t, m.keymap.InsertNewline):
+			m.picker.Deactivate()
 			lo = 1
 
 		case key.Matches(t, m.keymap.Cancel):
-			m.ta.Reset()
+			// If picker active, cancel picker only; otherwise clear input.
+			if !m.picker.Active() {
+				m.ta.Reset()
+			}
 
 		case key.Matches(t, m.keymap.Submit):
-			s := m.ta.Value()
-			m.Reset()
-			if m.onSubmit != nil {
-				return m, m.onSubmit(s)
+			if !m.picker.Active() {
+				s := m.ta.Value()
+				m.Reset()
+				if m.onSubmit != nil {
+					return m, m.onSubmit(s)
+				}
 			}
-			return m, nil
 		}
+
+	case SubmitFilePickerMsg:
+		m.commitPicker(t.Selection)
+		return m, nil
 	}
 
 	l := m.ta.LineCount()
@@ -111,9 +124,34 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
+		m.picker, cmd = m.picker.Update(msg)
+		return cmd
+	})
+
+	cb.Collect(func() (cmd tea.Cmd) {
 		m.ta, cmd = m.ta.Update(msg)
 		return cmd
 	})
+
+	// Handle activation/cancellation after textarea processed input.
+	if !m.picker.Active() {
+		if _, query, ok := m.detectMentionAtCursor(); ok {
+			m.picker.Activate()
+			m.picker.SetQuery(query)
+		}
+	} else {
+		// Recompute current mention and update filter; cancel if invalid or empty.
+		if _, query, ok := m.detectMentionAtCursor(); ok {
+			m.picker.SetQuery(query)
+			if !m.picker.HasMatches() {
+				m.picker.Deactivate()
+
+			}
+		} else {
+			m.picker.Deactivate()
+
+		}
+	}
 
 	return m, cb.Batch()
 }
@@ -125,7 +163,15 @@ func (m *InputArea) View() string {
 
 	if m.sp == nil {
 		input = m.ta.View()
-		hint = m.helpInputLine()
+		if m.picker.Active() {
+			hint = m.picker.Help()
+			listView := m.picker.View()
+			if listView != "" {
+				input = strings.Join([]string{input, listView}, "\n")
+			}
+		} else {
+			hint = m.help()
+		}
 	} else {
 		header = header + "\n" + m.sp.View() + " Thinking"
 		header = styleHeader.Render(header)
@@ -192,7 +238,7 @@ func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 	m.updateHeader()
 }
 
-func (m *InputArea) helpInputLine() string {
+func (m *InputArea) help() string {
 	parts := []string{
 		helpItem(m.keymap.Submit.Help().Key, "submit"),
 		helpItem(m.keymap.InsertNewline.Help().Key, "newline"),
@@ -200,4 +246,94 @@ func (m *InputArea) helpInputLine() string {
 		helpItem(m.keymap.Quit.Help().Key, "quit"),
 	}
 	return styleHelp.Render("  " + strings.Join(parts, "   "))
+}
+
+func (m *InputArea) commitPicker(selection string) {
+	if !m.picker.Active() {
+		return
+	}
+
+	// Compute current buffer and mention span from cursor
+	s := m.ta.Value()
+	at, query, ok := m.detectMentionAtCursor()
+	if !ok {
+		m.picker.Deactivate()
+		return
+	}
+
+	atp1 := at + 1
+	end := max(atp1, atp1+len(query))
+	sep := func() string {
+		if s[end] != ' ' {
+			return " "
+		}
+		return ""
+	}()
+	committed := s[:at] + selection + sep + s[end:]
+	m.ta.SetValue(committed)
+
+	// Absolute index in committed where the cursor should land:
+	// after the inserted selection (and optional separator)
+	newAbs := at + len(selection) + len(sep)
+	if newAbs > len(committed) {
+		newAbs = len(committed)
+	}
+
+	// Map absolute offset -> column in its line.
+	// Note: byte indices, assuming ASCII (same as your cursorAbsIndex helper).
+	lineStart := strings.LastIndexByte(committed[:newAbs], '\n')
+	if lineStart == -1 {
+		lineStart = 0
+	} else {
+		lineStart++ // move past '\n'
+	}
+	col := max(0, newAbs-lineStart)
+
+	m.ta.SetCursor(col)
+	m.picker.Deactivate()
+}
+
+// detectMentionAtCursor finds an '@' immediately preceding the cursor without whitespace
+// between and returns its absolute index and the typed query after it.
+func (m *InputArea) detectMentionAtCursor() (int, string, bool) {
+	s := m.ta.Value()
+	if s == "" {
+		return 0, "", false
+	}
+
+	abs := m.cursorAbsIndex()
+	if abs < 0 || abs > len(s) {
+		return 0, "", false
+	}
+
+	// Find the last '@' before the cursor
+	at := strings.LastIndex(s[:abs], "@")
+	if at < 0 {
+		return 0, "", false
+	}
+
+	// Ensure no whitespace between '@' and cursor
+	span := s[at+1 : abs]
+	if strings.ContainsAny(span, " \t\n\r") {
+		return 0, "", false
+	}
+
+	return at, span, true
+}
+
+// cursorAbsIndex returns the absolute rune index of the cursor position within the textarea value.
+// Note: this assumes ASCII for correctness; mixed-width runes before the cursor may offset.
+func (m *InputArea) cursorAbsIndex() int {
+	s := m.ta.Value()
+	row := m.ta.Line()
+	li := m.ta.LineInfo()
+	col := li.StartColumn + li.ColumnOffset
+	// Count runes up to the start of the current row
+	var idx int
+	lines := strings.Split(s, "\n")
+	for i := 0; i < row && i < len(lines); i++ {
+		idx += len([]rune(lines[i])) + 1 // include newline
+	}
+	idx += col
+	return idx
 }

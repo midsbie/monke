@@ -18,7 +18,7 @@ type Chat struct {
 	model    *transcript.TranscriptModel
 	emit     func(Intent) tea.Cmd
 	renderer transcriptRenderer
-	// focus holds an inline, focused component (e.g., ToolAuthPrompt) which
+	// focus holds an inline, focused component (e.g., InputArea or ToolAuthPrompt) which
 	// takes over input and hint rendering when present.
 	focus tea.Model
 }

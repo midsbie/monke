@@ -19,6 +19,14 @@ type (
 	QuitMsg struct{}
 	// LiveRoundUpdatedMsg signals that the live round (assistant/tools) changed.
 	LiveRoundUpdatedMsg struct{}
+
+	ActivateFilePickerMsg struct {
+		Query string
+	}
+
+	SubmitFilePickerMsg struct {
+		Selection string
+	}
 )
 
 func maybeAppend(s []tea.Cmd, c tea.Cmd) []tea.Cmd {
