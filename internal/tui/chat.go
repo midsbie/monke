@@ -14,13 +14,15 @@ import (
 const maxInputHeight = 10
 
 type Chat struct {
-	input    *InputArea // input area component
-	model    *transcript.TranscriptModel
-	emit     func(Intent) tea.Cmd
-	renderer transcriptRenderer
+	transcript *transcript.TranscriptModel
+	renderer   transcriptRenderer
+
+	input *InputArea
 	// focus holds an inline, focused component (e.g., InputArea or ToolAuthPrompt) which
 	// takes over input and hint rendering when present.
 	focus tea.Model
+
+	emit func(Intent) tea.Cmd
 }
 
 type ChatOption func(*Chat)
@@ -32,7 +34,7 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 
 func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 	m := &Chat{
-		model: rm,
+		transcript: rm,
 	}
 
 	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
@@ -52,7 +54,7 @@ func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 }
 
 func (cv *Chat) Init() tea.Cmd {
-	cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
+	cv.input.SetUsage(cv.transcript.TokenUsage(), cv.transcript.MessageCounters())
 	cv.focus = cv.input
 	return cv.input.Enable()
 }
@@ -76,7 +78,7 @@ func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cv, cv.input.Enable()
 
 	case LiveRoundUpdatedMsg:
-		cv.input.SetUsage(cv.model.TokenUsage(), cv.model.MessageCounters())
+		cv.input.SetUsage(cv.transcript.TokenUsage(), cv.transcript.MessageCounters())
 		return cv, nil
 	}
 
@@ -135,7 +137,7 @@ func (cv *Chat) handleCancel() tea.Cmd {
 func (cv *Chat) buildOverlay() string {
 	var prev transcript.Entry
 	ov := strings.Builder{}
-	if asst, ok := cv.model.Round().AssistantResponse(); ok {
+	if asst, ok := cv.transcript.Round().AssistantResponse(); ok {
 		s := strings.TrimSpace(asst)
 		if s != "" {
 			ae := transcript.NewAssistant(0, s, time.Now())
@@ -144,7 +146,7 @@ func (cv *Chat) buildOverlay() string {
 		}
 	}
 
-	t := cv.model.Round().Tools()
+	t := cv.transcript.Round().Tools()
 	if len(t) > 0 {
 		for _, e := range t {
 			ov.WriteString(cv.renderer.Render(e, prev))
