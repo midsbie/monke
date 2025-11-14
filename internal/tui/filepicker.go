@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/matcher"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
@@ -248,44 +249,79 @@ func (fp *FilePicker) ensureIndex() {
 }
 
 func (fp *FilePicker) applyFilter() {
-	q := strings.ToLower(strings.TrimSpace(fp.query))
-	if q == "" {
-		// Show all up to a limit to avoid huge lists
-		limit := min(200, len(fp.index))
-		fp.filtered = append([]string(nil), fp.index[:limit]...)
-	} else {
-		out := make([]string, 0, min(200, len(fp.index)))
-		for _, p := range fp.index {
-			if strings.Contains(strings.ToLower(p), q) {
-				out = append(out, p)
-				if len(out) >= 500 { // hard cap
-					break
-				}
-			}
-		}
-		fp.filtered = out
-	}
-
-	// Create MenuList items from up to fp.MaxItems candidates
+	fp.filtered = filter(fp.query, fp.index, fp.MaxItems)
 	visible := fp.filtered
 	if len(visible) > fp.MaxItems {
 		visible = visible[:fp.MaxItems]
 	}
+
 	items := make([]MenuItem, 0, len(visible))
 	for i, p := range visible {
 		items = append(items, MenuItem{ID: i, Label: p})
 	}
+
 	if fp.ml == nil {
 		fp.ml = NewMenuList(items, 0)
 		fp.ml.Vertical = true
-	} else {
-		fp.ml.items = items
-		if fp.ml.selected >= len(items) {
-			if len(items) > 0 {
-				fp.ml.selected = len(items) - 1
-			} else {
-				fp.ml.selected = 0
+		return
+	}
+
+	fp.ml.items = items
+	if fp.ml.selected >= len(items) {
+		if len(items) > 0 {
+			fp.ml.selected = len(items) - 1
+		} else {
+			fp.ml.selected = 0
+		}
+	}
+}
+
+func filter(query string, items []string, maxc int) []string {
+	if query == "" {
+		limit := min(maxc, len(items))
+		return append([]string(nil), items[:limit]...)
+	}
+
+	if strings.Contains(query, "/") {
+		tokens := matcher.TokenizeSlashQuery(query)
+
+		type cand struct {
+			path  string
+			score int
+		}
+
+		cands := make([]cand, 0, maxc)
+		sm := matcher.SegmentPrefixMatcher{}
+		for _, p := range items {
+			if score, ok := sm.Match(p, tokens); ok {
+				cands = append(cands, cand{path: p, score: score})
+			}
+		}
+
+		sort.Slice(cands, func(i, j int) bool {
+			if cands[i].score == cands[j].score {
+				return cands[i].path < cands[j].path
+			}
+			return cands[i].score > cands[j].score
+		})
+
+		limit := min(maxc, len(cands))
+		out := make([]string, 0, limit)
+		for i := 0; i < limit; i++ {
+			out = append(out, cands[i].path)
+		}
+		return out
+	}
+
+	lq := strings.ToLower(query)
+	out := make([]string, 0, min(maxc, len(items)))
+	for _, p := range items {
+		if strings.Contains(strings.ToLower(p), lq) {
+			out = append(out, p)
+			if len(out) >= maxc {
+				break
 			}
 		}
 	}
+	return out
 }
