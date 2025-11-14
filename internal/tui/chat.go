@@ -17,6 +17,7 @@ type Chat struct {
 	transcript *transcript.TranscriptModel
 	renderer   transcriptRenderer
 
+	stats   tea.Model
 	spinner *Spinner
 	auth    *ToolAuthPrompt
 	input   *InputArea
@@ -32,7 +33,10 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 }
 
 func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
-	m := &Chat{transcript: rm}
+	m := &Chat{
+		transcript: rm,
+		stats:      NewStatsBar(),
+	}
 	m.input = NewInputArea(m.handleSubmit)
 	m.renderer = NewTranscriptRenderer()
 
@@ -49,7 +53,7 @@ func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 }
 
 func (cv *Chat) Init() tea.Cmd {
-	return tea.Batch(cv.setUsage, cv.input.Init())
+	return tea.Batch(cv.stats.Init(), cv.input.Init(), cv.setUsage)
 }
 
 func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -110,6 +114,10 @@ func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	cb := NewCmdBuilder()
 	cb.Collect(func() (cmd tea.Cmd) {
+		cv.stats, cmd = cv.stats.Update(msg)
+		return cmd
+	})
+	cb.Collect(func() (cmd tea.Cmd) {
 		if cv.auth != nil {
 			cv.auth, cmd = cv.auth.Update(msg)
 		} else if cv.spinner != nil {
@@ -125,10 +133,14 @@ func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (cv *Chat) View() string {
-	blocks := make([]string, 0, 2)
+	blocks := make([]string, 0, 3)
 	s := cv.buildOverlay()
 	if s != "" {
 		blocks = append(blocks, s)
+	}
+
+	if cv.auth == nil {
+		blocks = append(blocks, cv.stats.View())
 	}
 
 	v := func() string {
