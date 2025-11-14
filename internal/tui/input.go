@@ -1,20 +1,15 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/midsbie/monke/internal/types"
 	"log/slog"
 )
 
-// InputArea is a composite input component that renders a header with usage counts,
-// a hint line, and a textarea. It implements tea.Model and exposes Enable/Disable
-// to control interaction when a modal is active.
 type InputArea struct {
 	width  int
 	keymap KeyMap
@@ -22,12 +17,6 @@ type InputArea struct {
 	ta     textarea.Model
 	sp     *spinner.Model
 	picker *FilePicker
-
-	header string
-	usage  struct {
-		tokens   types.TokenUsage
-		messages types.MessageCounters
-	}
 
 	onSubmit func(s string) tea.Cmd
 	onCancel func() tea.Cmd
@@ -55,7 +44,6 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 		onSubmit: onSubmit,
 		onCancel: onCancel,
 	}
-	m.updateHeader()
 	return m
 }
 
@@ -147,25 +135,16 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *InputArea) View() string {
-	header := m.header
-	input := ""
-
-	if m.sp == nil {
-		input = m.ta.View()
-		if m.picker.Active() {
-			listView := m.picker.View()
-			if listView != "" {
-				input = strings.Join([]string{input, listView}, "\n")
-			}
-		}
-	} else {
-		header = header + "\n" + m.sp.View() + " Thinking"
-		header = styleHeader.Render(header)
-		return header
+	if m.sp != nil {
+		return m.sp.View() + " Thinking"
 	}
 
-	header = styleHeader.Render(header)
-	return strings.Join([]string{header, input}, "\n")
+	input := m.ta.View()
+	if m.picker.Active() {
+		return RenderVertical(input, m.picker.View())
+	}
+
+	return input
 }
 
 func (m *InputArea) Enable() tea.Cmd {
@@ -208,20 +187,6 @@ func (m *InputArea) Reset() {
 func (m *InputArea) SetWidth(w int) {
 	m.width = w
 	m.ta.SetWidth(w)
-}
-
-func (m *InputArea) updateHeader() {
-	m.header = fmt.Sprintf("[m:%d][a:%d][t:%d]  [i:%d][o:%d][c:%d]",
-		m.usage.messages.User, m.usage.messages.Assistant, m.usage.messages.Tools,
-		m.usage.tokens.Input, m.usage.tokens.Output, m.usage.tokens.Cached,
-	)
-}
-
-// SetUsage sets token usage and message counts.
-func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCounters) {
-	m.usage.tokens = tokens
-	m.usage.messages = messages
-	m.updateHeader()
 }
 
 func (m *InputArea) setHintBar() tea.Cmd {

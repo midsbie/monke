@@ -46,7 +46,7 @@ func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 	}
 
 	if m.emit == nil {
-		slog.Warn("Body created without intent emitter; intents will be no-ops")
+		slog.Warn("Widget created without intent emitter; intents will be no-ops")
 		m.emit = func(Intent) tea.Cmd { return nil }
 	}
 
@@ -54,12 +54,8 @@ func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 }
 
 func (cv *Chat) Init() tea.Cmd {
-	cb := NewCmdBuilder()
-	cb.Append(cv.input.Init())
-	cv.input.SetUsage(cv.transcript.TokenUsage(), cv.transcript.MessageCounters())
 	cv.focus = cv.input
-	cb.Append(cv.input.Enable())
-	return cb.Batch()
+	return tea.Batch(cv.setUsage(), cv.input.Init(), cv.input.Enable())
 }
 
 func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -82,8 +78,7 @@ func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cv, cv.input.Enable()
 
 	case LiveRoundUpdatedMsg:
-		cv.input.SetUsage(cv.transcript.TokenUsage(), cv.transcript.MessageCounters())
-		return cv, nil
+		return cv, cv.setUsage()
 	}
 
 	cb := NewCmdBuilder()
@@ -161,4 +156,11 @@ func (cv *Chat) buildOverlay() string {
 	}
 
 	return ov.String()
+}
+
+func (cv *Chat) setUsage() tea.Cmd {
+	return Dispatch(SetUsageMsg{
+		Tokens:   cv.transcript.TokenUsage(),
+		Messages: cv.transcript.MessageCounters(),
+	})
 }

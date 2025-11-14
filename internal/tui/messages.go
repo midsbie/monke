@@ -2,6 +2,7 @@ package tui
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/types"
 )
 
 // Messages used by the TUI runtime.
@@ -20,6 +21,15 @@ type (
 		Hints []Hint
 	}
 
+	SubmitFilePickerMsg struct {
+		Selection string
+	}
+
+	SetUsageMsg struct {
+		Tokens   types.TokenUsage
+		Messages types.MessageCounters
+	}
+
 	// Turn
 	BeginTurnMsg struct{}
 	EndTurnMsg   struct{}
@@ -30,18 +40,6 @@ type (
 		OnAuth               func(allowed bool, remember bool) tea.Cmd
 	}
 	EndToolAuthRequestMsg struct{}
-
-	// File picker
-	SubmitFilePickerMsg struct {
-		Selection string
-	}
 )
-
-func maybeAppend(s []tea.Cmd, c tea.Cmd) []tea.Cmd {
-	if c != nil {
-		s = append(s, c)
-	}
-	return s
-}
 
 func Dispatch(msg tea.Msg) tea.Cmd { return func() tea.Msg { return msg } }

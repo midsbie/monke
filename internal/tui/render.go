@@ -11,7 +11,7 @@ import (
 )
 
 func RenderVertical(blocks ...string) string {
-	return strings.Join(blocks, "\n")
+	return strings.Join(normalizeRenderSlice(blocks), "\n")
 }
 
 func RenderHorizontal(blocks ...string) string {
@@ -271,4 +271,14 @@ func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
 func (r *transcriptRenderer) renderUnknown(e transcript.Entry) string {
 	slog.Warn("Unknown type found while rendering transcript entry", "entry", e)
 	return styleError.Render("[Unknown entry type]")
+}
+
+func normalizeRenderSlice(blocks []string) []string {
+	out := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		if b != "" {
+			out = append(out, b)
+		}
+	}
+	return out
 }
