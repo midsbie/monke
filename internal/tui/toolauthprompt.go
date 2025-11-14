@@ -23,8 +23,9 @@ type ToolAuthPrompt struct {
 	title  string
 	text   string
 
-	menuList *MenuList
-	onAuth   func(allow bool, remember bool) tea.Cmd
+	initialSelection int
+	menuList         *MenuList
+	onAuth           func(allow bool, remember bool) tea.Cmd
 }
 
 type ToolAuthPromptOption func(*ToolAuthPrompt)
@@ -33,32 +34,42 @@ func WithAuth(fn func(allow bool, remember bool) tea.Cmd) ToolAuthPromptOption {
 	return func(m *ToolAuthPrompt) { m.onAuth = fn }
 }
 
-func NewToolAuthPrompt(title, text string, defaultAllow bool, opts ...ToolAuthPromptOption) *ToolAuthPrompt {
+func WithDefaultAllow() func(*ToolAuthPrompt) {
+	return func(tap *ToolAuthPrompt) {
+		tap.initialSelection = taAuthorize
+	}
+}
+
+func NewToolAuthPrompt(title, text string, opts ...ToolAuthPromptOption) *ToolAuthPrompt {
 	items := []MenuItem{
 		{ID: taAuthorize, Label: "Authorize", Description: "Authorize this tool call now."},
 		{ID: taAuthorizeRemember, Label: "Authorize, and don't ask again", Description: "Remember this choice for this command."},
 		{ID: taDeny, Label: "Deny", Description: "Disallow this tool and provide instructions."},
 	}
 
-	initialSelection := 0
-	if !defaultAllow {
-		initialSelection = 2
-	}
-
 	m := &ToolAuthPrompt{
-		title:    title,
-		text:     text,
-		menuList: NewMenuList(items, initialSelection),
+		title:            title,
+		text:             text,
+		initialSelection: taDeny,
 	}
 
 	for _, o := range opts {
 		o(m)
 	}
 
+	m.menuList = NewMenuList(items, m.initialSelection)
 	return m
 }
 
-func (m *ToolAuthPrompt) Init() tea.Cmd { return nil }
+func (m *ToolAuthPrompt) Init() tea.Cmd {
+	hints := []Hint{
+		{Keys: []string{"1", "2", "3"}, Desc: "choose"},
+		{Keys: []string{"TAB", "S-Tab", "up", "down"}, Desc: "select"},
+		{Key: "RET", Desc: "confirm"},
+		{Key: "ESC", Desc: "deny"},
+	}
+	return Dispatch(SetHintBarMsg{Hints: hints})
+}
 
 func (m *ToolAuthPrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
@@ -111,14 +122,6 @@ func (m *ToolAuthPrompt) View() string {
 	if status := m.menuList.StatusLine(); status != "" {
 		body = append(body, status)
 	}
-
-	hints := []string{
-		helpCombo([]string{"1", "2", "3"}, "choose"),
-		helpCombo([]string{"TAB", "S-Tab", "up", "down"}, "select"),
-		helpItem("RET", "confirm"),
-		helpItem("ESC", "deny"),
-	}
-	body = append(body, strings.Join(hints, "   "))
 
 	return strings.Join(body, "\n")
 }

@@ -11,7 +11,11 @@ func NewCmdBuilder() *CmdBuilder {
 }
 
 func (tu *CmdBuilder) Append(cmds ...tea.Cmd) {
-	tu.cmds = append(tu.cmds, cmds...)
+	for _, c := range cmds {
+		if c != nil {
+			tu.cmds = append(tu.cmds, c)
+		}
+	}
 }
 
 func (tu *CmdBuilder) Collect(pred func() tea.Cmd) {

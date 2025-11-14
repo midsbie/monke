@@ -84,26 +84,24 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			return m, nil
+		} else if m.picker.ShouldHandleKey(t) {
+			var cmd tea.Cmd
+			m.picker, cmd = m.picker.Update(msg)
+			return m, cmd
 		}
 
 		switch {
 		case key.Matches(t, m.keymap.InsertNewline):
-			m.picker.Deactivate()
 			lo = 1
 
 		case key.Matches(t, m.keymap.Cancel):
-			// If picker active, cancel picker only; otherwise clear input.
-			if !m.picker.Active() {
-				m.ta.Reset()
-			}
+			m.ta.Reset()
 
 		case key.Matches(t, m.keymap.Submit):
-			if !m.picker.Active() {
-				s := m.ta.Value()
-				m.Reset()
-				if m.onSubmit != nil {
-					return m, m.onSubmit(s)
-				}
+			s := m.ta.Value()
+			m.Reset()
+			if m.onSubmit != nil {
+				return m, m.onSubmit(s)
 			}
 		}
 
@@ -133,24 +131,16 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cmd
 	})
 
-	// Handle activation/cancellation after textarea processed input.
-	if !m.picker.Active() {
-		if _, query, ok := m.detectMentionAtCursor(); ok {
-			m.picker.Activate()
-			m.picker.SetQuery(query)
+	if m.sp != nil {
+		// ignore
+	} else if _, query, ok := m.detectMentionAtCursor(); ok {
+		if !m.picker.Active() {
+			cb.Append(m.picker.Activate())
 		}
-	} else {
-		// Recompute current mention and update filter; cancel if invalid or empty.
-		if _, query, ok := m.detectMentionAtCursor(); ok {
-			m.picker.SetQuery(query)
-			if !m.picker.HasMatches() {
-				m.picker.Deactivate()
-
-			}
-		} else {
-			m.picker.Deactivate()
-
-		}
+		m.picker.SetQuery(query)
+	} else if m.picker.Active() {
+		m.picker.Deactivate()
+		cb.Append(m.setHintBar())
 	}
 
 	return m, cb.Batch()
@@ -159,18 +149,14 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *InputArea) View() string {
 	header := m.header
 	input := ""
-	hint := ""
 
 	if m.sp == nil {
 		input = m.ta.View()
 		if m.picker.Active() {
-			hint = m.picker.Help()
 			listView := m.picker.View()
 			if listView != "" {
 				input = strings.Join([]string{input, listView}, "\n")
 			}
-		} else {
-			hint = m.help()
 		}
 	} else {
 		header = header + "\n" + m.sp.View() + " Thinking"
@@ -179,13 +165,13 @@ func (m *InputArea) View() string {
 	}
 
 	header = styleHeader.Render(header)
-	return strings.Join([]string{header, input, hint}, "\n")
+	return strings.Join([]string{header, input}, "\n")
 }
 
 func (m *InputArea) Enable() tea.Cmd {
 	slog.Debug("Enabling input")
 	m.sp = nil
-	return nil
+	return m.setHintBar()
 }
 
 func (m *InputArea) Disable() tea.Cmd {
@@ -198,7 +184,7 @@ func (m *InputArea) Disable() tea.Cmd {
 	m.sp = &sp
 	m.sp.Spinner = spinner.Dot
 
-	return m.sp.Tick
+	return m.Tick()
 }
 
 func (m *InputArea) Tick() tea.Cmd {
@@ -206,7 +192,7 @@ func (m *InputArea) Tick() tea.Cmd {
 		return nil
 	}
 
-	return m.sp.Tick
+	return tea.Batch(m.setHintBar(), m.sp.Tick)
 }
 
 // Value returns the current textarea content.
@@ -238,14 +224,27 @@ func (m *InputArea) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 	m.updateHeader()
 }
 
-func (m *InputArea) help() string {
-	parts := []string{
-		helpItem(m.keymap.Submit.Help().Key, "submit"),
-		helpItem(m.keymap.InsertNewline.Help().Key, "newline"),
-		helpItem(m.keymap.Cancel.Help().Key, "clear"),
-		helpItem(m.keymap.Quit.Help().Key, "quit"),
+func (m *InputArea) setHintBar() tea.Cmd {
+	if m.picker.Active() {
+		return nil
 	}
-	return styleHelp.Render("  " + strings.Join(parts, "   "))
+
+	var hints []Hint
+	if m.sp == nil {
+		hints = []Hint{
+			{Key: m.keymap.Submit.Help().Key, Desc: "submit"},
+			{Key: m.keymap.InsertNewline.Help().Key, Desc: "newline"},
+			{Key: m.keymap.Cancel.Help().Key, Desc: "clear"},
+			{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
+		}
+	} else {
+		hints = []Hint{
+			{Key: m.keymap.Cancel.Help().Key, Desc: "cancel"},
+			{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
+		}
+	}
+
+	return Dispatch(SetHintBarMsg{Hints: hints})
 }
 
 func (m *InputArea) commitPicker(selection string) {
@@ -264,7 +263,7 @@ func (m *InputArea) commitPicker(selection string) {
 	atp1 := at + 1
 	end := max(atp1, atp1+len(query))
 	sep := func() string {
-		if s[end] != ' ' {
+		if end < len(s) && s[end] != ' ' {
 			return " "
 		}
 		return ""

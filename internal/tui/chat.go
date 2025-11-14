@@ -54,18 +54,22 @@ func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 }
 
 func (cv *Chat) Init() tea.Cmd {
+	cb := NewCmdBuilder()
+	cb.Append(cv.input.Init())
 	cv.input.SetUsage(cv.transcript.TokenUsage(), cv.transcript.MessageCounters())
 	cv.focus = cv.input
-	return cv.input.Enable()
+	cb.Append(cv.input.Enable())
+	return cb.Batch()
 }
 
 func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case RequestToolAuthMsg:
-		cv.focus = NewToolAuthPrompt(msg.Name, msg.PermissionText, false, WithAuth(func(allow bool, remember bool) tea.Cmd {
+		handler := WithAuth(func(allow bool, remember bool) tea.Cmd {
 			return tea.Batch(msg.OnAuth(allow, remember), Dispatch(EndToolAuthRequestMsg{}))
-		}))
-		return cv, nil
+		})
+		cv.focus = NewToolAuthPrompt(msg.Name, msg.PermissionText, handler)
+		return cv, cv.focus.Init()
 
 	case EndToolAuthRequestMsg:
 		cv.focus = cv.input

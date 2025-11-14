@@ -53,10 +53,10 @@ func New(m *transcript.TranscriptModel) (*AppUI, error) {
 	}))
 
 	ui := NewRoot(chat, WithQuit(func() tea.Cmd {
-		return tea.Batch(
-			func() tea.Msg { intents <- QuitIntent{}; return nil },
-			tea.Quit,
-		)
+		return func() tea.Msg {
+			intents <- QuitIntent{}
+			return tea.Quit()
+		}
 	}))
 
 	p := tea.NewProgram(ui)

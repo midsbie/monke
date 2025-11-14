@@ -9,8 +9,9 @@ import (
 
 // Root implements tea.Model, and is the UI orchestrator.
 type Root struct {
-	keymap KeyMap
-	chat   tea.Model
+	keymap  KeyMap
+	hintBar tea.Model
+	chat    tea.Model
 
 	// Callbacks
 	onQuit func() tea.Cmd
@@ -18,8 +19,9 @@ type Root struct {
 
 func NewRoot(chat *Chat, opts ...RootOption) *Root {
 	m := &Root{
-		keymap: DefaultKeyMap(),
-		chat:   chat,
+		keymap:  DefaultKeyMap(),
+		hintBar: NewHintBar(),
+		chat:    chat,
 	}
 
 	for _, o := range opts {
@@ -33,7 +35,9 @@ type RootOption func(*Root)
 
 func WithQuit(fn func() tea.Cmd) RootOption { return func(m *Root) { m.onQuit = fn } }
 
-func (m *Root) Init() tea.Cmd { return m.chat.Init() }
+func (m *Root) Init() tea.Cmd {
+	return tea.Batch(m.hintBar.Init(), m.chat.Init())
+}
 
 func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -52,9 +56,24 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	var cmd tea.Cmd
-	m.chat, cmd = m.chat.Update(msg)
-	return m, cmd
+	cb := NewCmdBuilder()
+	cb.Collect(func() (cmd tea.Cmd) {
+		m.chat, cmd = m.chat.Update(msg)
+		return cmd
+	})
+	cb.Collect(func() (cmd tea.Cmd) {
+		m.hintBar, cmd = m.hintBar.Update(msg)
+		return cmd
+	})
+	return m, cb.Batch()
 }
 
-func (m *Root) View() string { return m.chat.View() }
+func (m *Root) View() string {
+	chatView := m.chat.View()
+	hintView := m.hintBar.View()
+
+	if hintView == "" {
+		return chatView
+	}
+	return chatView + "\n" + hintView
+}

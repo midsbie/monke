@@ -57,7 +57,7 @@ func (fp *FilePicker) Update(msg tea.Msg) (*FilePicker, tea.Cmd) {
 	case tea.KeyMsg:
 		switch t.String() {
 		case "up", "down", "pgup", "pgdown", "home", "end":
-			if fp.UpdateNavKey(t) {
+			if fp.updateNavKey(t) {
 				return fp, nil
 			}
 			return fp, nil
@@ -88,26 +88,43 @@ func (fp *FilePicker) View() string {
 	return fp.ml.View()
 }
 
-// Help renders the hint line while the inline file picker is active.
-func (m *FilePicker) Help() string {
-	parts := []string{
-		helpCombo([]string{"up", "down"}, "select"),
-		helpItem("RET", "insert"),
+func (fp *FilePicker) ShouldHandleKey(msg tea.KeyMsg) bool {
+	if !fp.active {
+		return false
 	}
-	return styleHelp.Render("  " + strings.Join(parts, "   "))
+
+	switch msg.String() {
+	case "up", "down", "pgup", "pgdown", "home", "end":
+		return true
+	}
+
+	switch {
+	case key.Matches(msg, fp.keymap.Submit):
+		return true
+	}
+
+	return false
 }
 
 // Active reports whether the picker is currently active.
 func (fp *FilePicker) Active() bool { return fp.active }
 
 // Activate starts the picker and ensures the index is built lazily.
-func (fp *FilePicker) Activate() {
+func (fp *FilePicker) Activate() tea.Cmd {
 	if fp.active {
-		return
+		return nil
 	}
+
 	fp.ensureWorkspace()
 	fp.ensureIndex()
 	fp.active = true
+
+	hints := []Hint{
+		{Keys: []string{"up", "down"}, Desc: "select"},
+		{Key: fp.keymap.Submit.Help().Key, Desc: "insert"},
+		{Key: fp.keymap.Cancel.Help().Key, Desc: "clear"},
+	}
+	return Dispatch(SetHintBarMsg{Hints: hints})
 }
 
 // Deactivate stops the picker and clears transient UI state. The index is kept cached.
@@ -127,8 +144,17 @@ func (fp *FilePicker) SetQuery(q string) {
 // HasMatches reports whether the current filter yielded any candidates.
 func (fp *FilePicker) HasMatches() bool { return len(fp.filtered) > 0 }
 
-// UpdateNavKey handles navigation keys. It returns true if the key was handled.
-func (fp *FilePicker) UpdateNavKey(k tea.KeyMsg) bool {
+// SelectedPath returns the currently selected file as a workspace-relative path.
+func (fp *FilePicker) SelectedPath() (string, bool) {
+	if !fp.active || fp.ml == nil || len(fp.ml.items) == 0 {
+		return "", false
+	}
+
+	return fp.ml.items[fp.ml.selected].Label, true
+}
+
+// updateNavKey handles navigation keys. It returns true if the key was handled.
+func (fp *FilePicker) updateNavKey(k tea.KeyMsg) bool {
 	if !fp.active || fp.ml == nil || len(fp.ml.items) == 0 {
 		return false
 	}
@@ -168,15 +194,6 @@ func (fp *FilePicker) UpdateNavKey(k tea.KeyMsg) bool {
 	default:
 		return false
 	}
-}
-
-// SelectedPath returns the currently selected file as a workspace-relative path.
-func (fp *FilePicker) SelectedPath() (string, bool) {
-	if !fp.active || fp.ml == nil || len(fp.ml.items) == 0 {
-		return "", false
-	}
-
-	return fp.ml.items[fp.ml.selected].Label, true
 }
 
 func (fp *FilePicker) ensureWorkspace() {
