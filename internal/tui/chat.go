@@ -17,10 +17,9 @@ type Chat struct {
 	transcript *transcript.TranscriptModel
 	renderer   transcriptRenderer
 
-	input *InputArea
-	// focus holds an inline, focused component (e.g., InputArea or ToolAuthPrompt) which
-	// takes over input and hint rendering when present.
-	focus tea.Model
+	spinner *Spinner
+	auth    *ToolAuthPrompt
+	input   *InputArea
 
 	emit func(Intent) tea.Cmd
 }
@@ -33,13 +32,9 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 }
 
 func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
-	m := &Chat{
-		transcript: rm,
-	}
-
-	m.input = NewInputArea(m.handleSubmit, m.handleCancel)
+	m := &Chat{transcript: rm}
+	m.input = NewInputArea(m.handleSubmit)
 	m.renderer = NewTranscriptRenderer()
-	m.focus = m.input
 
 	for _, o := range opts {
 		o(m)
@@ -54,40 +49,75 @@ func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
 }
 
 func (cv *Chat) Init() tea.Cmd {
-	cv.focus = cv.input
-	return tea.Batch(cv.setUsage(), cv.input.Init(), cv.input.Enable())
+	return tea.Batch(cv.setUsage, cv.input.Init())
 }
 
 func (cv *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case RequestToolAuthMsg:
-		handler := WithAuth(func(allow bool, remember bool) tea.Cmd {
-			return tea.Batch(msg.OnAuth(allow, remember), Dispatch(EndToolAuthRequestMsg{}))
-		})
-		cv.focus = NewToolAuthPrompt(msg.Name, msg.PermissionText, handler)
-		return cv, cv.focus.Init()
-
-	case EndToolAuthRequestMsg:
-		cv.focus = cv.input
-		return cv, cv.input.Tick()
-
+	switch t := msg.(type) {
 	case BeginTurnMsg:
-		return cv, cv.input.Disable()
+		if cv.spinner != nil {
+			slog.Warn("Received begin turn message but turn already active")
+		}
+
+		cv.auth = nil
+		cv.spinner = NewSpinner()
+		return cv, cv.spinner.Init()
+
+	case CancelTurnMsg:
+		return cv, cv.emit(CancelTurnIntent{})
 
 	case EndTurnMsg:
-		return cv, cv.input.Enable()
+		if cv.spinner == nil {
+			slog.Warn("Received end of turn message but turn not active")
+		}
+
+		cv.auth = nil
+		cv.spinner = nil
+		return cv, cv.input.Focus()
+
+	case RequestToolAuthMsg:
+		if cv.spinner == nil {
+			slog.Warn("Received tool auth request but turn not active")
+			return cv, nil
+		} else if cv.auth != nil {
+			slog.Warn("Received start of tool auth request but auth prompt already active")
+		}
+
+		handler := WithAuth(func(allow bool, remember bool) tea.Cmd {
+			return tea.Batch(t.OnAuth(allow, remember), Dispatch(EndToolAuthRequestMsg{}))
+		})
+		cv.auth = NewToolAuthPrompt(t.Name, t.PermissionText, handler)
+		return cv, cv.auth.Init()
+
+	case EndToolAuthRequestMsg:
+		if cv.auth == nil {
+			slog.Warn("Received end of tool auth request but auth prompt not active")
+			return cv, nil
+		}
+
+		cv.auth = nil
+
+		if cv.spinner == nil {
+			slog.Warn("Received end of tool auth request but turn not active")
+			return cv, nil
+		}
+
+		return cv, cv.spinner.Tick
 
 	case LiveRoundUpdatedMsg:
-		return cv, cv.setUsage()
+		return cv, cv.setUsage
 	}
 
 	cb := NewCmdBuilder()
 	cb.Collect(func() (cmd tea.Cmd) {
-		if cv.focus == nil {
-			return nil
+		if cv.auth != nil {
+			cv.auth, cmd = cv.auth.Update(msg)
+		} else if cv.spinner != nil {
+			cv.spinner, cmd = cv.spinner.Update(msg)
+		} else {
+			cv.input, cmd = cv.input.Update(msg)
 		}
 
-		cv.focus, cmd = cv.focus.Update(msg)
 		return cmd
 	})
 
@@ -101,11 +131,17 @@ func (cv *Chat) View() string {
 		blocks = append(blocks, s)
 	}
 
-	if cv.focus != nil {
-		s = cv.focus.View()
-		if s != "" {
-			blocks = append(blocks, s)
+	v := func() string {
+		if cv.auth != nil {
+			return cv.auth.View()
+		} else if cv.spinner != nil {
+			return cv.spinner.View()
 		}
+		return cv.input.View()
+	}()
+
+	if v != "" {
+		blocks = append(blocks, v)
 	}
 	return strings.Join(blocks, "\n")
 }
@@ -126,10 +162,6 @@ func (cv *Chat) handleSubmit(text string) tea.Cmd {
 	}
 
 	return cv.emit(SubmitTextIntent{Text: s})
-}
-
-func (cv *Chat) handleCancel() tea.Cmd {
-	return cv.emit(CancelTurnIntent{})
 }
 
 // buildOverlay constructs the live overlay from assistant stream and active tools.
@@ -158,9 +190,9 @@ func (cv *Chat) buildOverlay() string {
 	return ov.String()
 }
 
-func (cv *Chat) setUsage() tea.Cmd {
-	return Dispatch(SetUsageMsg{
+func (cv *Chat) setUsage() tea.Msg {
+	return SetUsageMsg{
 		Tokens:   cv.transcript.TokenUsage(),
 		Messages: cv.transcript.MessageCounters(),
-	})
+	}
 }

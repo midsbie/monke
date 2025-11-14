@@ -5,18 +5,20 @@ import (
 	"github.com/midsbie/monke/internal/types"
 )
 
-// Messages used by the TUI runtime.
-
 type (
-	QuitMsg struct{}
-	// LiveRoundUpdatedMsg signals that the live round (assistant/tools) changed.
-	LiveRoundUpdatedMsg struct{}
-
 	Hint struct {
 		Key  string
 		Keys []string
 		Desc string
 	}
+)
+
+// Messages used by the TUI runtime.
+type (
+	CancelTurnMsg       struct{}
+	LiveRoundUpdatedMsg struct{}
+	QuitMsg             struct{}
+
 	SetHintBarMsg struct {
 		Hints []Hint
 	}

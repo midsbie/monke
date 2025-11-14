@@ -71,7 +71,7 @@ func (m *ToolAuthPrompt) Init() tea.Cmd {
 	return Dispatch(SetHintBarMsg{Hints: hints})
 }
 
-func (m *ToolAuthPrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *ToolAuthPrompt) Update(msg tea.Msg) (*ToolAuthPrompt, tea.Cmd) {
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = t.Width

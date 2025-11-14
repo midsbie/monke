@@ -4,10 +4,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
-	"log/slog"
 )
 
 type InputArea struct {
@@ -15,14 +13,12 @@ type InputArea struct {
 	keymap KeyMap
 
 	ta     textarea.Model
-	sp     *spinner.Model
 	picker *FilePicker
 
 	onSubmit func(s string) tea.Cmd
-	onCancel func() tea.Cmd
 }
 
-func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *InputArea {
+func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
 	ta := textarea.New()
 
 	ta.Placeholder = "Ask Monke..."
@@ -42,16 +38,15 @@ func NewInputArea(onSubmit func(s string) tea.Cmd, onCancel func() tea.Cmd) *Inp
 		ta:       ta,
 		picker:   NewFilePicker(nil),
 		onSubmit: onSubmit,
-		onCancel: onCancel,
 	}
 	return m
 }
 
 func (m *InputArea) Init() tea.Cmd {
-	return m.picker.Init()
+	return tea.Batch(m.setHintBar, m.picker.Init())
 }
 
-func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 	cb := NewCmdBuilder()
 	lo := 0
 
@@ -61,18 +56,7 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ta.SetWidth(t.Width)
 
 	case tea.KeyMsg:
-		if m.sp != nil {
-			switch {
-			case key.Matches(t, m.keymap.Cancel):
-				if m.onCancel != nil {
-					return m, m.onCancel()
-				}
-
-				slog.Debug("Cancel pressed but no onCancel handler set")
-			}
-
-			return m, nil
-		} else if m.picker.ShouldHandleKey(t) {
+		if m.picker.ShouldHandleKey(t) {
 			var cmd tea.Cmd
 			m.picker, cmd = m.picker.Update(msg)
 			return m, cmd
@@ -102,13 +86,6 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.ta.ShowLineNumbers = l > 1
 	m.ta.SetHeight(min(l+lo, maxInputHeight))
 
-	if m.sp != nil {
-		cb.Collect(func() (cmd tea.Cmd) {
-			*m.sp, cmd = m.sp.Update(msg)
-			return cmd
-		})
-	}
-
 	cb.Collect(func() (cmd tea.Cmd) {
 		m.picker, cmd = m.picker.Update(msg)
 		return cmd
@@ -119,26 +96,20 @@ func (m *InputArea) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return cmd
 	})
 
-	if m.sp != nil {
-		// ignore
-	} else if _, query, ok := m.detectMentionAtCursor(); ok {
+	if _, query, ok := m.detectMentionAtCursor(); ok {
 		if !m.picker.Active() {
 			cb.Append(m.picker.Activate())
 		}
 		m.picker.SetQuery(query)
 	} else if m.picker.Active() {
 		m.picker.Deactivate()
-		cb.Append(m.setHintBar())
+		cb.Append(m.setHintBar)
 	}
 
 	return m, cb.Batch()
 }
 
 func (m *InputArea) View() string {
-	if m.sp != nil {
-		return m.sp.View() + " Thinking"
-	}
-
 	input := m.ta.View()
 	if m.picker.Active() {
 		return RenderVertical(input, m.picker.View())
@@ -147,35 +118,9 @@ func (m *InputArea) View() string {
 	return input
 }
 
-func (m *InputArea) Enable() tea.Cmd {
-	slog.Debug("Enabling input")
-	m.sp = nil
-	return m.setHintBar()
+func (m *InputArea) Focus() tea.Cmd {
+	return tea.Batch(m.setHintBar, m.ta.Focus())
 }
-
-func (m *InputArea) Disable() tea.Cmd {
-	if m.sp != nil {
-		return m.sp.Tick
-	}
-
-	slog.Debug("Disabling input")
-	sp := spinner.New()
-	m.sp = &sp
-	m.sp.Spinner = spinner.Dot
-
-	return m.Tick()
-}
-
-func (m *InputArea) Tick() tea.Cmd {
-	if m.sp == nil {
-		return nil
-	}
-
-	return tea.Batch(m.setHintBar(), m.sp.Tick)
-}
-
-// Value returns the current textarea content.
-func (m *InputArea) Value() string { return m.ta.Value() }
 
 // Reset clears the textarea content.
 func (m *InputArea) Reset() {
@@ -189,27 +134,18 @@ func (m *InputArea) SetWidth(w int) {
 	m.ta.SetWidth(w)
 }
 
-func (m *InputArea) setHintBar() tea.Cmd {
+func (m *InputArea) setHintBar() tea.Msg {
 	if m.picker.Active() {
 		return nil
 	}
 
-	var hints []Hint
-	if m.sp == nil {
-		hints = []Hint{
-			{Key: m.keymap.Submit.Help().Key, Desc: "submit"},
-			{Key: m.keymap.InsertNewline.Help().Key, Desc: "newline"},
-			{Key: m.keymap.Cancel.Help().Key, Desc: "clear"},
-			{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
-		}
-	} else {
-		hints = []Hint{
-			{Key: m.keymap.Cancel.Help().Key, Desc: "cancel"},
-			{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
-		}
+	hints := []Hint{
+		{Key: m.keymap.Submit.Help().Key, Desc: "submit"},
+		{Key: m.keymap.InsertNewline.Help().Key, Desc: "newline"},
+		{Key: m.keymap.Cancel.Help().Key, Desc: "clear"},
+		{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
 	}
-
-	return Dispatch(SetHintBarMsg{Hints: hints})
+	return SetHintBarMsg{Hints: hints}
 }
 
 func (m *InputArea) commitPicker(selection string) {

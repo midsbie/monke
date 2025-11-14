@@ -14,24 +14,16 @@ type Intent interface{ isIntent() }
 
 // Discrete intent types
 type (
-	SubmitTextIntent    struct{ Text string }
-	CommandLineIntent   struct{ Text string }
-	QuitIntent          struct{}
-	CancelTurnIntent    struct{}
-	ClearIntent         struct{}
-	StatsIntent         struct{}
-	PromptsListIntent   struct{}
-	PromptsReloadIntent struct{}
+	SubmitTextIntent  struct{ Text string }
+	CommandLineIntent struct{ Text string }
+	QuitIntent        struct{}
+	CancelTurnIntent  struct{}
 )
 
-func (SubmitTextIntent) isIntent()    {}
-func (CommandLineIntent) isIntent()   {}
-func (QuitIntent) isIntent()          {}
-func (CancelTurnIntent) isIntent()    {}
-func (ClearIntent) isIntent()         {}
-func (StatsIntent) isIntent()         {}
-func (PromptsListIntent) isIntent()   {}
-func (PromptsReloadIntent) isIntent() {}
+func (SubmitTextIntent) isIntent()  {}
+func (CommandLineIntent) isIntent() {}
+func (QuitIntent) isIntent()        {}
+func (CancelTurnIntent) isIntent()  {}
 
 // AppUI hides Bubble Tea details while exposing a stable facade.
 type AppUI struct {
@@ -42,10 +34,10 @@ type AppUI struct {
 }
 
 // New constructs the full TUI program and returns the facade.
-func New(m *transcript.TranscriptModel) (*AppUI, error) {
+func New(tm *transcript.TranscriptModel) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 
-	chat := NewChat(m, WithIntentEmitter(func(in Intent) tea.Cmd {
+	chat := NewChat(tm, WithIntentEmitter(func(in Intent) tea.Cmd {
 		return func() tea.Msg {
 			intents <- in
 			return nil
@@ -65,7 +57,7 @@ func New(m *transcript.TranscriptModel) (*AppUI, error) {
 		p:       p,
 		intents: intents,
 		sink:    &eventSink{p: p},
-		model:   m,
+		model:   tm,
 	}, nil
 }
 

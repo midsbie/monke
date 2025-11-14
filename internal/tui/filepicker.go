@@ -123,6 +123,7 @@ func (fp *FilePicker) Activate() tea.Cmd {
 		{Keys: []string{"up", "down"}, Desc: "select"},
 		{Key: fp.keymap.Submit.Help().Key, Desc: "insert"},
 		{Key: fp.keymap.Cancel.Help().Key, Desc: "clear"},
+		{Key: fp.keymap.Quit.Help().Key, Desc: "quit"},
 	}
 	return Dispatch(SetHintBarMsg{Hints: hints})
 }
