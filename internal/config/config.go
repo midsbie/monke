@@ -100,8 +100,7 @@ type ToolsConfig struct {
 }
 
 type ToolsPolicy struct {
-	AutoApproveSafe       bool `yaml:"auto_approve_safe"`
-	RequireApprovalUnsafe bool `yaml:"require_approval_unsafe"`
+	AutoApproveSafe bool `yaml:"auto_approve_safe"`
 }
 
 // Generic per-tool policy using subject pattern sets only (no preview patterns).
