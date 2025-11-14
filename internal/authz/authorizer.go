@@ -52,7 +52,7 @@ func NewPolicyAuthorizer(cfg *config.Config, base agent.Authorizer) *PolicyAutho
 }
 
 func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
-	if call.Provider().IsSafe() && (p.cfg == nil || p.cfg.Tools.Policy.AutoApproveSafe) {
+	if call.Provider().IsSafe() && p.cfg.Tools.Policy.AutoApproveSafe {
 		return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "auto-approved safe tool"}, nil
 	}
 
@@ -70,7 +70,7 @@ func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call) (age
 		return res, err
 	}
 
-	if res.Remember && sub.Variant != "" {
+	if res.Remember {
 		p.session.Put(sub, Decision{Allow: res.IsApproved(), Remember: true})
 	}
 
@@ -79,11 +79,7 @@ func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call) (age
 
 // getPolicy checks for pre-defined policies and remembered decisions.
 func (p *PolicyAuthorizer) getPolicy(call *tools.Call, sub Subject) (agent.AuthorizationResult, bool) {
-	if sub.Variant == "" {
-		return agent.AuthorizationResult{}, false
-	}
-
-	if p.cfg != nil {
+	if sub.Variant != "" {
 		if pol, ok := p.cfg.Tools.PolicyFor(call.Name()); ok {
 			v := strings.ToLower(sub.Variant)
 			if inStringSlice(v, pol.Deny.Subjects) || anyMatch(v, pol.Deny.SubjectPatterns) {
@@ -107,7 +103,6 @@ func (p *PolicyAuthorizer) getPolicy(call *tools.Call, sub Subject) (agent.Autho
 	}
 
 	return agent.AuthorizationResult{}, false
-
 }
 
 func inStringSlice(s string, ss []string) bool {
@@ -123,87 +118,11 @@ func anyMatch(s string, pats []string) bool {
 	for _, p := range pats {
 		if p == "" {
 			continue
-		}
-		re, err := regexp.Compile(p)
-		if err != nil {
+		} else if re, err := regexp.Compile(p); err != nil {
 			continue
-		}
-		if re.MatchString(s) {
+		} else if re.MatchString(s) {
 			return true
 		}
 	}
 	return false
-}
-
-// shlex is a tiny shell-like tokenizer supporting spaces, quotes, and simple escapes.
-// It does not implement full POSIX shell parsing, but is sufficient to extract the
-// first command token for allow/deny checks.
-func shlex(s string) []string {
-	var (
-		tokens []string
-		cur    []rune
-		inS    bool // single quotes
-		inD    bool // double quotes
-		esc    bool
-		rs     = []rune(s)
-	)
-
-	flush := func() {
-		if len(cur) > 0 {
-			tokens = append(tokens, string(cur))
-			cur = cur[:0]
-		}
-	}
-
-	for i := 0; i < len(rs); i++ {
-		r := rs[i]
-		if esc {
-			cur = append(cur, r)
-			esc = false
-			continue
-		}
-		switch r {
-		case '\\':
-			esc = true
-		case '\'':
-			if !inD {
-				inS = !inS
-			} else {
-				cur = append(cur, r)
-			}
-		case '"':
-			if !inS {
-				inD = !inD
-			} else {
-				cur = append(cur, r)
-			}
-		case ' ', '\t', '\n':
-			if inS || inD {
-				cur = append(cur, r)
-			} else {
-				flush()
-			}
-		default:
-			// Control operators as standalone tokens when outside quotes
-			if !inS && !inD {
-				// check two-char operators
-				if r == '&' || r == '|' {
-					if i+1 < len(rs) && rs[i+1] == r {
-						flush()
-						tokens = append(tokens, string([]rune{r, r}))
-						i++
-						continue
-					}
-				}
-				if r == '|' || r == ';' {
-					flush()
-					tokens = append(tokens, string(r))
-					continue
-				}
-			}
-			cur = append(cur, r)
-		}
-	}
-	flush()
-	return tokens
 }
