@@ -77,9 +77,11 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 			}
 		}
 
+	case CancelFilePickerMsg:
+		m.cancelPicker()
+
 	case SubmitFilePickerMsg:
 		m.commitPicker(t.Selection)
-		return m, nil
 	}
 
 	l := m.ta.LineCount()
@@ -148,16 +150,38 @@ func (m *InputArea) setHintBar() tea.Msg {
 	return SetHintBarMsg{Hints: hints}
 }
 
+func (m *InputArea) cancelPicker() {
+	if !m.picker.Active() {
+		return
+	}
+
+	at, query, ok := m.detectMentionAtCursor()
+	if !ok {
+		return
+	}
+
+	// Preserve the user's typed query and remove only the '@'.
+	s := m.ta.Value()
+	abs := m.cursorAbsIndex()
+	end := max(at, at+len(query))
+	committed := s[:at] + query + s[end+1:]
+	m.ta.SetValue(committed)
+
+	// Cursor should stay where it was, shifted left by one char due to '@' removal.
+	newAbs := max(0, abs-1)
+	lineStart := strings.LastIndexByte(committed[:newAbs], '\n') + 1
+	col := max(0, newAbs-lineStart)
+	m.ta.SetCursor(col)
+}
+
 func (m *InputArea) commitPicker(selection string) {
 	if !m.picker.Active() {
 		return
 	}
 
-	// Compute current buffer and mention span from cursor
 	s := m.ta.Value()
 	at, query, ok := m.detectMentionAtCursor()
 	if !ok {
-		m.picker.Deactivate()
 		return
 	}
 
@@ -172,25 +196,11 @@ func (m *InputArea) commitPicker(selection string) {
 	committed := s[:at] + selection + sep + s[end:]
 	m.ta.SetValue(committed)
 
-	// Absolute index in committed where the cursor should land:
-	// after the inserted selection (and optional separator)
-	newAbs := at + len(selection) + len(sep)
-	if newAbs > len(committed) {
-		newAbs = len(committed)
-	}
-
-	// Map absolute offset -> column in its line.
-	// Note: byte indices, assuming ASCII (same as your cursorAbsIndex helper).
-	lineStart := strings.LastIndexByte(committed[:newAbs], '\n')
-	if lineStart == -1 {
-		lineStart = 0
-	} else {
-		lineStart++ // move past '\n'
-	}
+	newAbs := min(at+len(selection)+len(sep), len(committed))
+	lineStart := strings.LastIndexByte(committed[:newAbs], '\n') + 1
 	col := max(0, newAbs-lineStart)
 
 	m.ta.SetCursor(col)
-	m.picker.Deactivate()
 }
 
 // detectMentionAtCursor finds an '@' immediately preceding the cursor without whitespace

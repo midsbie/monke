@@ -23,13 +23,15 @@ type (
 		Hints []Hint
 	}
 
-	SubmitFilePickerMsg struct {
-		Selection string
-	}
-
 	SetUsageMsg struct {
 		Tokens   types.TokenUsage
 		Messages types.MessageCounters
+	}
+
+	// File picker
+	CancelFilePickerMsg struct{}
+	SubmitFilePickerMsg struct {
+		Selection string
 	}
 
 	// Turn

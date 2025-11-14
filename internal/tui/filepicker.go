@@ -57,13 +57,14 @@ func (fp *FilePicker) Update(msg tea.Msg) (*FilePicker, tea.Cmd) {
 	case tea.KeyMsg:
 		switch t.String() {
 		case "up", "down", "pgup", "pgdown", "home", "end":
-			if fp.updateNavKey(t) {
-				return fp, nil
-			}
+			fp.updateNavKey(t)
 			return fp, nil
 		}
 
 		switch {
+		case key.Matches(t, fp.keymap.Cancel):
+			return fp, Dispatch(CancelFilePickerMsg{})
+
 		case key.Matches(t, fp.keymap.Submit):
 			sel, ok := fp.SelectedPath()
 			if !ok {
@@ -99,7 +100,7 @@ func (fp *FilePicker) ShouldHandleKey(msg tea.KeyMsg) bool {
 	}
 
 	switch {
-	case key.Matches(msg, fp.keymap.Submit):
+	case key.Matches(msg, fp.keymap.Cancel), key.Matches(msg, fp.keymap.Submit):
 		return true
 	}
 
@@ -122,7 +123,7 @@ func (fp *FilePicker) Activate() tea.Cmd {
 	hints := []Hint{
 		{Keys: []string{"up", "down"}, Desc: "select"},
 		{Key: fp.keymap.Submit.Help().Key, Desc: "insert"},
-		{Key: fp.keymap.Cancel.Help().Key, Desc: "clear"},
+		{Key: fp.keymap.Cancel.Help().Key, Desc: "cancel"},
 		{Key: fp.keymap.Quit.Help().Key, Desc: "quit"},
 	}
 	return Dispatch(SetHintBarMsg{Hints: hints})
