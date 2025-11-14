@@ -39,26 +39,6 @@ func NewMemoryStore() *MemoryStore { return &MemoryStore{m: make(map[Subject]Dec
 func (s *MemoryStore) Get(sub Subject) (Decision, bool) { d, ok := s.m[sub]; return d, ok }
 func (s *MemoryStore) Put(sub Subject, d Decision)      { s.m[sub] = d }
 
-func isControlOp(t string) bool {
-	switch t {
-	case "|", ";", "&&", "||":
-		return true
-	default:
-		return false
-	}
-}
-
-func stripPath(s string) string {
-	if s == "" {
-		return s
-	}
-	// Keep basename only
-	if idx := strings.LastIndexAny(s, "/\\"); idx >= 0 {
-		return s[idx+1:]
-	}
-	return s
-}
-
 // PolicyAuthorizer preempts prompts based on config/stores and delegates
 // to base authorizer otherwise. It also records remembered user decisions.
 type PolicyAuthorizer struct {
