@@ -140,8 +140,9 @@ func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, erro
 
 func (app *App) initUI() (*tui.AppUI, *transcript.TranscriptModel, error) {
 	model := transcript.NewTranscriptModel()
+	history := tui.NewMemoryHistory()
 
-	ui, err := tui.New(model)
+	ui, err := tui.New(model, history)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to initialize TUI: %w", err)
 	}

@@ -15,6 +15,7 @@ const maxInputHeight = 10
 
 type Chat struct {
 	transcript *transcript.TranscriptModel
+	history    HistoryStore
 	renderer   transcriptRenderer
 
 	stats   tea.Model
@@ -32,12 +33,12 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 	return func(m *Chat) { m.emit = fn }
 }
 
-func NewChat(rm *transcript.TranscriptModel, opts ...ChatOption) *Chat {
+func NewChat(rm *transcript.TranscriptModel, cursor HistoryNavigator, opts ...ChatOption) *Chat {
 	m := &Chat{
 		transcript: rm,
 		stats:      NewStatsBar(),
 	}
-	m.input = NewInputArea(m.handleSubmit)
+	m.input = NewInputArea(cursor, m.handleSubmit)
 	m.renderer = NewTranscriptRenderer()
 
 	for _, o := range opts {

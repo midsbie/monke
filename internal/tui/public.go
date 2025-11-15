@@ -34,11 +34,18 @@ type AppUI struct {
 }
 
 // New constructs the full TUI program and returns the facade.
-func New(tm *transcript.TranscriptModel) (*AppUI, error) {
+func New(tm *transcript.TranscriptModel, history HistoryStore) (*AppUI, error) {
 	intents := make(chan Intent, 8)
+	cursor := NewHistoryCursor(history)
 
-	chat := NewChat(tm, WithIntentEmitter(func(in Intent) tea.Cmd {
+	chat := NewChat(tm, cursor, WithIntentEmitter(func(in Intent) tea.Cmd {
 		return func() tea.Msg {
+			switch t := in.(type) {
+			case SubmitTextIntent:
+				history.Add(t.Text)
+				cursor.Reset()
+			}
+
 			intents <- in
 			return nil
 		}

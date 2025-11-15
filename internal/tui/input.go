@@ -9,8 +9,8 @@ import (
 )
 
 type InputArea struct {
-	width  int
 	keymap KeyMap
+	cursor HistoryNavigator
 
 	ta     textarea.Model
 	picker *FilePicker
@@ -18,7 +18,7 @@ type InputArea struct {
 	onSubmit func(s string) tea.Cmd
 }
 
-func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
+func NewInputArea(cursor HistoryNavigator, onSubmit func(s string) tea.Cmd) *InputArea {
 	ta := textarea.New()
 
 	ta.Placeholder = "Ask Monke..."
@@ -35,6 +35,7 @@ func NewInputArea(onSubmit func(s string) tea.Cmd) *InputArea {
 
 	m := &InputArea{
 		keymap:   keymap,
+		cursor:   cursor,
 		ta:       ta,
 		picker:   NewFilePicker(nil),
 		onSubmit: onSubmit,
@@ -52,7 +53,6 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = t.Width
 		m.ta.SetWidth(t.Width)
 
 	case tea.KeyMsg:
@@ -63,6 +63,23 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		}
 
 		switch {
+		case key.Matches(t, m.keymap.HistoryPrev):
+			if m.ta.Line() == 0 {
+				m.cursor.SaveCurrent(m.ta.Value())
+				if prev, ok := m.cursor.Prev(); ok {
+					m.ta.SetValue(prev)
+				}
+				return m, nil
+			}
+
+		case key.Matches(t, m.keymap.HistoryNext):
+			if m.ta.Line() == m.ta.LineCount()-1 {
+				if next, ok := m.cursor.Next(); ok {
+					m.ta.SetValue(next)
+				}
+				return m, nil
+			}
+
 		case key.Matches(t, m.keymap.InsertNewline):
 			lo = 1
 
@@ -124,15 +141,15 @@ func (m *InputArea) Focus() tea.Cmd {
 	return tea.Batch(m.setHintBar, m.ta.Focus())
 }
 
-// Reset clears the textarea content.
+// Reset clears the textarea content and resets the history cursor.
 func (m *InputArea) Reset() {
 	m.ta.Reset()
 	m.ta.SetHeight(1)
+	m.cursor.Reset()
 }
 
 // SetWidth sets the width of the input area and textarea.
 func (m *InputArea) SetWidth(w int) {
-	m.width = w
 	m.ta.SetWidth(w)
 }
 
