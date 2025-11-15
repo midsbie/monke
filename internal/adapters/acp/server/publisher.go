@@ -33,24 +33,10 @@ func (f *publisherFactory) New(ctx context.Context) appagent.EventOut {
 }
 
 func (p *eventPublisher) Publish(ctx context.Context, ev events.Event) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	default:
-	}
-
-	// Only transportable events go over ACP; stamp seq for them
 	if t, ok := ev.(events.Transportable); ok && p.seq != nil {
-		se := events.Sequenced{Seq: p.seq.Next(), T: t}
-		select {
-		case <-ctx.Done():
-			return false
-		case p.out <- se:
-			return true
-		}
+		ev = events.Sequenced{Seq: p.seq.Next(), T: t}
 	}
 
-	// Non-transportable events are forwarded as-is
 	select {
 	case <-ctx.Done():
 		return false
