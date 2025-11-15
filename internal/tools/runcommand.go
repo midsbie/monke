@@ -7,27 +7,30 @@ import (
 	"strings"
 	"time"
 
+	"log/slog"
+
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/execx"
-	"log/slog"
 )
 
 // TODO: make this configurable
 const defaultTimeoutSec = 180
 
 var noOutputProduced = strings.TrimSpace(`
-The command ran but produced no capturable output.
+The command completed successfully (exit code 0) but produced no capturable stdout/stderr output.
 
-Possible causes:
+This can be normal for commands that only report errors or write artifacts without printing anything
+(for example, "go build ./..." on success).
+
+Other possible explanations include:
 - Non-interactive execution: no TTY and stdin is closed; commands that key off isatty(0) or consume
-  stdin emit nothing (e.g., "git shortlog -sn" requires an explicit revision like "HEAD" here).
-- Incorrect or incomplete command line.
+  stdin emit nothing (for example, "git shortlog -sn" requires an explicit revision like "HEAD" here).
 - Output was redirected to a pager or to files/sockets by the program.
 - The program exited before flushing output or buffered everything.
 - Environment/working directory mismatch or missing dependencies.
 
-You may need to adjust the command and try again.`)
+If you expected textual output, you may need to adjust the command (for example, add verbose flags) and try again.`)
 
 var _ Provider = (*RunCommandTool)(nil)
 
@@ -173,9 +176,12 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		s.Env = env
 	})
 
-	output := result.Combined
-	if output == "" {
+	rawOutput := result.Combined
+	var output string
+	if rawOutput == "" && err == nil {
 		output = noOutputProduced
+	} else {
+		output = rawOutput
 	}
 
 	// Log all output
@@ -218,10 +224,15 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		}
 	}
 
+	summary := ""
+	if rawOutput == "" {
+		summary = "Command completed successfully (no output)"
+	}
+
 	return ToolSuccess{
 		Content:       output,
 		IsTerminating: false,
-		Summary:       "",
+		Summary:       summary,
 		Metrics:       map[string]int{"exit_code": 0},
 	}
 }
