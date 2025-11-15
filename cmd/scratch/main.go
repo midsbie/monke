@@ -71,14 +71,13 @@ func runCommand() {
 		panic("cmd argument is required")
 	}
 
-	//	c := exec.Command("sh", "-c", *cmd)
-	// 	c := exec.Command("sh", "-c", "git shortlog -sn")
+	// 	c := exec.Command("sh", "-c", *cmd)
 	// 	output, err := c.CombinedOutput()
+	// 	fmt.Println("Output:", string(output))
 	// 	if err != nil {
 	// 		panic(err)
 	// 	}
 	//
-	// 	fmt.Println("Output:", string(output))
 	// 	if true {
 	// 		panic("")
 	// 	}
