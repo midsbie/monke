@@ -29,7 +29,6 @@ func NewRouter(d Deps) *Router {
 	r := &Router{d: d, h: make(map[string]Handler)}
 	// Builtins
 	r.register("help", Help)
-	r.register("history", History)
 	r.register("prompts", Prompts)
 	r.register("quit", Quit)
 	r.alias("q", "quit")
