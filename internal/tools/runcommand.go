@@ -48,36 +48,42 @@ func NewRunCommandTool(ws *workspace.Workspace) *RunCommandTool {
 Execute a single, non-interactive shell command inside the current workspace sandbox.
 
 Behavior:
+- Runs the command via 'sh -c' inside the workspace, optionally with a workspace-relative working directory.
 - Commands never run under a TTY; no PTY is allocated.
 - stdin is not attached; interactive prompts, REPLs, or pager-driven commands will not behave as
   they would in a terminal.
+- Uses a fixed timeout (~%d seconds); long-running or hanging commands will be terminated.
 - Large outputs are capped; a "%s" suffix will indicate clipping.
 
 Use When:
-- Task is related to compile, test, lint, format, static analysis, VCS inspection (e.g., go, npm,
-  git) or any other task that cannot be accomplished with any of the other tools.
+- The task is to run project tooling such as compile, test, lint, format, static analysis, or VCS inspection
+  (for example, 'go', 'npm', 'git') that cannot be accomplished with any of the more specific tools
+  (READ_FILE, EDIT_FILE, CREATE_FILE, FIND_FILES, LIST_DIR, GREP_REPO).
+- You need a one-off, non-interactive command whose effects are confined to the current workspace.
 
 Avoid When:
-- Command requires a TTY, interactivity or background daemons, network side-effects beyond the
-  repository, or privileged escalation.
+- The same goal can be achieved using the dedicated filesystem or search tools instead of shell commands.
+- The command requires a TTY, interactivity, background daemons, or long-running watches (for example, REPLs, editors, 'tail -f').
+- The command would perform destructive operations (for example, 'rm -rf', 'git reset --hard') or has network
+  side-effects beyond the repository, unless the user has explicitly requested it.
 
 Authorization:
-- You MUST provide the primary program name in 'executable' (e.g., "git", "go", "npm"). This is used
+- You MUST provide the primary program name in 'executable' (for example, "git", "go", "npm"). This is used
   for policy/allow-list checks and UI only; execution always uses 'command'. Do not pass
-  shells/wrappers (e.g., "bash", "sudo") unless they are the actual target binary.
+  shells/wrappers (for example, "bash", "sudo") unless they are the actual target binary.
 - Examples:
   * command="cd src && go test ./..." -> executable="go"
   * command="ENV=1 npm run build" -> executable="npm"
-`, execx.PrefixTruncated)
+`, defaultTimeoutSec, execx.PrefixTruncated)
 
 	return &RunCommandTool{
 		WS: ws,
 		toolInfo: makeToolInfo("RUN_COMMAND",
 			description,
 			map[string]*schema.ParameterInfo{
-				"command":    str("Full shell command to run. Executed via sh -c. Include any cd, env assignments, control operators (&&, |), and arguments.", true),
-				"executable": str("Program/binary name invoked by command without path or args (e.g., 'ls'). Used only for authorization/policy and UI display; execution uses 'command'.", true),
-				"workdir":    str("Working directory within workspace (defaults to root)", false),
+				"command":    str("Full non-interactive shell command to run, executed via 'sh -c'. Include any 'cd', env assignments, control operators (&&, |), and arguments in a single line.", true),
+				"executable": str("Primary program/binary invoked by 'command' without path or args (for example, 'go' for 'cd src && go test ./...'). Used only for authorization/policy and UI display; execution always uses 'command'.", true),
+				"workdir":    str("Optional workspace-relative working directory for the command; omit to run from the workspace root. Must resolve to an existing directory inside the workspace.", false),
 			},
 			nil,
 		),

@@ -34,22 +34,27 @@ func NewEditFileTool(ws *workspace.Workspace) *EditFileTool {
 		toolInfo: makeToolInfo(
 			"EDIT_FILE",
 			`
-Edit a file by applying an exact literal replacement.
+Edit an existing workspace-relative file by applying an exact literal replacement.
 
 Behavior:
-- Exactly one occurrence of 'old_string' in the target file is replaced with 'new_string'.
-- Fails if file does not exist.
-- Fails if 'old_string' is empty or not found.
+- Replaces exactly one occurrence of 'old_string' in the target file with 'new_string'.
+- Requires the file to already exist at a workspace-relative path (not absolute, not a directory).
+- Fails if 'old_string' is empty, not found, or matches more than one occurrence (it must be unique).
+- Fails if 'new_string' is empty/whitespace-only or if the resulting file would exceed the maximum write size.
+- Performs a literal replacement only; no fuzzy matching, no regex, no partial/approximate matches.
 
 Use When:
-- The file exists.
+- You have already inspected the file (for example, with READ_FILE) and can copy-paste the exact text block to replace.
+- You need a precise, localized change to an existing file.
 
 Avoid When:
-- Creating new files.`,
+- Creating new files (use CREATE_FILE instead).
+- Applying broad refactors, multiple unrelated edits, or formatter-style rewrites across a file.
+- You cannot provide the full exact 'old_string' (for example, trying to use patterns, regex, or ellipses).`,
 			map[string]*schema.ParameterInfo{
-				"path":       str("Workspace-relative path to the file to modify", true),
-				"old_string": str("MUST be the exact literal text to replace, including all whitespace, indentation, newlines, and surrounding code", true),
-				"new_string": str("Exact literal replacement text", true),
+				"path":       str("Workspace-relative path to an existing file to modify; must not be absolute and must resolve to a regular file.", true),
+				"old_string": str("MUST be the exact literal text to replace, including all whitespace, indentation, newlines, and surrounding code, and it must match exactly once in the file.", true),
+				"new_string": str("Exact literal replacement text, including all desired whitespace and newlines; must not be empty or whitespace-only.", true),
 			},
 			nil,
 		),

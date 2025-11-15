@@ -33,26 +33,29 @@ type PlannerTool struct {
 func NewPlannerTool() *PlannerTool {
 	return &PlannerTool{
 		toolInfo: makeToolInfo("PLANNER", `
-Declare or update a sequenced plan of execution.
+Declare or update a sequenced plan of execution for the current task.
 
 Behavior:
-- When first declaring a plan of execution, always select a task as ongoing.
+- Treat each call as the complete, ordered TODO list that replaces any existing plan.
+- Use "pending" for steps not yet started, "ongoing" for the single step currently in progress, and "done" for completed steps.
+- When first declaring a plan, always select exactly one task as ongoing (unless everything is already done).
+- Keep the plan small and focused (for example, 3–7 steps) and update it only at meaningful checkpoints.
 
 Use When:
-- Context is sufficient to propose concrete steps.
-- Task is non-trivial and requires multiple actions.
+- Context is sufficient to propose concrete, verifiable steps.
+- The task is non-trivial and requires multiple actions or phases.
 
 Avoid When:
-- Still exploring or blocked.
-- Task is simple and can be completed in less than 2 steps.`,
+- You are still exploring, gathering context, or blocked on unknowns.
+- The task is simple enough to complete in one or two quick actions without a plan.`,
 			map[string]*schema.ParameterInfo{
 				"items": {
 					Type: schema.Array, Required: true,
-					ElemInfo: obj("The complete list of TODO items that replaces the existing list", true, map[string]*schema.ParameterInfo{
-						"description": str("Actionable description of the task", true),
+					ElemInfo: obj("The complete, ordered list of TODO items that replaces the existing plan for this task.", true, map[string]*schema.ParameterInfo{
+						"description": str("Short, actionable description of the step; the order of items represents execution order.", true),
 						"status": {
 							Type:     schema.String,
-							Desc:     "The status of the task",
+							Desc:     "Status of this step: \"pending\" (not started), \"ongoing\" (currently being worked on), or \"done\" (completed). There should be at most one \"ongoing\" step at a time.",
 							Required: true,
 							Enum:     []string{"pending", "ongoing", "done"},
 						},

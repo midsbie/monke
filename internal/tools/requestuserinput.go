@@ -19,22 +19,24 @@ type RequestUserInputTool struct {
 func NewRequestUserInputTool() *RequestUserInputTool {
 	return &RequestUserInputTool{
 		toolInfo: makeToolInfo("REQUEST_USER_INPUT", `
-Ask the smallest set of targeted questions to unblock progress.
+Ask the smallest set of targeted questions to unblock progress on the current task.
 
 Behavior:
-- Prompts the user with specific questions.
-- Provides rationale for the questions if needed.
+- Prompts the user with one or more specific, concrete questions.
+- Optionally explains why the information is needed so the user can answer efficiently.
+- Ends the current reasoning pass and waits for the user's response; use as the last action in a turn.
 
 Use When:
-- A clarification provided by the user is needed to proceed.
-- A decision is product-facing or exploration cannot proceed safely.
+- You are blocked or uncertain and a small amount of user-provided context or preference would clearly unblock the next step.
+- A decision is product-facing, subjective, or risky to guess (for example, UX tradeoffs, API shape preferences, or irreversible changes).
 
 Avoid When:
-- Can proceed by inspecting the codebase/tools without user input.
+- You can reasonably proceed by inspecting the codebase or using other tools (READ_FILE, FIND_FILES, GREP_REPO, etc.) instead of asking the user.
+- You are merely curious or could answer by making safe, reversible assumptions documented in your response.
 `,
 			map[string]*schema.ParameterInfo{
-				"questions": strArray("Array of specific questions to ask the user", true),
-				"why":       str("Brief explanation of why these questions are needed", false),
+				"questions": strArray("Array of specific, concise questions to ask the user; keep this list minimal (<=5) and avoid combining unrelated topics in a single question.", true),
+				"why":       str("Optional brief explanation of why these questions are needed and how the answers will affect the plan.", false),
 			},
 			nil,
 		),

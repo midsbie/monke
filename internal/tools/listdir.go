@@ -33,24 +33,25 @@ type listDirArgs struct {
 func NewListDirTool(ws *workspace.Workspace) *ListDirTool {
 	return &ListDirTool{
 		WS: ws,
-		toolInfo: makeToolInfo("LIST_DIR", `
-Enumerate directory contents (optionally recursive) inside workspace.
+		toolInfo: makeToolInfo("LIST_DIR", fmt.Sprintf(`
+Enumerate directory contents (optionally recursive) inside the current workspace.
 
 Behavior:
-- Lists files and directories with permissions and sizes.
-- Honors .gitignore rules.
-- Supports optional recursion into subdirectories.
+- Lists files and directories with POSIX-style permissions and byte sizes.
+- Honors repository .gitignore rules, skipping ignored entries.
+- Supports optional recursion into subdirectories under the given path.
+- Limits output to the first %d entries and appends a truncation note if exceeded.
 
 Use When:
-- Exploring unknown codebase.
-- Need a quick map of files/dirs before searching or reading.
+- Getting oriented in an unfamiliar part of the workspace.
+- Needing a quick map of files/directories before using FIND_FILES, GREP_REPO, or READ_FILE.
 
 Avoid When:
-- Already know exact paths.
-- Need content or text search.`,
+- You already know the exact file path and want to read or edit it directly (use READ_FILE or EDIT_FILE instead).
+- You need content or text search across files (use GREP_REPO instead).`, maxEntries),
 			map[string]*schema.ParameterInfo{
-				"path":      str("The directory to search in; omit for workspace root", false),
-				"recursive": boolean("Recurse into subdirectories", false),
+				"path":      str("Workspace-relative directory to list; omit or use \".\" to list from the workspace root.", false),
+				"recursive": boolean("If true, recursively list entries under 'path'; if false (default), list only the immediate contents.", false),
 			},
 			nil,
 		),

@@ -33,26 +33,29 @@ type grepRepoArgs struct {
 func NewGrepRepoTool(ws *workspace.Workspace) *GrepRepoTool {
 	return &GrepRepoTool{
 		WS: ws,
-		toolInfo: makeToolInfo("GREP_REPO", `
-Fast text search across repo using rg or grep fallback.
+		toolInfo: makeToolInfo("GREP_REPO", fmt.Sprintf(`
+Fast text search across the current workspace using ripgrep (rg) when available, with grep as a fallback.
 
 Behavior:
-- Supports case sensitivity toggle.
-- Supports glob patterns to filter files.
-- Limits results to first 1000 matches; truncates excess.
+- Searches file contents under a workspace-relative root directory.
+- Returns matching lines in "file:line:match" format suitable for follow-up READ_FILE calls.
+- Supports case-sensitive search via a toggle.
+- Supports glob patterns to include only specific files or directories.
+- Limits results to the first %d matches and truncates any additional matches.
 
 Use When:
-- Need to find symbol/strings and approximate line numbers.
+- You need to find where a symbol or specific string appears and get approximate line numbers.
+- You want to discover call sites or usages before editing.
 
 Avoid When:
-- Searching purely by filename/path.
-- Reading large file contents wholesale: prefer READ_FILE.
-`,
+- Searching purely by filename or path (use FIND_FILES instead).
+- Reading full file contents or larger snippets (use READ_FILE instead).
+- Matching extremely broad patterns that would produce huge result sets if uncapped.`, maxMatches),
 			map[string]*schema.ParameterInfo{
-				"root":           str("The directory to search in; defaults to workspace root", false),
-				"pattern":        str("The regular expression pattern to search for in file contents", true),
-				"case_sensitive": boolean("Enable case sensitive search", false),
-				"globs":          strArray("Array of glob patterns to filter files", false),
+				"root":           str("Workspace-relative directory to search from; omit or use \".\" to search from the workspace root.", false),
+				"pattern":        str("Required regular expression pattern to search for in file contents; treated as a regex, not a glob.", true),
+				"case_sensitive": boolean("If true, match case exactly; if false (default), perform a case-insensitive search.", false),
+				"globs":          strArray("Optional list of include globs to restrict which files are searched (for example, \"*.go\", \"cmd/**\").", false),
 			},
 			nil,
 		),

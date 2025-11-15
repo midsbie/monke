@@ -32,21 +32,25 @@ func NewCreateFileTool(ws *workspace.Workspace) *CreateFileTool {
 		toolInfo: makeToolInfo(
 			"CREATE_FILE",
 			`
-Create a new file with the given content.
+Create a new workspace-relative file with the given content.
 
 Behavior:
-- Creates a new file with specified content.
-- Fails if file already exists.
-- Creates parent directories if needed.
+- Creates a brand-new file at a workspace-relative path with the specified content.
+- Fails if the target file already exists or is a directory.
+- Fails if content is empty/whitespace-only or exceeds the maximum write size.
+- Creates parent directories under the workspace if needed.
 
 Use When:
-- Creating new files.
+- Creating a new file that does not yet exist in the workspace.
+- Seeding initial content for a new source, config, or doc file.
 
 Avoid When:
-- The file already exists.`,
+- Modifying, overwriting, or appending to existing files (use EDIT_FILE instead).
+- Creating temporary files outside the workspace or using absolute paths.
+- Generating large build artifacts that should be produced by build tools.`,
 			map[string]*schema.ParameterInfo{
 				"path":    str("Workspace-relative path to the file to create", true),
-				"content": str("Exact literal content for the new file", true),
+				"content": str("Exact literal content for the new file, including all whitespace and newlines", true),
 			},
 			nil,
 		),

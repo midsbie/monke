@@ -36,24 +36,29 @@ func NewReadFileTool(ws *workspace.Workspace) *ReadFileTool {
 		WS: ws,
 		toolInfo: makeToolInfo(
 			"READ_FILE",
-			`
-Read file contents, optionally returning a small line window around a 1-based line.
+			fmt.Sprintf(`
+Read file contents from the current workspace, optionally returning a small line window around a 1-based line.
 
 Behavior:
-- Reads up to 32KB of file contents.
-- Supports optional line/window to read a snippet around a specific line.
-- Ensures valid UTF-8 output with truncation notes.
+- Reads from a workspace-relative path that must refer to an existing regular file.
+- Content read is always capped to a maximum of ~%d KiB.
+- When "line" is 0 or omitted, returns content from the start of the file.
+- When "line" > 0, returns a snippet window of lines around that line (controlled by "window").
+- A truncation note is appended if the content is capped.
+- Returns an error if the requested line is beyond EOF or if "window" is provided without a positive "line".
 
 Use When:
-- Have specific path and need the file contents or a narrow snippet.
+- You know the path to a file and need its contents or a narrow snippet around a particular line (for example, after using GREP_REPO).
+- You need precise local context to plan an EDIT_FILE change.
 
 Avoid When:
-- You've already seen the file contents or you've recently edited it with EDIT_FILE.
-- File path unknown: use FIND_FILES or GREP_REPO first.`,
+- You are searching across files or patterns (use GREP_REPO instead).
+- You need to discover files or directory structure (use FIND_FILES or LIST_DIR first).
+- You already have sufficient recent context for the file and would just be re-reading large sections unnecessarily.`, maxBytes/1024),
 			map[string]*schema.ParameterInfo{
-				"path":   str("The path to the file to read", true),
-				"line":   integer("1-based line number to center a window around; 0 or omit to read from start (capped)", false),
-				"window": integer("Number of lines to include before and after `line` (symmetric). Requires line > 0.", false),
+				"path":   str("Workspace-relative path to an existing regular file to read; must not be absolute or a directory.", true),
+				"line":   integer("Optional 1-based line number to center a snippet around; 0 or omit to read from the start (capped).", false),
+				"window": integer("Optional number of lines to include before and after \"line\" (symmetric); requires line > 0. Use 0 to read only the specified line.", false),
 			},
 			nil,
 		),

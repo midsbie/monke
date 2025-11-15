@@ -35,26 +35,30 @@ func NewFindFilesTool(ws *workspace.Workspace) *FindFilesTool {
 	return &FindFilesTool{
 		WS: ws,
 		toolInfo: makeToolInfo("FIND_FILES",
-			`
+			fmt.Sprintf(`
 Locate paths by name glob and/or regex over full path, filtering by type.
 
 Behavior:
-- Returns list of matching file paths, one per line.
-- Limits results to a maximum of 1000 entries; truncates excess.
-- Supports filtering by file type: file, dir, symlink.
+- Searches under a workspace-relative root directory.
+- Returns a list of matching paths, one per line.
+- Applies all provided filters together: root + type + name_glob + path_regex.
+- Limits results to a maximum of %d entries and appends a truncation note if exceeded.
+- Supports filtering by entry type: file, dir, symlink.
 
 Use When:
-- Looking for specific files (e.g. by pattern like *.go).
-- Want files/dirs without reading content.
+- You need to discover files or directories by name or path pattern (for example, all *.go files under a package).
+- You want a list of candidate paths before reading or editing their contents.
 
 Avoid When:
-- Searching for text/content: use GREP_REPO instead.
-`,
+- Searching within file contents: use GREP_REPO instead.
+- You already know the exact path and just need to list, read, or edit it: use LIST_DIR, READ_FILE, or EDIT_FILE instead.
+- You need to follow non-workspace paths or search outside the current workspace.
+`, maxResults),
 			map[string]*schema.ParameterInfo{
-				"root":       str("The directory to search in; defaults to workspace root", false),
-				"name_glob":  str("Glob pattern to match file names against", false),
-				"path_regex": str("Regex pattern to match full file paths against", false),
-				"type":       str("Filter by file type: file|dir|symlink", false),
+				"root":       str("Workspace-relative directory to search from; omit or use \".\" to search from the workspace root.", false),
+				"name_glob":  str("Optional shell-style glob matched against the basename (for example, \"*.go\", \"Dockerfile\").", false),
+				"path_regex": str("Optional Go regular expression matched against each entry's full path (for example, \"internal/.+\\\\.go$\").", false),
+				"type":       str("Optional filter by entry type: \"file\", \"dir\", or \"symlink\".", false),
 			},
 			nil,
 		),
