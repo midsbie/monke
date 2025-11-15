@@ -36,13 +36,18 @@ func NewListDirTool(ws *workspace.Workspace) *ListDirTool {
 		toolInfo: makeToolInfo("LIST_DIR", `
 Enumerate directory contents (optionally recursive) inside workspace.
 
-Use this tool when:
-- exploring unknown codebase.
-- need a quick map of files/dirs before searching or reading.
+Behavior:
+- Lists files and directories with permissions and sizes.
+- Honors .gitignore rules.
+- Supports optional recursion into subdirectories.
 
-Avoid this tool when:
-- already know exact paths
-- need content or text search`,
+Use When:
+- Exploring unknown codebase.
+- Need a quick map of files/dirs before searching or reading.
+
+Avoid When:
+- Already know exact paths.
+- Need content or text search.`,
 			map[string]*schema.ParameterInfo{
 				"path":      str("The directory to search in; omit for workspace root", false),
 				"recursive": boolean("Recurse into subdirectories", false),

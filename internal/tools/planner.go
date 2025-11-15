@@ -32,18 +32,19 @@ type PlannerTool struct {
 // NewPlannerTool creates a new PlannerTool with cached schema
 func NewPlannerTool() *PlannerTool {
 	return &PlannerTool{
-		toolInfo: makeToolInfo("PLANNER", `Declare or update a sequenced plan of execution.
+		toolInfo: makeToolInfo("PLANNER", `
+Declare or update a sequenced plan of execution.
 
 Behavior:
-- when first declaring a plan of execution, always select a task as ongoing.
+- When first declaring a plan of execution, always select a task as ongoing.
 
-Use this tool when:
-- context is sufficient to propose concrete steps.
-- affected files are known.
+Use When:
+- Context is sufficient to propose concrete steps.
+- Task is non-trivial and requires multiple actions.
 
-Do not use this when:
-- still exploring or blocked.
-- tasks are simple and can be completed in less than 2 steps.`,
+Avoid When:
+- Still exploring or blocked.
+- Task is simple and can be completed in less than 2 steps.`,
 			map[string]*schema.ParameterInfo{
 				"items": {
 					Type: schema.Array, Required: true,

@@ -37,7 +37,13 @@ Create a new file with the given content.
 Behavior:
 - Creates a new file with specified content.
 - Fails if file already exists.
-- Creates parent directories if needed.`,
+- Creates parent directories if needed.
+
+Use When:
+- Creating new files.
+
+Avoid When:
+- The file already exists.`,
 			map[string]*schema.ParameterInfo{
 				"path":    str("Workspace-relative path to the file to create", true),
 				"content": str("Exact literal content for the new file", true),

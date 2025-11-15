@@ -47,17 +47,19 @@ func NewRunCommandTool(ws *workspace.Workspace) *RunCommandTool {
 	description := fmt.Sprintf(`
 Execute a single, non-interactive shell command inside the current workspace sandbox.
 
-Use for: compile, test, lint, format, static analysis, VCS inspection (e.g., go, npm, git) or any
-other task that cannot be accomplished with any of the other tools.
-
-Not for: commands that require a TTY, interactivity, background daemons, network side-effects
-beyond the repository, or privileged escalation.
-
-Execution notes:
+Behavior:
 - Commands never run under a TTY; no PTY is allocated.
 - stdin is not attached; interactive prompts, REPLs, or pager-driven commands will not behave as
   they would in a terminal.
 - Large outputs are capped; a "%s" suffix will indicate clipping.
+
+Use When:
+- Task is related to compile, test, lint, format, static analysis, VCS inspection (e.g., go, npm,
+  git) or any other task that cannot be accomplished with any of the other tools.
+
+Avoid When:
+- Command requires a TTY, interactivity or background daemons, network side-effects beyond the
+  repository, or privileged escalation.
 
 Authorization:
 - You MUST provide the primary program name in 'executable' (e.g., "git", "go", "npm"). This is used

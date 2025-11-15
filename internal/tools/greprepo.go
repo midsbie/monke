@@ -34,14 +34,19 @@ func NewGrepRepoTool(ws *workspace.Workspace) *GrepRepoTool {
 	return &GrepRepoTool{
 		WS: ws,
 		toolInfo: makeToolInfo("GREP_REPO", `
-Fast text search across repo using rg (fallback to grep).
+Fast text search across repo using rg or grep fallback.
 
-Use this tool when:
-- need to find symbol/strings and approximate line numbers.
+Behavior:
+- Supports case sensitivity toggle.
+- Supports glob patterns to filter files.
+- Limits results to first 1000 matches; truncates excess.
 
-Avoid this tool when:
-- searching purely by filename/path.
-- reading large file contents wholesale: prefer READ_FILE.
+Use When:
+- Need to find symbol/strings and approximate line numbers.
+
+Avoid When:
+- Searching purely by filename/path.
+- Reading large file contents wholesale: prefer READ_FILE.
 `,
 			map[string]*schema.ParameterInfo{
 				"root":           str("The directory to search in; defaults to workspace root", false),

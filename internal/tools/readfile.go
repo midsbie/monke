@@ -39,12 +39,17 @@ func NewReadFileTool(ws *workspace.Workspace) *ReadFileTool {
 			`
 Read file contents, optionally returning a small line window around a 1-based line.
 
-You should use this tool when you have a specific path and need the file contents or a narrow
-snippet.
+Behavior:
+- Reads up to 32KB of file contents.
+- Supports optional line/window to read a snippet around a specific line.
+- Ensures valid UTF-8 output with truncation notes.
 
-Avoid this tool if:
-- you've already seen the file contents or you've recently edited it with EDIT_FILE.
-- you don't know the file path: use FIND_FILES/GREP_REPO first.`,
+Use When:
+- Have specific path and need the file contents or a narrow snippet.
+
+Avoid When:
+- You've already seen the file contents or you've recently edited it with EDIT_FILE.
+- File path unknown: use FIND_FILES or GREP_REPO first.`,
 			map[string]*schema.ParameterInfo{
 				"path":   str("The path to the file to read", true),
 				"line":   integer("1-based line number to center a window around; 0 or omit to read from start (capped)", false),

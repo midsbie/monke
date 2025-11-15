@@ -21,12 +21,16 @@ func NewRequestUserInputTool() *RequestUserInputTool {
 		toolInfo: makeToolInfo("REQUEST_USER_INPUT", `
 Ask the smallest set of targeted questions to unblock progress.
 
-Use this tool if:
-- a clarification provided by the user is needed to proceed.
-- a decision is product-facing or exploration cannot proceed safely.
+Behavior:
+- Prompts the user with specific questions.
+- Provides rationale for the questions if needed.
 
-Avoid this tool if:
-- can proceed by inspecting the codebase/tools without user input.
+Use When:
+- A clarification provided by the user is needed to proceed.
+- A decision is product-facing or exploration cannot proceed safely.
+
+Avoid When:
+- Can proceed by inspecting the codebase/tools without user input.
 `,
 			map[string]*schema.ParameterInfo{
 				"questions": strArray("Array of specific questions to ask the user", true),

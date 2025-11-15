@@ -37,9 +37,15 @@ func NewEditFileTool(ws *workspace.Workspace) *EditFileTool {
 Edit a file by applying an exact literal replacement.
 
 Behavior:
-- Exactly one occurrence of old_string in the target file is replaced with new_string.
+- Exactly one occurrence of 'old_string' in the target file is replaced with 'new_string'.
 - Fails if file does not exist.
-- Fails if old_string is empty or not found.`,
+- Fails if 'old_string' is empty or not found.
+
+Use When:
+- The file exists.
+
+Avoid When:
+- Creating new files.`,
 			map[string]*schema.ParameterInfo{
 				"path":       str("Workspace-relative path to the file to modify", true),
 				"old_string": str("MUST be the exact literal text to replace, including all whitespace, indentation, newlines, and surrounding code", true),

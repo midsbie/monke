@@ -38,12 +38,17 @@ func NewFindFilesTool(ws *workspace.Workspace) *FindFilesTool {
 			`
 Locate paths by name glob and/or regex over full path, filtering by type.
 
-Use this tool when:
-- you are looking for specific files (e.g. by pattern like *.go).
-- want files/dirs without reading content.
+Behavior:
+- Returns list of matching file paths, one per line.
+- Limits results to a maximum of 1000 entries; truncates excess.
+- Supports filtering by file type: file, dir, symlink.
 
-Avoid this tool when:
-- searching for text/content: use GREP_REPO instead.
+Use When:
+- Looking for specific files (e.g. by pattern like *.go).
+- Want files/dirs without reading content.
+
+Avoid When:
+- Searching for text/content: use GREP_REPO instead.
 `,
 			map[string]*schema.ParameterInfo{
 				"root":       str("The directory to search in; defaults to workspace root", false),
