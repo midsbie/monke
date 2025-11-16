@@ -132,12 +132,19 @@ func RenderBadge(badge Badge, s string) string {
 }
 
 type transcriptRenderer struct {
-	defaultStyle lipgloss.Style
+	defaultStyle     lipgloss.Style
+	markdownRenderer *markdownRenderer
 }
 
 func NewTranscriptRenderer() transcriptRenderer {
+	mdRenderer, err := newMarkdownRenderer()
+	if err != nil {
+		slog.Warn("Failed to initialize markdown renderer, using plain text fallback", "error", err)
+	}
+
 	return transcriptRenderer{
-		defaultStyle: lipgloss.NewStyle(),
+		defaultStyle:     lipgloss.NewStyle(),
+		markdownRenderer: mdRenderer,
 	}
 }
 
@@ -195,6 +202,17 @@ func (r *transcriptRenderer) renderUser(v transcript.User) string {
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
 	normalized := normalizeAssistantContent(v.Text)
+
+	// Try markdown rendering if available
+	if r.markdownRenderer != nil {
+		rendered, err := r.markdownRenderer.Render(normalized)
+		if err == nil {
+			return rendered
+		}
+		slog.Debug("Markdown rendering failed, falling back to plain text", "error", err)
+	}
+
+	// Fallback to plain text rendering
 	return r.RenderAssistantChunk(normalized)
 }
 
