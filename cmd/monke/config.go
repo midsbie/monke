@@ -36,7 +36,7 @@ var configInitCmd = &cobra.Command{
 				Name:     "openai",
 				Provider: config.ProviderOpenAI,
 				Model:    "gpt-5",
-				APIKey:   "YOUR_OPENAI_API_KEY",
+				APIKey:   "${OPENAI_API_KEY}",
 			},
 			{
 				Name:     "anthropic",
@@ -48,7 +48,7 @@ var configInitCmd = &cobra.Command{
 				Name:     "deepseek",
 				Provider: config.ProviderDeepSeek,
 				Model:    "deepseek-chat",
-				APIKey:   "YOUR_DEEPSEEK_API_KEY",
+				APIKey:   "${DEEPSEEK_API_KEY}",
 			},
 			{
 				Name:     "gemini",
@@ -59,6 +59,16 @@ var configInitCmd = &cobra.Command{
 		}
 		if len(cfg.Models) > 0 {
 			cfg.Defaults.Model = cfg.Models[0].Name
+		}
+
+		cfg.Tools.Policies = map[string]config.ToolPolicy{}
+		cfg.Tools.Policies["run_command"] = config.ToolPolicy{
+			Allow: config.SubjectPatternSet{
+				Subjects: []string{"git"},
+			},
+			Deny: config.SubjectPatternSet{
+				Subjects: []string{"rm"},
+			},
 		}
 
 		data, err := yaml.Marshal(cfg)
