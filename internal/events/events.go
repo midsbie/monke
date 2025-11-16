@@ -1,10 +1,14 @@
 package events
 
 import (
+	"errors"
 	"time"
 
 	"github.com/midsbie/monke/internal/types"
 )
+
+// ErrBusClosed is returned when attempting to publish to a closed or nil bus.
+var ErrBusClosed = errors.New("event bus is closed")
 
 // Event is a protocol-neutral event interface used across the app.
 type Event interface{ event() }

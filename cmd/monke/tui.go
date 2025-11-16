@@ -61,6 +61,7 @@ type App struct {
 	cancel        context.CancelCauseFunc
 	ui            *tui.AppUI
 	currentPrompt currentprompt.CurrentPrompt
+	sessionBus    *SessionBus
 }
 
 func (app *App) runTUI(parent context.Context) error {
@@ -80,9 +81,10 @@ func (app *App) runTUI(parent context.Context) error {
 	}
 
 	app.ui = ui
+	app.sessionBus = NewSessionBus(es.c.sess.Bus())
 	deps := commands.Deps{
 		Prompts: promptLoader,
-		Bus:     es.c.sess.Bus(),
+		Bus:     app.sessionBus,
 		OnQuit:  app.quit,
 	}
 	router := commands.NewRouter(deps)
@@ -222,7 +224,7 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 				app.quit()
 
 			case tui.CommandLineIntent:
-				if err := c.sess.Bus().Publish(events.NewUserText(it.Text)); err != nil {
+				if err := app.sessionBus.Publish(events.NewUserText(it.Text)); err != nil {
 					logger.Error("Failed to publish user text event", "error", err)
 				} else if err := router.Exec(ctx, it.Text); err != nil {
 					logger.Error("Command execution failed", "error", err, "command", it.Text)
@@ -283,7 +285,7 @@ func createClient(ctx context.Context, in io.Writer, out io.Reader, ws *workspac
 
 	sess, err := conn.NewSession(ctx, acp.NewSessionRequest{
 		Cwd:        ws.Root().Abs(),
-		McpServers: []acp.McpServer{}, // No MCP servers for now
+		McpServers: []acp.McpServer{},
 	})
 	if err != nil {
 		_ = conn.Close()
