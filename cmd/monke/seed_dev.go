@@ -19,6 +19,7 @@ var seededEvents = map[string]func(TranscriptModel){
 	"complex":  seedEventsComplex,
 	"default":  seedEventsDefault,
 	"twoturns": seedEventsTwoTurns,
+	"markdown": seedEventsMarkdown,
 }
 
 // initSeedEvents checks for seed mode and sends events if configured
@@ -426,6 +427,109 @@ func seedEventsTwoTurns(proj TranscriptModel) {
 	a2b := "The module appears to be named 'github.com/midsbie/monke'."
 	apply(proj, events.NewAssistantChunk(a2b, usage.addChunk(len(a2b))))
 	maybeSleep()
+
+	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
+}
+
+// seedEventsMarkdown demonstrates comprehensive markdown rendering capabilities.
+func seedEventsMarkdown(proj TranscriptModel) {
+	usage := &usageTracker{}
+
+	apply(proj, events.NewTurnBegin())
+	maybeSleep()
+
+	u1 := "Show me what markdown formatting you support."
+	apply(proj, events.NewUserText(u1))
+	maybeSleep()
+
+	// Comprehensive markdown showcase
+	chunks := []string{
+		"# Markdown Rendering Showcase\n\n",
+		"Let me demonstrate the full range of markdown formatting capabilities.\n\n",
+
+		"## Text Formatting\n\n",
+		"You can use **bold text** for emphasis, *italic text* for subtle emphasis, and ***bold italic*** for maximum impact.\n\n",
+		"Additionally, ~~strikethrough~~ is available for marking deprecated or removed content.\n\n",
+
+		"## Headings\n\n",
+		"Markdown supports multiple heading levels:\n\n",
+		"### Level 3 Heading\n",
+		"#### Level 4 Heading\n",
+		"##### Level 5 Heading\n",
+		"###### Level 6 Heading\n\n",
+
+		"## Code Examples\n\n",
+		"Inline code looks like this: `fmt.Println(\"Hello, World!\")` and integrates seamlessly with text.\n\n",
+
+		"Code blocks with syntax highlighting:\n\n",
+		"```go\n",
+		"package main\n\n",
+		"import \"fmt\"\n\n",
+		"func main() {\n",
+		"    // This is a comment\n",
+		"    name := \"Monke\"\n",
+		"    fmt.Printf(\"Hello from %s!\\n\", name)\n",
+		"}\n",
+		"```\n\n",
+
+		"```python\n",
+		"def fibonacci(n):\n",
+		"    \"\"\"Generate Fibonacci sequence.\"\"\"\n",
+		"    a, b = 0, 1\n",
+		"    for _ in range(n):\n",
+		"        yield a\n",
+		"        a, b = b, a + b\n",
+		"```\n\n",
+
+		"## Lists\n\n",
+		"### Unordered Lists\n\n",
+		"- First item with a simple point\n",
+		"- Second item with more detail\n",
+		"- Third item that continues the flow\n\n",
+
+		"### Ordered Lists\n\n",
+		"1. Initialize the project structure\n",
+		"2. Configure the build system\n",
+		"3. Implement core functionality\n",
+		"4. Write comprehensive tests\n",
+		"5. Deploy to production\n\n",
+
+		"### Nested Lists\n\n",
+		"- Top-level category\n",
+		"  - Nested item one\n",
+		"  - Nested item two\n",
+		"    - Deeply nested item\n",
+		"- Another top-level item\n",
+		"  - With its own nested content\n\n",
+
+		"## Links and References\n\n",
+		"You can create [inline links](https://github.com/charmbracelet/glamour) to external resources.\n\n",
+
+		"## Paragraphs\n\n",
+		"This is the first paragraph. It contains multiple sentences that flow together as a cohesive unit of text. Paragraphs are separated by blank lines in markdown.\n\n",
+		"This is a second consecutive paragraph. Notice how there's visual separation between this and the previous paragraph, making the content easier to read and digest.\n\n",
+		"A third paragraph continues the flow. Multiple paragraphs allow you to organize complex thoughts and maintain readability in longer responses.\n\n",
+
+		"## Mixed Content\n\n",
+		"Here's a realistic example combining multiple elements:\n\n",
+		"**Task**: Refactor the authentication module\n\n",
+		"**Steps**:\n",
+		"1. Review current implementation in `internal/auth/handler.go`\n",
+		"2. Extract the validation logic:\n",
+		"    - Create `validateToken()` helper\n",
+		"    - Implement `refreshSession()` method\n",
+		"3. Add unit tests for edge cases\n",
+		"4. Update the API documentation\n\n",
+
+		"**Expected outcome**: Cleaner separation of concerns, improved testability, and *better maintainability* for the authentication layer.\n\n",
+
+		"This comprehensive markdown support ensures your terminal output remains readable, well-structured, and professional!",
+	}
+
+	for _, chunk := range chunks {
+		apply(proj, events.NewAssistantChunk(chunk, usage.addChunk(len(chunk))))
+		maybeSleep()
+	}
 
 	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
 }
