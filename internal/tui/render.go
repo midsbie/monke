@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -193,7 +194,8 @@ func (r *transcriptRenderer) renderUser(v transcript.User) string {
 }
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
-	return r.RenderAssistantChunk(strings.TrimSpace(v.Text))
+	normalized := normalizeAssistantContent(v.Text)
+	return r.RenderAssistantChunk(normalized)
 }
 
 func (r *transcriptRenderer) renderTool(v transcript.Tool) string {
@@ -281,4 +283,23 @@ func normalizeRenderSlice(blocks []string) []string {
 		}
 	}
 	return out
+}
+
+var excessiveNewlines = regexp.MustCompile(`\n{3,}`)
+
+// normalizeAssistantContent collapses excessive newlines in LLM output while preserving
+// paragraph structure. Reduces 3+ consecutive newlines to exactly 2 (one blank line).
+func normalizeAssistantContent(s string) string {
+	s = strings.TrimSpace(s)
+	s = excessiveNewlines.ReplaceAllString(s, "\n\n")
+
+	var buf strings.Builder
+	for i, line := range strings.Split(s, "\n") {
+		if i > 0 {
+			buf.WriteByte('\n')
+		}
+		buf.WriteString(strings.TrimRight(line, " \t"))
+	}
+
+	return buf.String()
 }
