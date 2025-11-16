@@ -102,10 +102,6 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		m.commitPicker(t.Selection)
 	}
 
-	l := m.ta.LineCount()
-	m.ta.ShowLineNumbers = l > 1
-	m.ta.SetHeight(min(l+lo, maxInputHeight))
-
 	cb.Collect(func() (cmd tea.Cmd) {
 		m.picker, cmd = m.picker.Update(msg)
 		return cmd
@@ -115,6 +111,10 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		m.ta, cmd = m.ta.Update(msg)
 		return cmd
 	})
+
+	l := m.ta.LineCount()
+	m.ta.ShowLineNumbers = l > 1
+	m.ta.SetHeight(min(l+lo, maxInputHeight))
 
 	if _, query, ok := m.detectMentionAtCursor(); ok {
 		if !m.picker.Active() {
