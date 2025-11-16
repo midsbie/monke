@@ -49,7 +49,6 @@ func (m *InputArea) Init() tea.Cmd {
 
 func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 	cb := NewCmdBuilder()
-	lo := 0
 
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -82,7 +81,9 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 			}
 
 		case key.Matches(t, m.keymap.InsertNewline):
-			lo = 1
+			// Must set height ahead of call to Update to prevent incorrect cursor
+			// positioning
+			m.ta.SetHeight(min(m.ta.LineCount()+1, maxInputHeight))
 
 		case key.Matches(t, m.keymap.Cancel):
 			m.ta.Reset()
@@ -112,9 +113,10 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		return cmd
 	})
 
+	// Auto-size text area vertically
 	l := m.ta.LineCount()
 	m.ta.ShowLineNumbers = l > 1
-	m.ta.SetHeight(min(l+lo, maxInputHeight))
+	m.ta.SetHeight(min(l, maxInputHeight))
 
 	if _, query, ok := m.detectMentionAtCursor(); ok {
 		if !m.picker.Active() {
