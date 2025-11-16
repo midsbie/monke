@@ -178,13 +178,7 @@ func (m *InputArea) cancelPicker() {
 	abs := m.cursorAbsIndex()
 	end := max(at, at+len(query))
 	committed := s[:at] + query + s[end+1:]
-	m.ta.SetValue(committed)
-
-	// Cursor should stay where it was, shifted left by one char due to '@' removal.
-	newAbs := max(0, abs-1)
-	lineStart := strings.LastIndexByte(committed[:newAbs], '\n') + 1
-	col := max(0, newAbs-lineStart)
-	m.ta.SetCursor(col)
+	m.setValue(committed, abs-1)
 }
 
 func (m *InputArea) commitPicker(selection string) {
@@ -200,19 +194,28 @@ func (m *InputArea) commitPicker(selection string) {
 
 	atp1 := at + 1
 	end := max(atp1, atp1+len(query))
-	sep := func() string {
-		if end < len(s) && s[end] != ' ' {
-			return " "
-		}
-		return ""
-	}()
-	committed := s[:at] + selection + sep + s[end:]
-	m.ta.SetValue(committed)
+	committed := s[:at] + selection + s[end:]
+	m.setValue(committed, min(at+len(selection), len(committed)))
+}
 
-	newAbs := min(at+len(selection)+len(sep), len(committed))
-	lineStart := strings.LastIndexByte(committed[:newAbs], '\n') + 1
+func (m *InputArea) setValue(v string, offset int) {
+	line := m.ta.Line() + 1
+	m.ta.SetValue(v)
+	line = max(0, m.ta.LineCount()-line)
+
+	newAbs := max(0, offset)
+	lineStart := strings.LastIndexByte(v[:newAbs], '\n') + 1
 	col := max(0, newAbs-lineStart)
 
+	// No primitive for setting the line
+	for {
+		line--
+		if line < 0 {
+			break
+		}
+
+		m.ta.CursorUp()
+	}
 	m.ta.SetCursor(col)
 }
 
@@ -244,14 +247,14 @@ func (m *InputArea) detectMentionAtCursor() (int, string, bool) {
 	return at, span, true
 }
 
-// cursorAbsIndex returns the absolute rune index of the cursor position within the textarea value.
+// cursorAbsIndex returns the absolute char index of the cursor position within the textarea value.
 // Note: this assumes ASCII for correctness; mixed-width runes before the cursor may offset.
 func (m *InputArea) cursorAbsIndex() int {
 	s := m.ta.Value()
 	row := m.ta.Line()
 	li := m.ta.LineInfo()
 	col := li.StartColumn + li.ColumnOffset
-	// Count runes up to the start of the current row
+	// Count chars up to the start of the current row
 	var idx int
 	lines := strings.Split(s, "\n")
 	for i := 0; i < row && i < len(lines); i++ {
