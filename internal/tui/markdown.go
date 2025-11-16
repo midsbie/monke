@@ -20,22 +20,26 @@ func colorToHex(c lipgloss.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)
 }
 
-func newMarkdownRenderer() (*markdownRenderer, error) {
-	styleConfig := ansi.StyleConfig{
+// buildMarkdownStyleConfig creates a StyleConfig with the given base color.
+// All derivative styles (headings, emphasis, etc.) use the base color or
+// theme-appropriate accents.
+func buildMarkdownStyleConfig(baseColor lipgloss.Color) ansi.StyleConfig {
+	return ansi.StyleConfig{
 		Document: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
-				Color: stringPtr(string(cText)),
+				Color: stringPtr(string(baseColor)),
 			},
 		},
 		Heading: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
-				Bold: boolPtr(true),
+				Bold:  boolPtr(true),
+				Color: stringPtr(string(baseColor)),
 			},
 		},
 		H1: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Bold:   boolPtr(true),
-				Color:  stringPtr(string(cText)),
+				Color:  stringPtr(string(baseColor)),
 				Prefix: "",
 				Suffix: "",
 			},
@@ -43,7 +47,7 @@ func newMarkdownRenderer() (*markdownRenderer, error) {
 		H2: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Bold:   boolPtr(true),
-				Color:  stringPtr(string(cText)),
+				Color:  stringPtr(string(baseColor)),
 				Prefix: "",
 				Suffix: "",
 			},
@@ -51,7 +55,7 @@ func newMarkdownRenderer() (*markdownRenderer, error) {
 		H3: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Bold:   boolPtr(true),
-				Color:  stringPtr(string(cText)),
+				Color:  stringPtr(string(baseColor)),
 				Prefix: "",
 				Suffix: "",
 			},
@@ -59,7 +63,7 @@ func newMarkdownRenderer() (*markdownRenderer, error) {
 		H4: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Bold:   boolPtr(true),
-				Color:  stringPtr(string(cText)),
+				Color:  stringPtr(string(baseColor)),
 				Prefix: "",
 				Suffix: "",
 			},
@@ -67,7 +71,7 @@ func newMarkdownRenderer() (*markdownRenderer, error) {
 		H5: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Bold:   boolPtr(true),
-				Color:  stringPtr(string(cText)),
+				Color:  stringPtr(string(baseColor)),
 				Prefix: "",
 				Suffix: "",
 			},
@@ -75,7 +79,7 @@ func newMarkdownRenderer() (*markdownRenderer, error) {
 		H6: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Bold:   boolPtr(true),
-				Color:  stringPtr(string(cText)),
+				Color:  stringPtr(string(baseColor)),
 				Prefix: "",
 				Suffix: "",
 			},
@@ -131,25 +135,43 @@ func newMarkdownRenderer() (*markdownRenderer, error) {
 		List: ansi.StyleList{
 			StyleBlock: ansi.StyleBlock{
 				StylePrimitive: ansi.StylePrimitive{
-					Color: stringPtr(string(cText)),
+					Color: stringPtr(string(baseColor)),
 				},
 			},
 			LevelIndent: 3,
 		},
 		Enumeration: ansi.StylePrimitive{
-			Color:       stringPtr(string(cText)),
+			Color:       stringPtr(string(baseColor)),
 			BlockPrefix: ". ",
 		},
 		Item: ansi.StylePrimitive{
-			Color:       stringPtr(string(cText)),
+			Color:       stringPtr(string(baseColor)),
 			BlockPrefix: "- ",
 		},
 		Paragraph: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
-				Color: stringPtr(string(cText)),
+				Color: stringPtr(string(baseColor)),
 			},
 		},
 	}
+}
+
+func newMarkdownRenderer() (*markdownRenderer, error) {
+	styleConfig := buildMarkdownStyleConfig(cAgent)
+
+	r, err := glamour.NewTermRenderer(
+		glamour.WithStyles(styleConfig),
+		glamour.WithWordWrap(0), // Disable word wrap, let terminal handle it
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return &markdownRenderer{renderer: r}, nil
+}
+
+func newUserMarkdownRenderer() (*markdownRenderer, error) {
+	styleConfig := buildMarkdownStyleConfig(cUser)
 
 	r, err := glamour.NewTermRenderer(
 		glamour.WithStyles(styleConfig),

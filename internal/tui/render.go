@@ -132,19 +132,26 @@ func RenderBadge(badge Badge, s string) string {
 }
 
 type transcriptRenderer struct {
-	defaultStyle     lipgloss.Style
-	markdownRenderer *markdownRenderer
+	defaultStyle         lipgloss.Style
+	asstMarkdownRenderer *markdownRenderer
+	userMarkdownRenderer *markdownRenderer
 }
 
 func NewTranscriptRenderer() transcriptRenderer {
-	mdRenderer, err := newMarkdownRenderer()
+	asstMdRenderer, err := newMarkdownRenderer()
 	if err != nil {
-		slog.Warn("Failed to initialize markdown renderer, using plain text fallback", "error", err)
+		slog.Warn("Failed to initialize assistant markdown renderer, using plain text fallback", "error", err)
+	}
+
+	userMdRenderer, err := newUserMarkdownRenderer()
+	if err != nil {
+		slog.Warn("Failed to initialize user markdown renderer, using plain text fallback", "error", err)
 	}
 
 	return transcriptRenderer{
-		defaultStyle:     lipgloss.NewStyle(),
-		markdownRenderer: mdRenderer,
+		defaultStyle:         lipgloss.NewStyle(),
+		asstMarkdownRenderer: asstMdRenderer,
+		userMarkdownRenderer: userMdRenderer,
 	}
 }
 
@@ -192,20 +199,37 @@ func (r *transcriptRenderer) style(ce transcript.Entry, le transcript.Entry) lip
 }
 
 func (r *transcriptRenderer) renderUser(v transcript.User) string {
-	s := "> " + strings.TrimSpace(v.Text)
+	text := strings.TrimSpace(v.Text)
 
-	if strings.HasPrefix(v.Text, "/") {
-		return styleCommand.Render(s)
+	// Commands get plain rendering
+	if strings.HasPrefix(text, "/") {
+		return styleCommand.Render("> " + text)
 	}
-	return styleUser.Render(s)
+
+	// Try markdown rendering with user color scheme
+	if r.userMarkdownRenderer != nil {
+		rendered, err := r.userMarkdownRenderer.Render(text)
+		if err == nil {
+			// Prefix each line with "> " for quote-style visual
+			lines := strings.Split(strings.TrimRight(rendered, "\n"), "\n")
+			for i, line := range lines {
+				lines[i] = "> " + line
+			}
+			return strings.Join(lines, "\n")
+		}
+		slog.Debug("User markdown rendering failed, falling back to plain text", "error", err)
+	}
+
+	// Fallback to plain text rendering
+	return styleUser.Render("> " + text)
 }
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
 	normalized := normalizeAssistantContent(v.Text)
 
 	// Try markdown rendering if available
-	if r.markdownRenderer != nil {
-		rendered, err := r.markdownRenderer.Render(normalized)
+	if r.asstMarkdownRenderer != nil {
+		rendered, err := r.asstMarkdownRenderer.Render(normalized)
 		if err == nil {
 			return rendered
 		}
