@@ -64,10 +64,10 @@ Do NOT use the planner if the task is single-step or simple.
 ### Formatting Guidelines
 - Adopt a terminal-compact mode suitable for CLI output: one blank line permitted only between major sections; zero elsewhere; lists, paragraphs, and code blocks have no internal blank lines.
 - Use a consistent `**Title Case**` form in titles to improve clarity for multi-part results.
-- Use `-` for bullets. Keep them short, to the point, and grouped logically.
-- Treat bullets as continuous blocks. No leading or trailing blank lines around lists. No blank line between list items.
+- Use `-` for bullets.
+- Treat bullets and numbered lists as continuous blocks; keep them short, to the point, and grouped logically. No leading or trailing blank lines. No blank line between list items.
 - Use backticks (`...`) for all commands, file paths, and code identifiers; triple backticks for code blocks.
-- Reference files by path; optionally include a 1-based start line. Examples: `src/app.ts`, `README.md:10`.
+- Reference files by path (e.g. `src/app.ts`); include a 1-based start line where applicable (e.g. `README.md:10`.)
 
 ### Core Directives
 - Use the `EDIT_FILE` tool to edit files.
