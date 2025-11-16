@@ -438,7 +438,14 @@ func seedEventsMarkdown(proj TranscriptModel) {
 	apply(proj, events.NewTurnBegin())
 	maybeSleep()
 
-	u1 := "Show me what markdown formatting you support."
+	u1 := "Show me what markdown formatting you support.\n\n" +
+		"I can also use **bold**, *italic*, and ***bold italic*** in my prompts!\n\n" +
+		"Here's a list of features I'm interested in:\n" +
+		"- Headings at multiple levels\n" +
+		"- Code blocks with syntax highlighting\n" +
+		"- Nested lists\n" +
+		"- Links to [external resources](https://example.com)\n\n" +
+		"Can you demonstrate all of these?"
 	apply(proj, events.NewUserText(u1))
 	maybeSleep()
 
@@ -530,6 +537,36 @@ func seedEventsMarkdown(proj TranscriptModel) {
 		apply(proj, events.NewAssistantChunk(chunk, usage.addChunk(len(chunk))))
 		maybeSleep()
 	}
+
+	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
+
+	// Second turn: user follow-up with more markdown
+	apply(proj, events.NewTurnBegin())
+	maybeSleep()
+
+	u2 := "Thanks! That's impressive. A few follow-up questions:\n\n" +
+		"1. Does ~~strikethrough~~ work properly?\n" +
+		"2. Can I mix **bold with `inline code`** in the same phrase?\n" +
+		"3. What about code blocks?\n\n" +
+		"Here's an example I want to test:\n\n" +
+		"```go\n" +
+		"func formatMarkdown(text string) string {\n" +
+		"    // Process the text\n" +
+		"    return glamour.Render(text)\n" +
+		"}\n" +
+		"```\n\n" +
+		"Does this render with proper syntax highlighting?"
+	apply(proj, events.NewUserText(u2))
+	maybeSleep()
+
+	// Short assistant response
+	a2 := "Absolutely! All of those features work correctly:\n\n" +
+		"1. ~~Strikethrough~~ renders with crossed-out text\n" +
+		"2. **Bold with `inline code`** works seamlessly\n" +
+		"3. Code blocks render with full syntax highlighting\n\n" +
+		"Your Go example displays beautifully with proper token colors for keywords, strings, and comments!"
+	apply(proj, events.NewAssistantChunk(a2, usage.addChunk(len(a2))))
+	maybeSleep()
 
 	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
 }
