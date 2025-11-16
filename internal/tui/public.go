@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/internal/types"
 )
 
 // Intent is a sum type for user intents emitted by the TUI.
@@ -25,16 +27,41 @@ func (CommandLineIntent) isIntent() {}
 func (QuitIntent) isIntent()        {}
 func (CancelTurnIntent) isIntent()  {}
 
+// TranscriptModel abstracts the transcript model behavior, independent of the concrete
+// implementation.
+type TranscriptModel interface {
+	// Close finalizes the model and releases resources.
+	Close()
+
+	// History returns a read-only view of committed transcript entries.
+	History() transcript.HistoryReader
+
+	// Round returns a read-only view of the live, in-progress round.
+	Round() transcript.LiveRoundReader
+
+	// TokenUsage returns the current token usage snapshot.
+	TokenUsage() types.TokenUsage
+
+	// MessageCounters returns the current message counters.
+	MessageCounters() types.MessageCounters
+
+	// Reset clears state and starts a new epoch.
+	Reset()
+
+	// Apply feeds an event into the transcript model state machine.
+	Apply(ev events.Event)
+}
+
 // AppUI hides Bubble Tea details while exposing a stable facade.
 type AppUI struct {
 	p       *tea.Program
 	intents chan Intent
 	sink    *eventSink
-	model   *transcript.TranscriptModel
+	tm      TranscriptModel
 }
 
 // New constructs the full TUI program and returns the facade.
-func New(tm *transcript.TranscriptModel, history HistoryStore) (*AppUI, error) {
+func New(tm TranscriptModel, history HistoryStore) (*AppUI, error) {
 	intents := make(chan Intent, 8)
 	cursor := NewHistoryCursor(history)
 
@@ -64,29 +91,34 @@ func New(tm *transcript.TranscriptModel, history HistoryStore) (*AppUI, error) {
 		p:       p,
 		intents: intents,
 		sink:    &eventSink{p: p},
-		model:   tm,
+		tm:      tm,
 	}, nil
 }
 
 // Run starts the Bubble Tea program and blocks until it exits.
 func (u *AppUI) Run(ctx context.Context) error {
 	go func() {
+		<-ctx.Done()
+		u.Close()
+	}()
+
+	go func() {
 		r := NewTranscriptRenderer()
 
 		var ps transcript.Stamp
-		pe := u.model.History().Last()
-		for d := range u.model.History().Updates() {
+		pe := u.tm.History().Last()
+		for d := range u.tm.History().Updates() {
 			var ents []transcript.Entry
 			if d.Epoch != ps.Epoch {
 				slog.Debug("Rendering new history snapshot epoch", "last", ps.Epoch, "current", d.Epoch)
 				pe = nil
-				ents = u.model.History().Snapshot(0, d.To)
+				ents = u.tm.History().Snapshot(0, d.To)
 			} else if d.To <= ps.To {
 				slog.Warn("Received out-of-order history snapshot", "prev", ps, "delta", d)
 				continue
 			} else {
 				slog.Debug("Rendering history snapshot", "prev", ps, "delta", d)
-				ents = u.model.History().Snapshot(ps.To, d.To)
+				ents = u.tm.History().Snapshot(ps.To, d.To)
 			}
 
 			ps = d
@@ -118,7 +150,7 @@ func (u *AppUI) Run(ctx context.Context) error {
 	}()
 
 	go func() {
-		for range u.model.Round().Updates() {
+		for range u.tm.Round().Updates() {
 			u.p.Send(LiveRoundUpdatedMsg{})
 		}
 	}()
@@ -162,6 +194,6 @@ func (e *eventSink) RequestToolAuth(name, permissionText string, respond func(al
 
 // Close requests the Bubble Tea program to quit.
 func (u *AppUI) Close() {
-	u.model.Close()
+	u.tm.Close()
 	u.p.Quit()
 }

@@ -9,9 +9,11 @@ import (
 	"os"
 
 	cmdconf "github.com/midsbie/monke/cmd/monke/internal/config"
+	"github.com/midsbie/monke/cmd/monke/internal/sessionruntime"
 	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/logging"
 	"github.com/midsbie/monke/internal/prompts"
+	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -41,8 +43,9 @@ func main() {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 
-	app := &App{cancel: cancel}
-
+	tm := transcript.NewTranscriptModel()
+	sb := NewSessionBus()
+	app := NewApp(tm, sb)
 	if err := run(ctx, app); err != nil {
 		if errors.Is(err, ErrQuit) || errors.Is(err, ErrTerminated) {
 			fmt.Println("Goodbye!")
@@ -63,7 +66,17 @@ func run(ctx context.Context, app *App) error {
 		SilenceErrors:     true,
 		PersistentPreRunE: runPreCommand,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return app.runTUI(ctx)
+			rt, err := sessionruntime.NewRuntime(
+				ctx,
+				ws,
+				newDaemon,
+				newClientConnection,
+			)
+			if err != nil {
+				return fmt.Errorf("Failed to initialize session runtime: %w", err)
+			}
+
+			return app.Run(ctx, rt)
 		},
 	}
 

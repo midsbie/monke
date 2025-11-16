@@ -10,11 +10,10 @@ import (
 	"time"
 
 	"github.com/midsbie/monke/internal/events"
-	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
 )
 
-var seededEvents = map[string]func(*transcript.TranscriptModel){
+var seededEvents = map[string]func(TranscriptModel){
 	"error":    seedEventsWithError,
 	"minimal":  seedEventsMinimal,
 	"complex":  seedEventsComplex,
@@ -24,14 +23,14 @@ var seededEvents = map[string]func(*transcript.TranscriptModel){
 
 // initSeedEvents checks for seed mode and sends events if configured
 // Only available in development builds
-func (app *App) initSeedEvents(projr *transcript.TranscriptModel) {
+func (app *App) initSeedEvents(projr TranscriptModel) {
 	if seedMode := os.Getenv("MONKE_SEED_EVENTS"); seedMode != "" {
 		go app.sendSeedEvents(seedMode, projr)
 	}
 }
 
 // sendSeedEvents sends development seed events to populate the TUI
-func (app *App) sendSeedEvents(mode string, proj *transcript.TranscriptModel) {
+func (app *App) sendSeedEvents(mode string, proj TranscriptModel) {
 	if seed, ok := seededEvents[mode]; ok {
 		cfg := loadSeedLatencyCfg()
 		seedLatCfg = cfg
@@ -129,7 +128,7 @@ type usageTracker struct {
 }
 
 // apply is a small helper to adapt seed calls to the transcript model API.
-func apply(m *transcript.TranscriptModel, ev events.Event) { m.Apply(ev) }
+func apply(m TranscriptModel, ev events.Event) { m.Apply(ev) }
 
 func (u *usageTracker) addChunk(textLen int) *types.TokenUsage {
 	// Simulate realistic token counts: roughly 1 token per 4 characters
@@ -154,7 +153,7 @@ func (u *usageTracker) addChunk(textLen int) *types.TokenUsage {
 	}
 }
 
-func seedEventsMinimal(proj *transcript.TranscriptModel) {
+func seedEventsMinimal(proj TranscriptModel) {
 	usage := &usageTracker{}
 
 	// Turn begin
@@ -178,7 +177,7 @@ func seedEventsMinimal(proj *transcript.TranscriptModel) {
 	// proj.Apply([]events.Event{events.NewTurnEnd(types.StopReasonUnknown)})
 }
 
-func seedEventsWithError(proj *transcript.TranscriptModel) {
+func seedEventsWithError(proj TranscriptModel) {
 	usage := &usageTracker{}
 
 	// Turn begin
@@ -219,7 +218,7 @@ func seedEventsWithError(proj *transcript.TranscriptModel) {
 	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
 }
 
-func seedEventsComplex(proj *transcript.TranscriptModel) {
+func seedEventsComplex(proj TranscriptModel) {
 	usage := &usageTracker{}
 
 	// Turn begin
@@ -298,7 +297,7 @@ func seedEventsComplex(proj *transcript.TranscriptModel) {
 	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
 }
 
-func seedEventsDefault(proj *transcript.TranscriptModel) {
+func seedEventsDefault(proj TranscriptModel) {
 	usage := &usageTracker{}
 
 	// Turn begin
@@ -381,7 +380,7 @@ func seedEventsDefault(proj *transcript.TranscriptModel) {
 }
 
 // seedEventsTwoTurns simulates two consecutive turns in one session.
-func seedEventsTwoTurns(proj *transcript.TranscriptModel) {
+func seedEventsTwoTurns(proj TranscriptModel) {
 	usage := &usageTracker{}
 
 	// Turn 1

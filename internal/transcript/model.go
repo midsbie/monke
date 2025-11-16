@@ -273,6 +273,14 @@ func (t *txn) add(e Entry) {
 	t.items = append(t.items, e)
 }
 
+// HistoryReader provides read access to committed transcript history.
+type HistoryReader interface {
+	Updates() <-chan Stamp
+	Snapshot(from, to int) []Entry
+	Last() Entry
+	Entries() []Entry
+}
+
 type TranscriptModel struct {
 	mu               sync.Mutex
 	committedEntries *history
@@ -296,14 +304,6 @@ func NewTranscriptModel() *TranscriptModel {
 		committedEntries: newHistory(),
 		activeRound:      newLiveRound(),
 	}
-}
-
-// HistoryReader provides read access to committed transcript history.
-type HistoryReader interface {
-	Updates() <-chan Stamp
-	Snapshot(from, to int) []Entry
-	Last() Entry
-	Entries() []Entry
 }
 
 func (m *TranscriptModel) Close() {

@@ -16,8 +16,8 @@ type SessionBus struct {
 }
 
 // NewSessionBus creates a new SessionBus wrapping the given publisher.
-func NewSessionBus(bus commands.Publisher) *SessionBus {
-	return &SessionBus{bus: bus}
+func NewSessionBus() *SessionBus {
+	return &SessionBus{}
 }
 
 // Publish forwards the event to the current underlying bus.

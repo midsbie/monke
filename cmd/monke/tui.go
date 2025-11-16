@@ -7,10 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"time"
 
-	acp "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/cmd/monke/internal/currentprompt"
+	"github.com/midsbie/monke/cmd/monke/internal/sessionruntime"
 	clientadapter "github.com/midsbie/monke/internal/adapters/acp/client"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
 	"github.com/midsbie/monke/internal/commands"
@@ -21,7 +20,6 @@ import (
 	"github.com/midsbie/monke/internal/tui"
 	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
-	"github.com/midsbie/monke/pkg/concurrency"
 )
 
 type Role string
@@ -34,69 +32,99 @@ const (
 var ErrQuit = errors.New("quit requested")
 var ErrTerminated = errors.New("terminated")
 
-type embeddedSession struct {
-	d         *daemon
-	c         *client
-	closeOnce sync.Once
+// TranscriptModel abstracts the transcript model behavior, independent of the concrete
+// implementation.
+type TranscriptModel interface {
+	// Close finalizes the model and releases resources.
+	Close()
 
-	clientIn  *io.PipeReader
-	clientOut *io.PipeWriter
+	// History returns a read-only view of committed transcript entries.
+	History() transcript.HistoryReader
+
+	// Round returns a read-only view of the live, in-progress round.
+	Round() transcript.LiveRoundReader
+
+	// TokenUsage returns the current token usage snapshot.
+	TokenUsage() types.TokenUsage
+
+	// MessageCounters returns the current message counters.
+	MessageCounters() types.MessageCounters
+
+	// Reset clears state and starts a new epoch.
+	Reset()
+
+	// Apply feeds an event into the transcript model state machine.
+	Apply(ev events.Event)
 }
 
-func (es *embeddedSession) Close() {
-	es.closeOnce.Do(func() {
-		_ = es.clientOut.Close()
-		_ = es.clientIn.Close()
+// SessionRuntime abstracts session lifecycle management, independent of the
+// concrete Runtime implementation.
+type SessionRuntime interface {
+	// Close releases all underlying resources.
+	Close()
 
-		_ = es.c.sess.Close()
-		_ = es.c.conn.Close()
+	// CurrentSession returns the active session, if any.
+	CurrentSession() appclient.ClientSession
 
-		if !concurrency.RunDeadline(time.Second, func() { es.d.Wait() }) {
-			slog.Warn("Daemon did not exit in time")
-		}
-	})
+	// NewSession closes any existing session and creates a fresh one.
+	NewSession(ctx context.Context) (appclient.ClientSession, error)
+}
+
+// SessionBusReaderWriter abstracts publish/swap operations for a session event bus.
+type SessionBusReaderWriter interface {
+	Publish(ev events.Event) error
+	Swap(bus commands.Publisher)
 }
 
 type App struct {
-	cancel        context.CancelCauseFunc
-	ui            *tui.AppUI
+	cancel context.CancelCauseFunc
+
+	transcript    TranscriptModel
+	sessionBus    SessionBusReaderWriter
 	currentPrompt currentprompt.CurrentPrompt
-	sessionBus    *SessionBus
+
+	mu             sync.RWMutex
+	sessionRuntime SessionRuntime
 }
 
-func (app *App) runTUI(parent context.Context) error {
+func NewApp(tm TranscriptModel, sb SessionBusReaderWriter) *App {
+	return &App{
+		transcript: tm,
+		sessionBus: sb,
+	}
+}
+
+func (app *App) Run(parent context.Context, rt SessionRuntime) (err error) {
 	ctx, cancel := context.WithCancelCause(parent)
-	app.cancel = cancel
 	defer cancel(nil)
 
-	es, err := app.startEmbeddedSession(ctx)
+	app.cancel = cancel
+	app.sessionRuntime = rt
+	defer app.sessionRuntime.Close()
+
+	history := tui.NewMemoryHistory()
+	ui, err := tui.New(app.transcript, history)
 	if err != nil {
+		return fmt.Errorf("failed to initialize TUI: %w", err)
+	}
+
+	if err = app.newSession(ctx, ui); err != nil {
 		return err
 	}
-	defer es.Close()
 
-	ui, model, err := app.initUI()
-	if err != nil {
-		return err
-	}
-
-	app.ui = ui
-	app.sessionBus = NewSessionBus(es.c.sess.Bus())
 	deps := commands.Deps{
 		Prompts: promptLoader,
 		Bus:     app.sessionBus,
-		OnQuit:  app.quit,
+		OnQuit:  app.handleQuit,
+		OnClear: func(ctx context.Context) error { return app.handleClear(ctx, ui) },
 	}
 	router := commands.NewRouter(deps)
+	go app.processIntents(ctx, ui, router)
 
-	go app.forwardEvents(ctx, ui, model, es.c)
-	go app.processIntents(ctx, ui, router, es.c)
-
-	// Add initial system message to history
-	model.Apply(events.NewSystem(`Monke interactive session started
+	app.transcript.Apply(events.NewSystem(`Monke interactive session started
 Type /help for a list of commands or just start asking questions.`))
 
-	go app.initSeedEvents(model)
+	go app.initSeedEvents(app.transcript)
 
 	if err := ui.Run(ctx); err != nil {
 		return err
@@ -105,100 +133,16 @@ Type /help for a list of commands or just start asking questions.`))
 	return context.Cause(ctx)
 }
 
-func (*App) startEmbeddedSession(parent context.Context) (*embeddedSession, error) {
-	serverIn, clientOut := io.Pipe()
-	clientIn, serverOut := io.Pipe()
-
-	cleanup := func() {
-		_ = clientIn.Close()
-		_ = clientOut.Close()
+func (app *App) currentSession() appclient.ClientSession {
+	app.mu.RLock()
+	defer app.mu.RUnlock()
+	if app.sessionRuntime == nil {
+		return nil
 	}
-
-	d, err := createDaemon(parent, serverIn, serverOut)
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-
-	// d.Run must exit on io.EOF / io.ErrClosedPipe from serverIn/serverOut.
-	// Close order: clientOut then clientIn.
-	go d.Run()
-
-	c, err := createClient(parent, clientOut, clientIn, ws)
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-
-	slog.Info("Client session started", "session.id", c.sess.ID(), "cwd", ws.Root().Abs())
-	es := &embeddedSession{
-		d:         d,
-		c:         c,
-		clientIn:  clientIn,
-		clientOut: clientOut,
-	}
-	return es, nil
+	return app.sessionRuntime.CurrentSession()
 }
 
-func (app *App) initUI() (*tui.AppUI, *transcript.TranscriptModel, error) {
-	model := transcript.NewTranscriptModel()
-	history := tui.NewMemoryHistory()
-
-	ui, err := tui.New(model, history)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to initialize TUI: %w", err)
-	}
-	return ui, model, nil
-}
-
-func (app *App) forwardEvents(ctx context.Context, ui *tui.AppUI, model *transcript.TranscriptModel, c *client) {
-	logger := logging.Sub("App.forwardEvents")
-	logger.Info("Starting")
-	defer logger.Info("Exiting")
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-
-		case ev, ok := <-c.sess.Bus().C():
-			if !ok {
-				return
-			}
-
-			switch ev := ev.(type) {
-			case events.TurnBeginEvent:
-				ui.Events().BeginTurn()
-
-			case events.TurnEndEvent:
-				ui.Events().EndTurn()
-
-			// Special case for handling authorization requests
-			case events.ToolAuthRequestEvent:
-				ui.Events().RequestToolAuth(ev.Name, ev.PermissionText, func(allow bool, remember bool) {
-					if ctx.Err() == nil {
-						c.sess.Auth().Respond(ev.CallID, appclient.AuthorizationDecision{Allow: allow, Remember: remember})
-					}
-				})
-
-			case events.BarrierEvent:
-				// Acknowledge barrier without forwarding to transcript/UI
-				if ev.Done != nil {
-					close(ev.Done)
-				}
-				// Skip applying to transcript
-				continue
-			}
-
-			logger.Debug("Forwarding event to transcript model",
-				"type", fmt.Sprintf("%T", ev),
-				"event", ev)
-			model.Apply(ev)
-		}
-	}
-}
-
-func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router, c *client) {
+func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router) {
 	logger := logging.Sub("App.processIntents")
 	logger.Info("Starting")
 	defer logger.Info("Exiting")
@@ -235,8 +179,12 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 					logger.Error("Unable to cancel ongoing turn", "error", err)
 				}
 				// Always notifying server
-				if err := c.sess.Cancel(ctx); err != nil {
-					logger.Error("Failed to send cancel notification to server", "error", err)
+				if sess := app.currentSession(); sess != nil {
+					if err := sess.Cancel(ctx); err != nil {
+						logger.Error("Failed to send cancel notification to server", "error", err)
+					}
+				} else {
+					logger.Warn("Cancel intent received with no active session")
 				}
 
 			case tui.SubmitTextIntent:
@@ -250,7 +198,13 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 				go func() {
 					defer func() { _ = app.currentPrompt.Cancel() }()
 
-					sr, err := c.sess.Prompt(pctx, it.Text)
+					sess := app.currentSession()
+					if sess == nil {
+						logger.Warn("Submit intent received with no active session")
+						return
+					}
+
+					sr, err := sess.Prompt(pctx, it.Text)
 					if err != nil || sr == types.StopReasonError {
 						logger.Error("Prompt failed", "error", err, "stop_reason", sr)
 					}
@@ -263,17 +217,49 @@ func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *comma
 	}
 }
 
+func (app *App) newSession(ctx context.Context, ui *tui.AppUI) error {
+	app.mu.RLock()
+	rt := app.sessionRuntime
+	model := app.transcript
+	app.mu.RUnlock()
+
+	if err := app.currentPrompt.Cancel(); err != nil && !errors.Is(err, currentprompt.ErrNoActivePrompt) {
+		// Non-fatal: log via stderr logger
+		slog.Warn("Failed to cancel active prompt during clear", "error", err)
+	}
+
+	sess, err := rt.NewSession(ctx)
+	if err != nil {
+		return err
+	}
+
+	model.Reset()
+	app.sessionBus.Swap(sess.Bus())
+
+	go forwardEvents(ctx, ui, model, sess)
+
+	return nil
+}
+
 func (app *App) quit() {
 	app.cancel(ErrQuit)
-	app.ui.Close()
 }
 
-type client struct {
-	conn *clientadapter.ClientConnection
-	sess appclient.ClientSession
+func (app *App) handleClear(ctx context.Context, ui *tui.AppUI) error {
+	return app.newSession(ctx, ui)
 }
 
-func createClient(ctx context.Context, in io.Writer, out io.Reader, ws *workspace.Workspace) (*client, error) {
+func (app *App) handleQuit() {
+	app.quit()
+}
+
+// Factory methods
+
+func newDaemon(c context.Context, in io.Reader, out io.Writer) (sessionruntime.Daemon, error) {
+	return createDaemon(c, in, out)
+}
+
+func newClientConnection(ctx context.Context, in io.Writer, out io.Reader, ws *workspace.Workspace) (*clientadapter.ClientConnection, error) {
 	fs := infrafs.NewWorkspaceFS(ws)
 	store := clientadapter.NewStore(fs)
 	conn := clientadapter.NewClientConnection(in, out, store)
@@ -283,18 +269,52 @@ func createClient(ctx context.Context, in io.Writer, out io.Reader, ws *workspac
 	}
 	slog.Info("Client connection established")
 
-	sess, err := conn.NewSession(ctx, acp.NewSessionRequest{
-		Cwd:        ws.Root().Abs(),
-		McpServers: []acp.McpServer{},
-	})
-	if err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("failed to create session: %w", err)
-	}
+	return conn, nil
+}
 
-	c := &client{
-		conn: conn,
-		sess: sess,
+func forwardEvents(ctx context.Context, ui *tui.AppUI, model TranscriptModel, sess appclient.ClientSession) {
+	logger := logging.Sub("App.forwardEvents")
+	logger.Info("Starting")
+	defer logger.Info("Exiting")
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case ev, ok := <-sess.Bus().C():
+			if !ok {
+				return
+			}
+
+			switch ev := ev.(type) {
+			case events.TurnBeginEvent:
+				ui.Events().BeginTurn()
+
+			case events.TurnEndEvent:
+				ui.Events().EndTurn()
+
+			// Special case for handling authorization requests
+			case events.ToolAuthRequestEvent:
+				ui.Events().RequestToolAuth(ev.Name, ev.PermissionText, func(allow bool, remember bool) {
+					if ctx.Err() == nil {
+						sess.Auth().Respond(ev.CallID, appclient.AuthorizationDecision{Allow: allow, Remember: remember})
+					}
+				})
+
+			case events.BarrierEvent:
+				// Acknowledge barrier without forwarding to transcript/UI
+				if ev.Done != nil {
+					close(ev.Done)
+				}
+				// Skip applying to transcript
+				continue
+			}
+
+			logger.Debug("Forwarding event to transcript model",
+				"type", fmt.Sprintf("%T", ev),
+				"event", ev)
+			model.Apply(ev)
+		}
 	}
-	return c, nil
 }

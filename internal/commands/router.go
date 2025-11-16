@@ -16,6 +16,7 @@ type Deps struct {
 	Prompts *prompts.Loader
 	Bus     Publisher
 	OnQuit  func()
+	OnClear func(context.Context) error
 }
 
 type Handler func(ctx context.Context, args []string, d Deps) error
@@ -33,7 +34,7 @@ func NewRouter(d Deps) *Router {
 	r.register("quit", Quit)
 	r.alias("q", "quit")
 	r.alias("exit", "quit")
-	r.register("clear", NotImplemented("Clear not yet implemented in client mode."))
+	r.register("clear", Clear)
 	r.alias("new", "clear")
 	r.alias("reset", "clear")
 	r.register("stats", NotImplemented("Stats not yet implemented in client mode."))
