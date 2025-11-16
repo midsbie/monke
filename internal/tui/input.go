@@ -54,6 +54,7 @@ func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.ta.SetWidth(t.Width)
+		m.ta.MaxWidth = t.Width
 
 	case tea.KeyMsg:
 		if m.picker.ShouldHandleKey(t) {
@@ -146,11 +147,6 @@ func (m *InputArea) Reset() {
 	m.ta.Reset()
 	m.ta.SetHeight(1)
 	m.cursor.Reset()
-}
-
-// SetWidth sets the width of the input area and textarea.
-func (m *InputArea) SetWidth(w int) {
-	m.ta.SetWidth(w)
 }
 
 func (m *InputArea) setHintBar() tea.Msg {
