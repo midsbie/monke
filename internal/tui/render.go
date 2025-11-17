@@ -179,7 +179,7 @@ func (r *transcriptRenderer) Render(ce transcript.Entry, le transcript.Entry) st
 }
 
 func (r *transcriptRenderer) RenderAssistantChunk(v string) string {
-	return styleAssistant.Render(strings.TrimSpace(v))
+	return styleMessage.Render(styleAssistant.Render(strings.TrimSpace(v)))
 }
 
 func (r *transcriptRenderer) style(ce transcript.Entry, le transcript.Entry) lipgloss.Style {
@@ -201,27 +201,33 @@ func (r *transcriptRenderer) style(ce transcript.Entry, le transcript.Entry) lip
 func (r *transcriptRenderer) renderUser(v transcript.User) string {
 	text := strings.TrimSpace(v.Text)
 
-	// Commands get plain rendering
+	// Commands are rendered differently
 	if strings.HasPrefix(text, "/") {
-		return styleCommand.Render("> " + text)
+		return styleCommandPrompt.Render(promptCommand) + styleCommand.Render(text)
 	}
 
+	var lines []string
 	// Try markdown rendering with user color scheme
 	if r.userMarkdownRenderer != nil {
 		rendered, err := r.userMarkdownRenderer.Render(text)
 		if err == nil {
-			// Prefix each line with "> " for quote-style visual
-			lines := strings.Split(strings.TrimRight(rendered, "\n"), "\n")
-			for i, line := range lines {
-				lines[i] = "> " + line
-			}
-			return strings.Join(lines, "\n")
+			lines = strings.Split(strings.TrimRight(rendered, "\n"), "\n")
+		} else {
+			slog.Debug("User markdown rendering failed, falling back to plain text", "error", err)
 		}
-		slog.Debug("User markdown rendering failed, falling back to plain text", "error", err)
 	}
 
-	// Fallback to plain text rendering
-	return styleUser.Render("> " + text)
+	// Fallback to plain rendering
+	if lines == nil {
+		lines = strings.Split(text, "\n")
+	}
+
+	userLineStyle := lipgloss.NewStyle().Foreground(cUser)
+	for i, line := range lines {
+		lines[i] = styleUserPrompt.Render(promptUser) + userLineStyle.Render(line)
+	}
+
+	return styleMessage.Render(strings.Join(lines, "\n"))
 }
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
@@ -304,7 +310,7 @@ func (r *transcriptRenderer) renderStatus(v transcript.StatusEntry) string {
 }
 
 func (r *transcriptRenderer) renderSystem(v transcript.SystemEntry) string {
-	return styleSystem.Render(v.Text)
+	return styleMessage.Render(styleSystem.Render(v.Text))
 }
 
 func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
@@ -314,7 +320,7 @@ func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
 
 func (r *transcriptRenderer) renderUnknown(e transcript.Entry) string {
 	slog.Warn("Unknown type found while rendering transcript entry", "entry", e)
-	return styleError.Render("[Unknown entry type]")
+	return styleMessage.Render(styleError.Render("[Unknown entry type]"))
 }
 
 func normalizeRenderSlice(blocks []string) []string {
