@@ -24,6 +24,21 @@ var (
 	cMuted    = lipgloss.Color("240") // Grey35
 	cOnMuted  = cText
 
+	// Code block syntax highlighting palette
+	cCodeFg           = lipgloss.Color("248") // Grey66; neutral foreground
+	cCodeKeyword      = lipgloss.Color("141") // LightPurple
+	cCodeString       = lipgloss.Color("143") // DarkKhaki
+	cCodeNumber       = lipgloss.Color("173") // LightSalmon3
+	cCodeComment      = lipgloss.Color("102") // Grey53
+	cCodeFunction     = lipgloss.Color("111") // LightSkyBlue3; function names
+	cCodeType         = lipgloss.Color("179") // LightGoldenrod3
+	cCodeConstant     = lipgloss.Color("216") // LightSalmon1
+	cCodeOperator     = lipgloss.Color("180") // Tan
+	cCodePunctuation  = lipgloss.Color("246") // Grey58
+	cCodeError        = cErr                  // Reuse error color
+	cCodeNameBuiltin  = lipgloss.Color("117") // SkyBlue1
+	cCodeNameVariable = lipgloss.Color("252") // Grey82
+
 	styleHeader = lipgloss.NewStyle().Bold(true)
 	styleHelp   = lipgloss.NewStyle().Foreground(cInfo)
 	styleWarn   = lipgloss.NewStyle().Foreground(cWarn)

@@ -86,7 +86,7 @@ func buildMarkdownStyleConfig(baseColor lipgloss.Color) ansi.StyleConfig {
 		},
 		Code: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
-				Color:  stringPtr(string(cMuted)),
+				Color:  stringPtr(string(cCodeFg)),
 				Prefix: "`",
 				Suffix: "`",
 			},
@@ -94,25 +94,70 @@ func buildMarkdownStyleConfig(baseColor lipgloss.Color) ansi.StyleConfig {
 		CodeBlock: ansi.StyleCodeBlock{
 			StyleBlock: ansi.StyleBlock{
 				StylePrimitive: ansi.StylePrimitive{
-					Color: stringPtr(string(cMuted)),
+					Color: stringPtr(string(cCodeFg)),
 				},
 				Margin: uintPtr(0),
 			},
 			Chroma: &ansi.Chroma{
 				Text: ansi.StylePrimitive{
-					Color: stringPtr(colorToHex(cMuted)),
+					Color: stringPtr(colorToHex(cCodeFg)),
 				},
 				Error: ansi.StylePrimitive{
-					Color: stringPtr(colorToHex(cErr)),
+					Color: stringPtr(colorToHex(cCodeError)),
 				},
 				Comment: ansi.StylePrimitive{
-					Color: stringPtr(colorToHex(cInfo)),
+					Color: stringPtr(colorToHex(cCodeComment)),
+				},
+				CommentPreproc: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeComment)),
 				},
 				Keyword: ansi.StylePrimitive{
-					Color: stringPtr(colorToHex(cUser)),
+					Color: stringPtr(colorToHex(cCodeKeyword)),
+				},
+				KeywordReserved: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeKeyword)),
+				},
+				KeywordType: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeType)),
 				},
 				Name: ansi.StylePrimitive{
-					Color: stringPtr(colorToHex(cText)),
+					Color: stringPtr(colorToHex(cCodeFg)),
+				},
+				NameBuiltin: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeNameBuiltin)),
+				},
+				NameFunction: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeFunction)),
+				},
+				NameClass: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeType)),
+				},
+				NameConstant: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeConstant)),
+				},
+				NameException: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeError)),
+				},
+				NameOther: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeNameVariable)),
+				},
+				Literal: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeFg)),
+				},
+				LiteralString: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeString)),
+				},
+				LiteralStringEscape: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeConstant)),
+				},
+				LiteralNumber: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeNumber)),
+				},
+				Operator: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodeOperator)),
+				},
+				Punctuation: ansi.StylePrimitive{
+					Color: stringPtr(colorToHex(cCodePunctuation)),
 				},
 			},
 		},
