@@ -87,8 +87,8 @@ func buildMarkdownStyleConfig(baseColor lipgloss.Color) ansi.StyleConfig {
 		Code: ansi.StyleBlock{
 			StylePrimitive: ansi.StylePrimitive{
 				Color:  stringPtr(string(cCodeFg)),
-				Prefix: "`",
-				Suffix: "`",
+				Prefix: "",
+				Suffix: "",
 			},
 		},
 		CodeBlock: ansi.StyleCodeBlock{
