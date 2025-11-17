@@ -34,20 +34,18 @@ func NewStore(factory appagent.SessionFactory, cfg *config.Config, ws *workspace
 // Create creates a core session via the factory, wraps it in a transport-specific
 // adapter, and registers it.
 func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessionRequest) (server.ACPSession, error) {
-	// Per-session sequencing for ordered updates and barriers
-	seq := newSeqState()
 	// Build per-session factories
-	baseAF := &rpcAuthorizerFactory{conn: conn, seq: seq}
+	baseAF := &rpcAuthorizerFactory{conn: conn}
 	// Wrap with policy authorizer that can preempt prompts and remember decisions.
 	af := authz.NewFactory(baseAF, s.cfg, s.ws)
-	pf := &publisherFactory{seq: seq}
+	pf := &publisherFactory{}
 
 	coreSess, err := s.factory.Create(ctx, af, pf)
 	if err != nil {
 		return nil, err
 	}
 
-	adapter := NewSessionAdapter(coreSess, conn, seq)
+	adapter := NewSessionAdapter(coreSess, conn)
 
 	s.mu.Lock()
 	s.sessions[adapter.ID()] = adapter

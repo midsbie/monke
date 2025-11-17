@@ -23,27 +23,17 @@ var (
 	ErrUnimplemented = errors.New("not implemented")
 )
 
-// Sequencer manages sequence number assignment and transport tracking.
-type Sequencer interface {
-	Next() uint64
-	LastAssigned() uint64
-	MarkTransported(seq uint64)
-	WaitTransported(ctx context.Context, target uint64, opts ...WaitOpt) bool
-}
-
 // SessionAdapter implements the server.ACPSession interface and adapts a
 // transport-agnostic core session to the ACP protocol.
 type SessionAdapter struct {
 	sess agent.ServerSession
 	conn acp.Client
-	seq  Sequencer
 }
 
-func NewSessionAdapter(sess agent.ServerSession, conn acp.Client, seq Sequencer) *SessionAdapter {
+func NewSessionAdapter(sess agent.ServerSession, conn acp.Client) *SessionAdapter {
 	return &SessionAdapter{
 		sess: sess,
 		conn: conn,
-		seq:  seq,
 	}
 }
 
@@ -92,9 +82,6 @@ eventloop:
 
 	logger.Debug("Turn ending")
 	res := turn.Wait()
-	// Ensure all previously assigned events have been transported before returning
-	_ = waitTransportBarrier(ctx, s.seq, logger, "prompt")
-
 	meta := acperrors.ErrorToMeta(res.Err)
 	ar := acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}
 	logger.Debug("Turn ended", "response", ar)
@@ -110,17 +97,8 @@ func (s *SessionAdapter) SetModel(ctx context.Context, params acp.SetSessionMode
 }
 
 func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev events.Event) error {
-	var (
-		t   events.Transportable
-		seq uint64
-	)
-	if se, ok := ev.(events.Sequenced); ok {
-		t = se.T
-		seq = se.Seq
-	} else if tr, ok := ev.(events.Transportable); ok {
-		t = tr
-		slog.Warn("Transportable event received lacking sequence", "event", ev)
-	} else {
+	t, ok := ev.(events.Transportable)
+	if !ok {
 		// Non-transportable events are intentionally ignored
 		return nil
 	}
@@ -131,16 +109,11 @@ func (s *SessionAdapter) handleEvent(ctx context.Context, sessionID string, ev e
 		return nil
 	}
 
-	err := s.conn.SessionUpdate(ctx, acp.SessionNotification{
+	return s.conn.SessionUpdate(ctx, acp.SessionNotification{
 		SessionId: acp.SessionId(sessionID),
 		Update:    *upd,
 		Meta:      meta,
 	})
-	if err == nil && seq > 0 {
-		slog.Debug("session.update.transported", "seq", seq)
-		s.seq.MarkTransported(seq)
-	}
-	return err
 }
 
 // promptBlocksToText flattens ACP content blocks into a simple user text.

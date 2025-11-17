@@ -2,21 +2,20 @@ package acp
 
 import (
 	"context"
+
 	appagent "github.com/midsbie/monke/internal/app/agent"
 	"github.com/midsbie/monke/internal/events"
 )
 
-// seqEvent wraps a transportable event with an assigned sequence number.
-// It intentionally does NOT implement events.Transportable so mapping code
-// can unwrap to the underlying concrete type for type switches.
-// eventPublisher assigns a sequence at publish time and forwards the event.
 type eventPublisher struct {
 	out chan events.Event
-	seq *seqState
 }
 
-func newEventPublisher(ctx context.Context, seq *seqState) appagent.EventOut {
-	p := &eventPublisher{out: make(chan events.Event, 16), seq: seq}
+// publisherFactory implements appagent.EventOutFactory for ACP.
+type publisherFactory struct{}
+
+func (f *publisherFactory) New(ctx context.Context) appagent.EventOut {
+	p := &eventPublisher{out: make(chan events.Event, 16)}
 	// Close the events stream when the provided context is done.
 	go func() {
 		<-ctx.Done()
@@ -25,18 +24,7 @@ func newEventPublisher(ctx context.Context, seq *seqState) appagent.EventOut {
 	return p
 }
 
-// publisherFactory implements appagent.EventOutFactory for ACP.
-type publisherFactory struct{ seq *seqState }
-
-func (f *publisherFactory) New(ctx context.Context) appagent.EventOut {
-	return newEventPublisher(ctx, f.seq)
-}
-
 func (p *eventPublisher) Publish(ctx context.Context, ev events.Event) bool {
-	if t, ok := ev.(events.Transportable); ok && p.seq != nil {
-		ev = events.Sequenced{Seq: p.seq.Next(), T: t}
-	}
-
 	select {
 	case <-ctx.Done():
 		return false

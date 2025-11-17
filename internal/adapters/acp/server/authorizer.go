@@ -3,7 +3,6 @@ package acp
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/midsbie/monke/internal/agent"
@@ -22,24 +21,19 @@ const (
 type rpcAuthorizer struct {
 	conn acpsdk.Client
 	sid  string
-	seq  *seqState
 }
 
 // rpcAuthorizerFactory constructs per-session rpcAuthorizer instances bound to
 // the ACP client and the session's sequencing state.
 type rpcAuthorizerFactory struct {
 	conn acpsdk.Client
-	seq  *seqState
 }
 
 func (f *rpcAuthorizerFactory) New(sid string) agent.Authorizer {
-	return &rpcAuthorizer{conn: f.conn, sid: sid, seq: f.seq}
+	return &rpcAuthorizer{conn: f.conn, sid: sid}
 }
 
 func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
-	// Wait until all previously assigned events have been transported
-	_ = waitTransportBarrier(ctx, a.seq, slog.Default(), "authorize")
-
 	title := call.HumanName()
 	permissionText, _ := call.PermissionText()
 	req := acpsdk.RequestPermissionRequest{

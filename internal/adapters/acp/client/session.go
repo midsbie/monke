@@ -80,13 +80,9 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 }
 
 func (s *ClientSessionAdapter) SessionUpdate(ctx context.Context, params acp.SessionNotification) error {
-	events := mappings.ACPNotificationToAgentEvents(params)
-	if len(events) == 0 {
-		return nil
-	}
-
-	for _, ev := range events {
-		s.sess.Bus().Publish(ev)
+	evs := mappings.ACPNotificationToAgentEvents(params)
+	for _, ev := range evs {
+		_ = s.sess.Bus().Publish(ev)
 	}
 
 	return nil
