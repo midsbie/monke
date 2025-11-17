@@ -3,29 +3,21 @@ package logging
 import (
 	"io"
 	"log/slog"
-	"os"
 )
 
 var defaultLogger = slog.Default()
 
-// SetupLogger configures slog based on the provided path.
-// If path == "", logging is disabled completely.
-func SetupLogger(path string) (io.Closer, error) {
-	if path == "" {
+// SetupLogger configures slog.
+func SetupLogger(writer io.Writer) error {
+	if writer == nil {
 		// Disable all logs
 		defaultLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 		slog.SetDefault(defaultLogger)
-		return nil, nil
-	}
-
-	// Open (append) the file with sensible perms
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 
 	// Create a text handler optimized for readability
-	handler := slog.NewTextHandler(f, &slog.HandlerOptions{
+	handler := slog.NewTextHandler(writer, &slog.HandlerOptions{
 		Level: slog.LevelDebug,
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
 			// Shorten time format for readability
@@ -39,7 +31,7 @@ func SetupLogger(path string) (io.Closer, error) {
 	defaultLogger = slog.New(handler)
 	slog.SetDefault(defaultLogger)
 
-	return f, nil
+	return nil
 }
 
 // Sub creates a child logger with the specified component name and additional attributes.

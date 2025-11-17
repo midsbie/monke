@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 
@@ -37,7 +36,7 @@ var options monkeOptions
 var conf config.Config
 var ws *workspace.Workspace
 var promptLoader *prompts.Loader
-var logCloser io.Closer // closed after Execute()
+var logFile *os.File
 
 func main() {
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -110,9 +109,24 @@ func run(ctx context.Context, app *App) error {
 	return rootCmd.Execute()
 }
 
-func runPreCommand(cmd *cobra.Command, args []string) error {
-	var err error
-	logCloser, err = logging.SetupLogger(options.logPath)
+func runPreCommand(cmd *cobra.Command, args []string) (err error) {
+	logFile, err = func() (*os.File, error) {
+		if options.logPath == "" {
+			return nil, nil
+		}
+
+		// Open (append) the file with sensible perms
+		f, err := os.OpenFile(options.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	}()
+	if err != nil {
+		return fmt.Errorf("failed to create log file: %w", err)
+	}
+
+	err = logging.SetupLogger(logFile)
 	if err != nil {
 		return fmt.Errorf("failed to set up logger: %w", err)
 	}
@@ -148,8 +162,8 @@ func runPreCommand(cmd *cobra.Command, args []string) error {
 }
 
 func closeLogger() {
-	if logCloser != nil {
-		_ = logCloser.Close()
-		logCloser = nil
+	if logFile != nil {
+		_ = logFile.Close()
+		logFile = nil
 	}
 }
