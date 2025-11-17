@@ -11,7 +11,7 @@ const defaultBarrierMaxWait = 250 * time.Millisecond
 // waitTransportBarrier blocks until all previously assigned transportable events
 // have been transported (or ctx/timeout is done). It logs a standard debug line
 // with the stage, target seq, waited duration and outcome, then returns ok.
-func waitTransportBarrier(ctx context.Context, seq *seqState, logger *slog.Logger, stage string) bool {
+func waitTransportBarrier(ctx context.Context, seq Sequencer, logger *slog.Logger, stage string) bool {
 	if seq == nil {
 		return true
 	}

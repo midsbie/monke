@@ -23,15 +23,23 @@ var (
 	ErrUnimplemented = errors.New("not implemented")
 )
 
+// Sequencer manages sequence number assignment and transport tracking.
+type Sequencer interface {
+	Next() uint64
+	LastAssigned() uint64
+	MarkTransported(seq uint64)
+	WaitTransported(ctx context.Context, target uint64, opts ...WaitOpt) bool
+}
+
 // SessionAdapter implements the server.ACPSession interface and adapts a
 // transport-agnostic core session to the ACP protocol.
 type SessionAdapter struct {
 	sess agent.ServerSession
 	conn acp.Client
-	seq  *seqState
+	seq  Sequencer
 }
 
-func NewSessionAdapter(sess agent.ServerSession, conn acp.Client, seq *seqState) *SessionAdapter {
+func NewSessionAdapter(sess agent.ServerSession, conn acp.Client, seq Sequencer) *SessionAdapter {
 	return &SessionAdapter{
 		sess: sess,
 		conn: conn,
