@@ -468,24 +468,55 @@ func seedEventsMarkdown(proj TranscriptModel) {
 		"## Code Examples\n\n",
 		"Inline code looks like this: `fmt.Println(\"Hello, World!\")` and integrates seamlessly with text.\n\n",
 
-		"Code blocks with syntax highlighting:\n\n",
+		"Code blocks with syntax highlighting starting with Go:\n\n",
 		"```go\n",
 		"package main\n\n",
-		"import \"fmt\"\n\n",
+		"import (\n",
+		"    \"fmt\"\n",
+		"    \"os\"\n",
+		")\n\n",
+		"// MaxRetries is a constant\n",
+		"const MaxRetries = 3\n\n",
+		"type Config struct {\n",
+		"    Name    string\n",
+		"    Timeout int\n",
+		"}\n\n",
 		"func main() {\n",
-		"    // This is a comment\n",
-		"    name := \"Monke\"\n",
-		"    fmt.Printf(\"Hello from %s!\\n\", name)\n",
+		"    // Initialize configuration\n",
+		"    cfg := Config{\n",
+		"        Name:    \"Monke\",\n",
+		"        Timeout: 100,\n",
+		"    }\n",
+		"    \n",
+		"    count := 42\n",
+		"    if count > 0 {\n",
+		"        fmt.Printf(\"Hello from %s!\\n\", cfg.Name)\n",
+		"    }\n",
 		"}\n",
 		"```\n\n",
-
+		"Python block:\n",
 		"```python\n",
+		"# Constants\n",
+		"MAX_ITERATIONS = 100\n\n",
+		"class Calculator:\n",
+		"    \"\"\"Simple calculator class.\"\"\"\n",
+		"    \n",
+		"    def __init__(self, precision=2):\n",
+		"        self.precision = precision\n",
+		"    \n",
+		"    def add(self, a: int, b: int) -> int:\n",
+		"        \"\"\"Add two numbers.\"\"\"\n",
+		"        return a + b\n\n",
 		"def fibonacci(n):\n",
 		"    \"\"\"Generate Fibonacci sequence.\"\"\"\n",
 		"    a, b = 0, 1\n",
-		"    for _ in range(n):\n",
+		"    for i in range(n):\n",
 		"        yield a\n",
-		"        a, b = b, a + b\n",
+		"        a, b = b, a + b\n\n",
+		"if __name__ == '__main__':\n",
+		"    calc = Calculator()\n",
+		"    result = calc.add(10, 32)\n",
+		"    print(f\"Result: {result}\")\n",
 		"```\n\n",
 
 		"## Lists\n\n",
@@ -560,11 +591,11 @@ func seedEventsMarkdown(proj TranscriptModel) {
 	maybeSleep()
 
 	// Short assistant response
-	a2 := "Absolutely! All of those features work correctly:\n\n" +
+	a2 := "One hopes all of those features work correctly:\n\n" +
 		"1. ~~Strikethrough~~ renders with crossed-out text\n" +
 		"2. **Bold with `inline code`** works seamlessly\n" +
 		"3. Code blocks render with full syntax highlighting\n\n" +
-		"Your Go example displays beautifully with proper token colors for keywords, strings, and comments!"
+		"Your Go example hopefully displays beautifully with proper token colors for keywords, strings, and comments!"
 	apply(proj, events.NewAssistantChunk(a2, usage.addChunk(len(a2))))
 	maybeSleep()
 
