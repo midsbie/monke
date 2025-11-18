@@ -5,6 +5,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/chat"
+	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/types"
 )
 
@@ -14,6 +15,7 @@ import (
 // Exported for compile-time checks in provider packages.
 type ModelGenerator interface {
 	Generate(ctx context.Context, msgs []*schema.Message, tools []*schema.ToolInfo) (*schema.Message, types.TokenUsage, error)
+	Stream(ctx context.Context, msgs []*schema.Message, tools []*schema.ToolInfo) (modelclient.StreamReader, error)
 }
 
 // TranscriptStore defines the minimal conversation storage needed by Agent.

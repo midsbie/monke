@@ -216,18 +216,13 @@ func (a *Agent) validateAndRepair() {
 	}
 }
 
-// appendToolMsg appends a tool message to the store and returns the schema message
-func (a *Agent) appendToolMsg(c *tools.Call, content string, terminating bool) *schema.Message {
-	toolMsg := makeToolMsg(c, content, terminating)
-	if err := a.store.Append(toolMsg); err != nil {
-		slog.Error("Failed to append tool message", "error", err)
+// appendMessage appends a message to the store.
+// This is the single persistence method. All message creation should be done via pure functions
+// (makeToolMsg, makeToolErrorMsg, etc.) before calling this.
+func (a *Agent) appendMessage(msg *chat.Message) {
+	if err := a.store.Append(msg); err != nil {
+		slog.Error("Failed to append message", "error", err)
 	}
-	return toolMsg.Data
-}
-
-// appendToolError appends a tool error message to the store and returns the schema message
-func (a *Agent) appendToolError(c *tools.Call, code, reason string) *schema.Message {
-	return a.appendToolMsg(c, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
 }
 
 // hasToolCalls checks if a message contains tool calls
@@ -237,28 +232,44 @@ func hasToolCalls(msg *schema.Message) bool {
 
 // makeToolMsg creates a chat.Message for a tool result without appending it to the store
 func makeToolMsg(c *tools.Call, content string, terminating bool) *chat.Message {
-	schemaMsg := &schema.Message{
-		Role:       schema.Tool,
-		Content:    content,
-		ToolCallID: c.ID(),
-		ToolName:   c.HumanName(),
-	}
-	return &chat.Message{
-		ID:   chat.GenerateTurnID(),
-		Data: schemaMsg,
-		Meta: chat.Meta{
-			CreatedAt: time.Now(),
-			Tool: &chat.ToolMeta{
-				ToolCallID:  c.ID(),
-				Terminating: terminating,
-			},
-		},
-	}
+	return makeToolMsgFromRaw(c.ID(), c.HumanName(), content, terminating)
 }
 
 // makeToolErrorMsg creates a chat.Message for a tool error without appending it to the store
 func makeToolErrorMsg(c *tools.Call, code, reason string) *chat.Message {
 	return makeToolMsg(c, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
+}
+
+// makeToolBindErrorMsg creates a chat.Message for a tool bind error when we don't have a valid Call object
+func makeToolBindErrorMsg(tc schema.ToolCall, code, reason string) *chat.Message {
+	content := fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason)
+	return makeToolMsgFromRaw(tc.ID, tc.Function.Name, content, false)
+}
+
+// makeToolMsgFromRaw creates a chat.Message for a tool result using raw ID/name strings.
+// This is the generalized version used by both makeToolMsg and makeToolBindErrorMsg.
+func makeToolMsgFromRaw(toolCallID, toolName, content string, terminating bool) *chat.Message {
+	schemaMsg := &schema.Message{
+		Role:       schema.Tool,
+		Content:    content,
+		ToolCallID: toolCallID,
+		ToolName:   toolName,
+	}
+
+	meta := chat.Meta{CreatedAt: time.Now()}
+	if terminating || toolCallID != "" {
+		// Only add Tool metadata if terminating or we have a valid call ID
+		meta.Tool = &chat.ToolMeta{
+			ToolCallID:  toolCallID,
+			Terminating: terminating,
+		}
+	}
+
+	return &chat.Message{
+		ID:   chat.GenerateTurnID(),
+		Data: schemaMsg,
+		Meta: meta,
+	}
 }
 
 // resolveSystemPrompt resolves the system prompt from config

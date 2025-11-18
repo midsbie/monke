@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -96,15 +97,15 @@ func (t *turnRunner) run() (*Response, error) {
 		r.log.Debug("context.assemble.end")
 		dumpMessages(r.log, round, msgs)
 
-		// Model call with timeout
+		// Model streaming call with timeout
 		roundCtx, roundCancel := context.WithTimeout(t.ctx, t.a.timeout)
-		r.log.Info("model.generate.begin",
+		r.log.Info("model.stream.begin",
 			"messages.count", len(msgs),
 			"tools.available", len(t.a.toolRegistry.ToolInfos()))
-		resp, usage, err := t.a.modelClient.Generate(roundCtx, msgs, t.a.toolRegistry.ToolInfos())
-		roundCancel()
+		stream, err := t.a.modelClient.Stream(roundCtx, msgs, t.a.toolRegistry.ToolInfos())
 		if err != nil {
-			r.log.Error("model.generate.error", "error", err)
+			roundCancel()
+			r.log.Error("model.stream.error", "error", err)
 			agentErr := &AgentError{
 				Code:    "model_generation_failed",
 				Message: "The model failed to generate a response. Please check your model configuration and API key.",
@@ -113,28 +114,105 @@ func (t *turnRunner) run() (*Response, error) {
 			r.fail(agentErr)
 			break
 		}
+		defer stream.Close()
+		defer roundCancel()
 
-		// Update cumulative usage
+		// Stream chunks and accumulate response
+		var resp *schema.Message
+		var usage types.TokenUsage
+		toolCallAcc := modelclient.NewToolCallAccumulator()
+
+		for {
+			chunk, recvErr := stream.Recv()
+			if recvErr == io.EOF {
+				break
+			}
+			if recvErr != nil {
+				r.log.Error("model.stream.recv.error", "error", recvErr)
+				agentErr := &AgentError{
+					Code:    "model_stream_failed",
+					Message: "The model stream encountered an error.",
+					Cause:   recvErr,
+				}
+				r.fail(agentErr)
+				break
+			}
+
+			// Accumulate text content
+			if resp == nil {
+				resp = chunk
+			} else {
+				resp.Content += chunk.Content
+				if len(chunk.MultiContent) > 0 {
+					resp.MultiContent = append(resp.MultiContent, chunk.MultiContent...)
+				}
+			}
+
+			// Accumulate tool calls
+			toolCallAcc.Accumulate(chunk.ToolCalls)
+
+			// Extract usage from chunk (typically in last chunk, but update as we go)
+			if chunk.ResponseMeta != nil {
+				resp.ResponseMeta = chunk.ResponseMeta
+				if chunk.ResponseMeta.Usage != nil {
+					usage = types.TokenUsage{
+						Input:  chunk.ResponseMeta.Usage.PromptTokens,
+						Cached: chunk.ResponseMeta.Usage.PromptTokenDetails.CachedTokens,
+						Output: chunk.ResponseMeta.Usage.CompletionTokens,
+					}
+				}
+			}
+
+			// Emit chunk event with text delta
+			text := modelclient.TextFromMessage(chunk)
+			if text != "" {
+				// Update cumulative usage for UI feedback
+				cumulative := types.TokenUsage{
+					Input:  t.usage.Input + usage.Input,
+					Cached: t.usage.Cached + usage.Cached,
+					Output: t.usage.Output + usage.Output,
+				}
+				if !sendEvent(t.ctx, t.pub, events.NewAssistantChunk(text, &cumulative)) {
+					r.log.Info("event.emit.cancelled")
+					r.cancel()
+					break
+				}
+				r.log.Debug("assistant.chunk.emit", "chars", len(text))
+			}
+		}
+
+		// Set accumulated tool calls on response
+		resp.ToolCalls = toolCallAcc.ToArray()
+
+		// Check if we should bail after stream processing
+		if t.stopReason != types.StopReasonUnknown {
+			break
+		}
+
+		// Handle empty stream
+		if resp == nil {
+			r.log.Warn("model.stream.empty: received no chunks from model")
+			agentErr := &AgentError{
+				Code:    "model_empty_stream",
+				Message: "The model returned an empty response.",
+				Cause:   nil,
+			}
+			r.fail(agentErr)
+			break
+		}
+
+		// Update final cumulative usage
 		t.usage.Input += usage.Input
 		t.usage.Cached += usage.Cached
 		t.usage.Output += usage.Output
 
-		r.log.Info("model.generate.end",
+		r.log.Info("model.stream.end",
 			"tokens.input", usage.Input,
 			"tokens.cached", usage.Cached,
 			"tokens.output", usage.Output,
 			"content.chars", len(resp.Content),
 			"tool.calls", len(resp.ToolCalls),
 			"content.preview", utf8util.Ellipsis(resp.Content, 50))
-
-		// Emit assistant output with usage bundled in the same event
-		text := modelclient.TextFromMessage(resp)
-		if !sendEvent(t.ctx, t.pub, events.NewAssistantChunk(text, &t.usage)) {
-			r.log.Info("event.emit.cancelled")
-			r.cancel()
-			break
-		}
-		r.log.Debug("assistant.chunk.emit")
 
 		// Append assistant message to transcript
 		assistantMsg := &chat.Message{
@@ -197,8 +275,9 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		if err != nil {
 			logToolCall(callLogger, &tc, err, "tool.prep.error")
 
-			schemaMsg := t.a.appendToolError(call, "prep_error", err.Error())
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
+			msg := makeToolBindErrorMsg(tc, "prep_error", err.Error())
+			t.a.appendMessage(msg)
+			if !sendEvent(t.ctx, t.pub, failedBindToolResultEvent(tc, msg.Data, 0)) {
 				return true
 			}
 
@@ -224,8 +303,9 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		if err != nil {
 			logToolCall(callLogger, &tc, err, "tool.auth.error")
 
-			schemaMsg := t.a.appendToolError(call, "auth_error", err.Error())
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
+			msg := makeToolErrorMsg(call, "auth_error", err.Error())
+			t.a.appendMessage(msg)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
 				return true
 			}
 
@@ -244,7 +324,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			callLogger.Info("tool.auth.approved", "auth.status", "approved")
 			callLogger.Info("tool.exec.start")
 
-			var schemaMsg *schema.Message
+			var msg *chat.Message
 			var ev events.ToolResultEvent
 			startTime := time.Now()
 			result := call.Execute(t.ctx)
@@ -252,16 +332,15 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			switch rr := result.(type) {
 			case tools.ToolSuccess:
-				schemaMsg = t.a.appendToolMsg(call, rr.Content, rr.IsTerminating)
-				summary := rr.Summary
-				metrics := rr.Metrics
+				msg = makeToolMsg(call, rr.Content, rr.IsTerminating)
+				t.a.appendMessage(msg)
 				attrs := []any{
 					"duration", duration,
 					"content.chars", len(rr.Content),
 					"terminating", rr.IsTerminating,
 				}
-				ev = successToolResultEvent(call, schemaMsg, duration, summary, metrics)
-				callLogger.Info("tool.exec.end", enrichMetrics(attrs, metrics)...)
+				ev = successToolResultEvent(call, msg.Data, duration, rr.Summary, rr.Metrics)
+				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// Check if this tool result should terminate the reasoning chain
 				if rr.IsTerminating {
@@ -277,12 +356,13 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 					return fmt.Sprintf("%s\n\nPartial output:\n%s", s, rr.PartialContent)
 				}()
-				schemaMsg = t.a.appendToolMsg(call, content, false)
-				ev = failedToolResultEvent(call, schemaMsg, duration)
+				msg = makeToolMsg(call, content, false)
+				t.a.appendMessage(msg)
+				ev = failedToolResultEvent(call, msg.Data, duration)
 				callLogger.Error("tool.exec.end", "error", rr.Err, "duration", duration)
 			}
 
-			callLogger.Debug("tool.result.appended", "content.chars", len(schemaMsg.Content))
+			callLogger.Debug("tool.result.appended", "content.chars", len(msg.Data.Content))
 
 			if !sendEvent(t.ctx, t.pub, ev) {
 				return true
@@ -291,8 +371,9 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		case ToolAuthDeniedByUser:
 			callLogger.Info("tool.auth.denied", "auth.status", "denied", "auth.reason", authResult.Reason)
 
-			schemaMsg := t.a.appendToolError(call, "denied_by_user", authResult.Reason)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
+			msg := makeToolErrorMsg(call, "denied_by_user", authResult.Reason)
+			t.a.appendMessage(msg)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
 				return true
 			}
 
@@ -302,16 +383,18 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				"auth.status", "error",
 				"auth.reason", authResult.Reason)
 
-			schemaMsg := t.a.appendToolError(call, "input_error", authResult.Reason)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
+			msg := makeToolErrorMsg(call, "input_error", authResult.Reason)
+			t.a.appendMessage(msg)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
 				return true
 			}
 
 		default:
 			callLogger.Warn("tool.auth.unknown_status", "auth.status_code", int(authResult.Status))
 
-			schemaMsg := t.a.appendToolError(call, "denied_unknown_status", "unknown tool authorization status")
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, schemaMsg, 0)) {
+			msg := makeToolErrorMsg(call, "denied_unknown_status", "unknown tool authorization status")
+			t.a.appendMessage(msg)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
 				return true
 			}
 		}
@@ -326,6 +409,10 @@ func toolStartEvent(call *tools.Call, permissionText string) events.ToolCallStar
 
 func failedToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration) events.ToolResultEvent {
 	return toolResultEvent(call, msg, duration, "", nil, false)
+}
+
+func failedBindToolResultEvent(tc schema.ToolCall, msg *schema.Message, duration time.Duration) events.ToolResultEvent {
+	return events.NewToolResult(tc.ID, tc.Function.Name, msg.Content, duration, "", nil, false)
 }
 
 func successToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration, summary string, metrics map[string]int) events.ToolResultEvent {
