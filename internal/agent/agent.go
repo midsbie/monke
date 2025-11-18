@@ -104,12 +104,12 @@ func (a *Agent) ClearTranscript() error {
 // It appends the user message, validates/repairs the transcript, and begins the agent loop.
 func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, auth Authorizer, pub EventPublisher) (*Stream, error) {
 	// Append user message to transcript
-	userMsg := chat.NewUserMessage(chat.GenerateTurnID(), userText, time.Now())
-	if err := a.store.Append(userMsg); err != nil {
+	userEntry := chat.NewUserEntry(chat.GenerateTurnID(), userText, time.Now())
+	if err := a.store.Append(userEntry); err != nil {
 		return nil, fmt.Errorf("failed to append user message: %w", err)
 	}
 
-	slog.Info("User message appended to transcript", "user_msg_id", string(userMsg.ID))
+	slog.Info("User message appended to transcript", "user_msg_id", string(userEntry.ID))
 
 	ctx, cancel := context.WithCancel(ctx)
 	waitCh := make(chan struct{})
@@ -175,7 +175,7 @@ func (a *Agent) validateAndRepair() {
 	}
 
 	// Second pass: find assistant messages with unmatched tool calls
-	var fixups []*chat.Message
+	var fixups []*chat.Entry
 	for i, msg := range msgs {
 		if msg.Role != schema.Assistant || len(msg.ToolCalls) <= 0 {
 			continue
@@ -198,7 +198,7 @@ func (a *Agent) validateAndRepair() {
 			}
 
 			// Synthesize an error message for missing tool result
-			fixup := makeToolErrorMsg(c, "incomplete_previous_turn", "tool call aborted")
+			fixup := makeToolErrorEntry(c, "incomplete_previous_turn", "tool call aborted")
 			fixups = append(fixups, fixup)
 			toolCallsSeen[c.ID()] = true
 
@@ -216,10 +216,10 @@ func (a *Agent) validateAndRepair() {
 	}
 }
 
-// appendMessage appends a message to the store.
+// appendEntry appends a message entry to the store.
 // This is the single persistence method. All message creation should be done via pure functions
-// (makeToolMsg, makeToolErrorMsg, etc.) before calling this.
-func (a *Agent) appendMessage(msg *chat.Message) {
+// (makeToolEntry, makeToolErrorEntry, etc.) before calling this.
+func (a *Agent) appendEntry(msg *chat.Entry) {
 	if err := a.store.Append(msg); err != nil {
 		slog.Error("Failed to append message", "error", err)
 	}
@@ -230,25 +230,25 @@ func hasToolCalls(msg *schema.Message) bool {
 	return msg != nil && len(msg.ToolCalls) > 0
 }
 
-// makeToolMsg creates a chat.Message for a tool result without appending it to the store
-func makeToolMsg(c *tools.Call, content string, terminating bool) *chat.Message {
-	return makeToolMsgFromRaw(c.ID(), c.HumanName(), content, terminating)
+// makeToolEntry creates a chat.Entry for a tool result without appending it to the store
+func makeToolEntry(c *tools.Call, content string, terminating bool) *chat.Entry {
+	return makeToolEntryFromRaw(c.ID(), c.HumanName(), content, terminating)
 }
 
-// makeToolErrorMsg creates a chat.Message for a tool error without appending it to the store
-func makeToolErrorMsg(c *tools.Call, code, reason string) *chat.Message {
-	return makeToolMsg(c, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
+// makeToolErrorEntry creates a chat.Entry for a tool error without appending it to the store
+func makeToolErrorEntry(c *tools.Call, code, reason string) *chat.Entry {
+	return makeToolEntry(c, fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason), false)
 }
 
-// makeToolBindErrorMsg creates a chat.Message for a tool bind error when we don't have a valid Call object
-func makeToolBindErrorMsg(tc schema.ToolCall, code, reason string) *chat.Message {
+// makeToolBindErrorEntry creates a chat.Entry for a tool bind error when we don't have a valid Call object
+func makeToolBindErrorEntry(tc schema.ToolCall, code, reason string) *chat.Entry {
 	content := fmt.Sprintf(`{"error":%q,"reason":%q}`, code, reason)
-	return makeToolMsgFromRaw(tc.ID, tc.Function.Name, content, false)
+	return makeToolEntryFromRaw(tc.ID, tc.Function.Name, content, false)
 }
 
-// makeToolMsgFromRaw creates a chat.Message for a tool result using raw ID/name strings.
+// makeToolEntryFromRaw creates a chat.Entry for a tool result using raw ID/name strings.
 // This is the generalized version used by both makeToolMsg and makeToolBindErrorMsg.
-func makeToolMsgFromRaw(toolCallID, toolName, content string, terminating bool) *chat.Message {
+func makeToolEntryFromRaw(toolCallID, toolName, content string, terminating bool) *chat.Entry {
 	schemaMsg := &schema.Message{
 		Role:       schema.Tool,
 		Content:    content,
@@ -265,10 +265,10 @@ func makeToolMsgFromRaw(toolCallID, toolName, content string, terminating bool) 
 		}
 	}
 
-	return &chat.Message{
-		ID:   chat.GenerateTurnID(),
-		Data: schemaMsg,
-		Meta: meta,
+	return &chat.Entry{
+		ID:      chat.GenerateTurnID(),
+		Message: schemaMsg,
+		Meta:    meta,
 	}
 }
 

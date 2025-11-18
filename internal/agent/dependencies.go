@@ -23,6 +23,6 @@ type ModelGenerator interface {
 // Exported for compile-time checks in provider packages.
 type TranscriptStore interface {
 	Context() []*schema.Message
-	Append(msgs ...*chat.Message) error
+	Append(entries ...*chat.Entry) error
 	Reset() error
 }

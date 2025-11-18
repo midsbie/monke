@@ -10,9 +10,9 @@ import (
 	"github.com/midsbie/monke/internal/types"
 )
 
-type Message struct {
-	ID   TurnID
-	Data *schema.Message
+type Entry struct {
+	ID      TurnID
+	Message *schema.Message
 
 	Meta Meta
 }
@@ -36,37 +36,37 @@ type ErrorMeta struct {
 	Recoverable bool
 }
 
-func NewMessage(id TurnID, msg *schema.Message, meta Meta) *Message {
-	return &Message{ID: id, Data: msg, Meta: meta}
+func NewEntry(id TurnID, msg *schema.Message, meta Meta) *Entry {
+	return &Entry{ID: id, Message: msg, Meta: meta}
 }
 
-func NewUserMessage(id TurnID, content string, at time.Time) *Message {
-	return &Message{ID: id, Data: schema.UserMessage(strings.TrimSpace(content)), Meta: Meta{CreatedAt: at}}
+func NewUserEntry(id TurnID, content string, at time.Time) *Entry {
+	return &Entry{ID: id, Message: schema.UserMessage(strings.TrimSpace(content)), Meta: Meta{CreatedAt: at}}
 }
 
-func (m *Message) Text() string {
+func (m *Entry) Text() string {
 	if m == nil {
 		return ""
 	}
 
-	return modelclient.TextFromMessage(m.Data)
+	return modelclient.TextFromMessage(m.Message)
 }
 
-func (m *Message) AsAssistant() (*AssistantView, bool) {
-	if m != nil && m.Data.Role == schema.Assistant {
+func (m *Entry) AsAssistant() (*AssistantView, bool) {
+	if m != nil && m.Message.Role == schema.Assistant {
 		return &AssistantView{m}, true
 	}
 	return nil, false
 }
 
-func (m *Message) AsTool() (*ToolView, bool) {
-	if m != nil && m.Data.Role == schema.Tool && m.Meta.Tool != nil {
+func (m *Entry) AsTool() (*ToolView, bool) {
+	if m != nil && m.Message.Role == schema.Tool && m.Meta.Tool != nil {
 		return &ToolView{m}, true
 	}
 	return nil, false
 }
 
-type AssistantView struct{ *Message }
+type AssistantView struct{ *Entry }
 
 func (v AssistantView) Usage() types.TokenUsage {
 	if v.Meta.Usage == nil {
@@ -86,18 +86,18 @@ func (v AssistantView) MergeUsage(delta types.TokenUsage) {
 	}
 }
 
-type ToolView struct{ *Message }
+type ToolView struct{ *Entry }
 
 func (v ToolView) ToolCallID() string { return v.Meta.Tool.ToolCallID }
 func (v ToolView) Terminating() bool  { return v.Meta.Tool.Terminating }
 
 // Validate applies cheap runtime guards for dev/test builds.
-func (m *Message) Validate() error {
-	if m == nil || m.Data == nil {
+func (m *Entry) Validate() error {
+	if m == nil || m.Message == nil {
 		return errors.New("nil message payload")
 	}
 
-	switch m.Data.Role {
+	switch m.Message.Role {
 	case schema.Assistant:
 		// Usage allowed; Tool must be nil.
 		if m.Meta.Tool != nil {

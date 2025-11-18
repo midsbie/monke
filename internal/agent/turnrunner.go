@@ -215,12 +215,12 @@ func (t *turnRunner) run() (*Response, error) {
 			"content.preview", utf8util.Ellipsis(resp.Content, 50))
 
 		// Append assistant message to transcript
-		assistantMsg := &chat.Message{
-			ID:   chat.GenerateTurnID(),
-			Data: resp,
-			Meta: chat.Meta{CreatedAt: time.Now(), Usage: &usage},
+		assistantEntry := &chat.Entry{
+			ID:      chat.GenerateTurnID(),
+			Message: resp,
+			Meta:    chat.Meta{CreatedAt: time.Now(), Usage: &usage},
 		}
-		if appendErr := t.a.store.Append(assistantMsg); appendErr != nil {
+		if appendErr := t.a.store.Append(assistantEntry); appendErr != nil {
 			r.log.Error("transcript.append.error", "error", appendErr)
 			r.cancel()
 			break
@@ -275,9 +275,9 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		if err != nil {
 			logToolCall(callLogger, &tc, err, "tool.prep.error")
 
-			msg := makeToolBindErrorMsg(tc, "prep_error", err.Error())
-			t.a.appendMessage(msg)
-			if !sendEvent(t.ctx, t.pub, failedBindToolResultEvent(tc, msg.Data, 0)) {
+			entry := makeToolBindErrorEntry(tc, "prep_error", err.Error())
+			t.a.appendEntry(entry)
+			if !sendEvent(t.ctx, t.pub, failedBindToolResultEvent(tc, entry.Message, 0)) {
 				return true
 			}
 
@@ -303,9 +303,9 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		if err != nil {
 			logToolCall(callLogger, &tc, err, "tool.auth.error")
 
-			msg := makeToolErrorMsg(call, "auth_error", err.Error())
-			t.a.appendMessage(msg)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
+			entry := makeToolErrorEntry(call, "auth_error", err.Error())
+			t.a.appendEntry(entry)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
 				return true
 			}
 
@@ -324,7 +324,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			callLogger.Info("tool.auth.approved", "auth.status", "approved")
 			callLogger.Info("tool.exec.start")
 
-			var msg *chat.Message
+			var entry *chat.Entry
 			var ev events.ToolResultEvent
 			startTime := time.Now()
 			result := call.Execute(t.ctx)
@@ -332,14 +332,14 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			switch rr := result.(type) {
 			case tools.ToolSuccess:
-				msg = makeToolMsg(call, rr.Content, rr.IsTerminating)
-				t.a.appendMessage(msg)
+				entry = makeToolEntry(call, rr.Content, rr.IsTerminating)
+				t.a.appendEntry(entry)
 				attrs := []any{
 					"duration", duration,
 					"content.chars", len(rr.Content),
 					"terminating", rr.IsTerminating,
 				}
-				ev = successToolResultEvent(call, msg.Data, duration, rr.Summary, rr.Metrics)
+				ev = successToolResultEvent(call, entry.Message, duration, rr.Summary, rr.Metrics)
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// Check if this tool result should terminate the reasoning chain
@@ -356,13 +356,13 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 					return fmt.Sprintf("%s\n\nPartial output:\n%s", s, rr.PartialContent)
 				}()
-				msg = makeToolMsg(call, content, false)
-				t.a.appendMessage(msg)
-				ev = failedToolResultEvent(call, msg.Data, duration)
+				entry = makeToolEntry(call, content, false)
+				t.a.appendEntry(entry)
+				ev = failedToolResultEvent(call, entry.Message, duration)
 				callLogger.Error("tool.exec.end", "error", rr.Err, "duration", duration)
 			}
 
-			callLogger.Debug("tool.result.appended", "content.chars", len(msg.Data.Content))
+			callLogger.Debug("tool.result.appended", "content.chars", len(entry.Message.Content))
 
 			if !sendEvent(t.ctx, t.pub, ev) {
 				return true
@@ -371,9 +371,9 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		case ToolAuthDeniedByUser:
 			callLogger.Info("tool.auth.denied", "auth.status", "denied", "auth.reason", authResult.Reason)
 
-			msg := makeToolErrorMsg(call, "denied_by_user", authResult.Reason)
-			t.a.appendMessage(msg)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
+			entry := makeToolErrorEntry(call, "denied_by_user", authResult.Reason)
+			t.a.appendEntry(entry)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
 				return true
 			}
 
@@ -383,18 +383,18 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				"auth.status", "error",
 				"auth.reason", authResult.Reason)
 
-			msg := makeToolErrorMsg(call, "input_error", authResult.Reason)
-			t.a.appendMessage(msg)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
+			entry := makeToolErrorEntry(call, "input_error", authResult.Reason)
+			t.a.appendEntry(entry)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
 				return true
 			}
 
 		default:
 			callLogger.Warn("tool.auth.unknown_status", "auth.status_code", int(authResult.Status))
 
-			msg := makeToolErrorMsg(call, "denied_unknown_status", "unknown tool authorization status")
-			t.a.appendMessage(msg)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, msg.Data, 0)) {
+			entry := makeToolErrorEntry(call, "denied_unknown_status", "unknown tool authorization status")
+			t.a.appendEntry(entry)
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
 				return true
 			}
 		}
