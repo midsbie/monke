@@ -191,10 +191,16 @@ func (ia *InputArea) commitPicker(selection string) {
 		return
 	}
 
-	atp1 := at + 1
-	end := max(atp1, atp1+len(query))
-	committed := s[:at] + selection + s[end:]
-	ia.setValue(committed, min(at+len(selection), len(committed)))
+	start := min(at+1, len(s))
+	end := min(at+1+len(query), len(s))
+
+	committed := s[:start] + selection
+	if end >= len(s) || s[end] != ' ' {
+		committed += " "
+	}
+	committed += s[end:]
+
+	ia.setValue(committed, min(at+2+len(selection), len(committed)))
 }
 
 func (ia *InputArea) setValue(v string, offset int) {
