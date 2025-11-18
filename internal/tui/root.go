@@ -3,13 +3,11 @@ package tui
 import (
 	"log/slog"
 
-	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 // Root implements tea.Model, and is the UI orchestrator.
 type Root struct {
-	keymap  KeyMap
 	chat    tea.Model
 	hintBar tea.Model
 
@@ -19,7 +17,6 @@ type Root struct {
 
 func NewRoot(chat *Chat, opts ...RootOption) *Root {
 	m := &Root{
-		keymap:  DefaultKeyMap(),
 		chat:    chat,
 		hintBar: NewHintBar(),
 	}
@@ -40,13 +37,7 @@ func (r *Root) Init() tea.Cmd {
 }
 
 func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch {
-		case key.Matches(msg, r.keymap.Quit):
-			return r, Dispatch(QuitMsg{})
-		}
-
+	switch msg.(type) {
 	case QuitMsg:
 		if r.onQuit != nil {
 			slog.Info("Quit message received")

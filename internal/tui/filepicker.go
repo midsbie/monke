@@ -19,9 +19,8 @@ import (
 type FilePicker struct {
 	MaxItems int
 
-	keymap KeyMap
-	ws     *workspace.Workspace
-	root   string // absolute root path
+	ws   *workspace.Workspace
+	root string // absolute root path
 
 	active bool
 	query  string
@@ -40,7 +39,6 @@ type FilePicker struct {
 func NewFilePicker(ws *workspace.Workspace) *FilePicker {
 	return &FilePicker{
 		MaxItems: 10,
-		keymap:   DefaultKeyMap(),
 		ws:       ws,
 	}
 }
@@ -63,10 +61,10 @@ func (fp *FilePicker) Update(msg tea.Msg) (*FilePicker, tea.Cmd) {
 		}
 
 		switch {
-		case key.Matches(t, fp.keymap.Cancel):
+		case key.Matches(t, globalKeyMap.Cancel):
 			return fp, Dispatch(CancelFilePickerMsg{})
 
-		case key.Matches(t, fp.keymap.Submit):
+		case key.Matches(t, globalKeyMap.Submit):
 			sel, ok := fp.SelectedPath()
 			if !ok {
 				sel = fp.query
@@ -101,7 +99,7 @@ func (fp *FilePicker) ShouldHandleKey(msg tea.KeyMsg) bool {
 	}
 
 	switch {
-	case key.Matches(msg, fp.keymap.Cancel), key.Matches(msg, fp.keymap.Submit):
+	case key.Matches(msg, globalKeyMap.Cancel), key.Matches(msg, globalKeyMap.Submit):
 		return true
 	}
 
@@ -123,9 +121,9 @@ func (fp *FilePicker) Activate() tea.Cmd {
 
 	hints := []Hint{
 		{Keys: []string{"up", "down"}, Desc: "select"},
-		{Key: fp.keymap.Submit.Help().Key, Desc: "insert"},
-		{Key: fp.keymap.Cancel.Help().Key, Desc: "cancel"},
-		{Key: fp.keymap.Quit.Help().Key, Desc: "quit"},
+		{Key: globalKeyMap.Submit.Help().Key, Desc: "insert"},
+		{Key: globalKeyMap.Cancel.Help().Key, Desc: "cancel"},
+		{Key: globalKeyMap.Quit.Help().Key, Desc: "quit"},
 	}
 	return Dispatch(SetHintBarMsg{Hints: hints})
 }

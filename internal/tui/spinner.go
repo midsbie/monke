@@ -7,12 +7,11 @@ import (
 )
 
 type Spinner struct {
-	keymap KeyMap
-	sp     spinner.Model
+	sp spinner.Model
 }
 
 func NewSpinner() *Spinner {
-	m := &Spinner{keymap: DefaultKeyMap()}
+	m := &Spinner{}
 	m.sp.Spinner = spinner.Dot
 	return m
 }
@@ -25,7 +24,7 @@ func (s *Spinner) Update(msg tea.Msg) (_ *Spinner, cmd tea.Cmd) {
 	switch t := msg.(type) {
 	case tea.KeyMsg:
 		switch {
-		case key.Matches(t, s.keymap.Cancel):
+		case key.Matches(t, globalKeyMap.Cancel):
 			return s, Dispatch(CancelTurnMsg{})
 		}
 	}
@@ -44,8 +43,8 @@ func (s *Spinner) Tick() tea.Msg {
 
 func (s *Spinner) setHintBar() tea.Msg {
 	hints := []Hint{
-		{Key: s.keymap.Cancel.Help().Key, Desc: "cancel"},
-		{Key: s.keymap.Quit.Help().Key, Desc: "quit"},
+		{Key: globalKeyMap.Cancel.Help().Key, Desc: "cancel"},
+		{Key: globalKeyMap.Quit.Help().Key, Desc: "quit"},
 	}
 	return SetHintBarMsg{Hints: hints}
 }

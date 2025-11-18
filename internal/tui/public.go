@@ -11,6 +11,8 @@ import (
 	"github.com/midsbie/monke/internal/types"
 )
 
+var globalKeyMap KeyMap
+
 // Intent is a sum type for user intents emitted by the TUI.
 type Intent interface{ isIntent() }
 
@@ -62,6 +64,8 @@ type AppUI struct {
 
 // New constructs the full TUI program and returns the facade.
 func New(tm TranscriptModel, history HistoryStore) (*AppUI, error) {
+	globalKeyMap = DefaultKeyMap()
+
 	intents := make(chan Intent, 8)
 	cursor := NewHistoryCursor(history)
 

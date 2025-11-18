@@ -9,7 +9,6 @@ import (
 )
 
 type InputArea struct {
-	keymap KeyMap
 	cursor HistoryNavigator
 
 	ta     textarea.Model
@@ -34,7 +33,6 @@ func NewInputArea(cursor HistoryNavigator, onSubmit func(s string) tea.Cmd) *Inp
 	ta.Focus()
 
 	m := &InputArea{
-		keymap:   keymap,
 		cursor:   cursor,
 		ta:       ta,
 		picker:   NewFilePicker(nil),
@@ -63,7 +61,7 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		}
 
 		switch {
-		case key.Matches(t, ia.keymap.HistoryPrev):
+		case key.Matches(t, globalKeyMap.HistoryPrev):
 			if ia.ta.Line() == 0 {
 				ia.cursor.SaveCurrent(ia.ta.Value())
 				if prev, ok := ia.cursor.Prev(); ok {
@@ -72,7 +70,7 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 				return ia, nil
 			}
 
-		case key.Matches(t, ia.keymap.HistoryNext):
+		case key.Matches(t, globalKeyMap.HistoryNext):
 			if ia.ta.Line() == ia.ta.LineCount()-1 {
 				if next, ok := ia.cursor.Next(); ok {
 					ia.ta.SetValue(next)
@@ -80,15 +78,15 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 				return ia, nil
 			}
 
-		case key.Matches(t, ia.keymap.InsertNewline):
+		case key.Matches(t, globalKeyMap.InsertNewline):
 			// Must set height ahead of call to Update to prevent incorrect cursor
 			// positioning
 			ia.ta.SetHeight(min(ia.ta.LineCount()+1, maxInputHeight))
 
-		case key.Matches(t, ia.keymap.Cancel):
+		case key.Matches(t, globalKeyMap.Cancel):
 			ia.ta.Reset()
 
-		case key.Matches(t, ia.keymap.Submit):
+		case key.Matches(t, globalKeyMap.Submit):
 			s := ia.ta.Value()
 			ia.Reset()
 			if ia.onSubmit != nil {
@@ -157,10 +155,10 @@ func (ia *InputArea) setHintBar() tea.Msg {
 	}
 
 	hints := []Hint{
-		{Key: ia.keymap.Submit.Help().Key, Desc: "submit"},
-		{Key: ia.keymap.InsertNewline.Help().Key, Desc: "newline"},
-		{Key: ia.keymap.Cancel.Help().Key, Desc: "clear"},
-		{Key: ia.keymap.Quit.Help().Key, Desc: "quit"},
+		{Key: globalKeyMap.Submit.Help().Key, Desc: "submit"},
+		{Key: globalKeyMap.InsertNewline.Help().Key, Desc: "newline"},
+		{Key: globalKeyMap.Cancel.Help().Key, Desc: "clear"},
+		{Key: globalKeyMap.Quit.Help().Key, Desc: "quit"},
 	}
 	return SetHintBarMsg{Hints: hints}
 }
