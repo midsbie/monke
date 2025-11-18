@@ -122,8 +122,7 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		}
 		ia.picker.SetQuery(query)
 	} else if ia.picker.Active() {
-		ia.picker.Deactivate()
-		cb.Append(ia.setHintBar)
+		cb.Append(ia.picker.Deactivate())
 	}
 
 	return ia, cb.Batch()

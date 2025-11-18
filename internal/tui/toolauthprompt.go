@@ -69,7 +69,7 @@ func (tap *ToolAuthPrompt) Init() tea.Cmd {
 		{Key: "RET", Desc: "confirm"},
 		{Key: "ESC", Desc: "deny"},
 	}
-	return Dispatch(SetHintBarMsg{Hints: hints})
+	return Dispatch(PushHintBarMsg{Hints: hints})
 }
 
 func (tap *ToolAuthPrompt) Update(msg tea.Msg) (*ToolAuthPrompt, tea.Cmd) {
@@ -128,7 +128,7 @@ func (tap *ToolAuthPrompt) View() string {
 }
 
 func (tap *ToolAuthPrompt) respond(allow bool, remember bool) (*ToolAuthPrompt, tea.Cmd) {
-	cmds := []tea.Cmd{}
+	cmds := []tea.Cmd{Dispatch(PopHintBarMsg{})}
 	if tap.onAuth != nil {
 		cmds = append(cmds, tap.onAuth(allow, remember))
 	}

@@ -13,16 +13,24 @@ type Hint struct {
 	Desc string
 }
 
+type PushHintBarMsg struct {
+	Hints []Hint
+}
+
 type SetHintBarMsg struct {
 	Hints []Hint
 }
 
+type PopHintBarMsg struct{}
+
 type HintBar struct {
-	bar string
+	bars []string
 }
 
 func NewHintBar() *HintBar {
-	return &HintBar{}
+	return &HintBar{
+		bars: []string{},
+	}
 }
 
 func (hb *HintBar) Init() tea.Cmd {
@@ -32,14 +40,20 @@ func (hb *HintBar) Init() tea.Cmd {
 func (hb *HintBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
 	case SetHintBarMsg:
-		hb.render(t.Hints)
+		hb.replace(hb.render(t.Hints))
 		return hb, nil
+
+	case PushHintBarMsg:
+		hb.push(hb.render(t.Hints))
+
+	case PopHintBarMsg:
+		hb.pop()
 	}
 
 	return hb, nil
 }
 
-func (hb *HintBar) render(hints []Hint) {
+func (hb *HintBar) render(hints []Hint) string {
 	items := []string{}
 	for _, h := range hints {
 		r := func() string {
@@ -54,16 +68,40 @@ func (hb *HintBar) render(hints []Hint) {
 	}
 
 	r := strings.Join(items, "   ")
-	hb.bar = func() string {
+	rendered := func() string {
 		if r == "" {
 			return ""
 		}
 		return styleHelp.Render("  " + r)
 	}()
 
-	slog.Debug("HintBar updated", "hints", hints, "rendered", hb.bar)
+	slog.Debug("HintBar rendered", "hints", hints, "rendered", rendered)
+	return rendered
+}
+
+func (hb *HintBar) push(bar string) {
+	hb.bars = append(hb.bars, bar)
+}
+
+func (hb *HintBar) replace(bar string) {
+	if len(hb.bars) < 1 {
+		hb.push(bar)
+		return
+	}
+
+	hb.bars[len(hb.bars)-1] = bar
+}
+
+func (hb *HintBar) pop() {
+	if len(hb.bars) > 0 {
+		hb.bars = hb.bars[:len(hb.bars)-1]
+	}
 }
 
 func (hb *HintBar) View() string {
-	return hb.bar
+	if len(hb.bars) < 1 {
+		return ""
+	}
+
+	return hb.bars[len(hb.bars)-1]
 }

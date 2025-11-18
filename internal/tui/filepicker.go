@@ -131,15 +131,16 @@ func (fp *FilePicker) Activate() tea.Cmd {
 		{Key: globalKeyMap.Cancel.Help().Key, Desc: "cancel"},
 		{Key: globalKeyMap.Quit.Help().Key, Desc: "quit"},
 	}
-	return Dispatch(SetHintBarMsg{Hints: hints})
+	return Dispatch(PushHintBarMsg{Hints: hints})
 }
 
 // Deactivate stops the picker and clears transient UI state. The index is kept cached.
-func (fp *FilePicker) Deactivate() {
+func (fp *FilePicker) Deactivate() tea.Cmd {
 	fp.active = false
 	fp.query = ""
 	fp.filtered = nil
 	fp.ml = nil
+	return Dispatch(PopHintBarMsg{})
 }
 
 // SetQuery updates the filter query and refreshes the visible list.
