@@ -6,37 +6,18 @@ import (
 )
 
 type (
-	Hint struct {
-		Key  string
-		Keys []string
-		Desc string
-	}
-)
-
-// Messages used by the TUI runtime.
-type (
-	CancelTurnMsg       struct{}
 	LiveRoundUpdatedMsg struct{}
 	QuitMsg             struct{}
-
-	SetHintBarMsg struct {
-		Hints []Hint
-	}
 
 	SetUsageMsg struct {
 		Tokens   types.TokenUsage
 		Messages types.MessageCounters
 	}
 
-	// File picker
-	CancelFilePickerMsg struct{}
-	SubmitFilePickerMsg struct {
-		Selection string
-	}
-
 	// Turn
-	BeginTurnMsg struct{}
-	EndTurnMsg   struct{}
+	BeginTurnMsg  struct{}
+	CancelTurnMsg struct{}
+	EndTurnMsg    struct{}
 
 	// Authorization
 	RequestToolAuthMsg struct {

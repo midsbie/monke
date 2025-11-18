@@ -14,6 +14,12 @@ import (
 	"github.com/midsbie/monke/internal/workspace"
 )
 
+type CancelFilePickerMsg struct{}
+
+type SubmitFilePickerMsg struct {
+	Selection string
+}
+
 // FilePicker encapsulates workspace-scoped file indexing, filtering and selection.
 // It renders a simple vertical list of up to N matches and exposes navigation APIs.
 type FilePicker struct {

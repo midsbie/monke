@@ -7,6 +7,16 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+type Hint struct {
+	Key  string
+	Keys []string
+	Desc string
+}
+
+type SetHintBarMsg struct {
+	Hints []Hint
+}
+
 type HintBar struct {
 	bar string
 }
