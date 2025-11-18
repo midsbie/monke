@@ -23,7 +23,8 @@ type MenuItemSelectedMsg struct {
 
 // MenuList is a numbered list widget with keyboard navigation
 type MenuList struct {
-	Vertical bool
+	ShowShortcuts bool
+	Vertical      bool
 
 	items    []MenuItem
 	selected int
@@ -157,7 +158,11 @@ func (ml *MenuList) listOption(key, desc string, selected bool) string {
 		style = styleOption
 	}
 
-	return RenderHorizontal(ml.helpListKey(key), " ", style.Render(desc))
+	if ml.ShowShortcuts {
+		return RenderHorizontal(ml.helpListKey(key), " ", style.Render(desc))
+	}
+
+	return style.Render(desc)
 }
 
 func (ml *MenuList) helpListKey(key string) string {

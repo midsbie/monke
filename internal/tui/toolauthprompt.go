@@ -58,6 +58,7 @@ func NewToolAuthPrompt(title, text string, opts ...ToolAuthPromptOption) *ToolAu
 	}
 
 	m.menuList = NewMenuList(items, m.initialSelection)
+	m.menuList.ShowShortcuts = true
 	return m
 }
 
