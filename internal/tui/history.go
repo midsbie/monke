@@ -8,23 +8,23 @@ func NewMemoryHistory() *MemoryHistory {
 	return &MemoryHistory{history: []string{}}
 }
 
-func (m *MemoryHistory) Add(command string) {
-	m.history = append(m.history, command)
+func (mh *MemoryHistory) Add(command string) {
+	mh.history = append(mh.history, command)
 }
 
-func (m *MemoryHistory) Get(pos int) (string, bool) {
-	if pos < 0 || pos >= len(m.history) {
+func (mh *MemoryHistory) Get(pos int) (string, bool) {
+	if pos < 0 || pos >= len(mh.history) {
 		return "", false
 	}
-	return m.history[pos], true
+	return mh.history[pos], true
 }
 
-func (m *MemoryHistory) Len() int {
-	return len(m.history)
+func (mh *MemoryHistory) Len() int {
+	return len(mh.history)
 }
 
-func (m *MemoryHistory) Clear() {
-	m.history = []string{}
+func (mh *MemoryHistory) Clear() {
+	mh.history = []string{}
 }
 
 type HistoryStore interface {
@@ -56,51 +56,51 @@ func NewHistoryCursor(store HistoryStore) *HistoryCursor {
 	}
 }
 
-func (c *HistoryCursor) SaveCurrent(input string) {
-	if c.draft == "" && c.pos >= c.store.Len() {
-		c.draft = input
+func (hc *HistoryCursor) SaveCurrent(input string) {
+	if hc.draft == "" && hc.pos >= hc.store.Len() {
+		hc.draft = input
 	}
 }
 
-func (c *HistoryCursor) Prev() (string, bool) {
-	if c.store.Len() == 0 {
+func (hc *HistoryCursor) Prev() (string, bool) {
+	if hc.store.Len() == 0 {
 		return "", false
 	}
 
-	if c.pos >= c.store.Len() {
-		c.pos = c.store.Len() - 1
-	} else if c.pos > 0 {
-		c.pos--
+	if hc.pos >= hc.store.Len() {
+		hc.pos = hc.store.Len() - 1
+	} else if hc.pos > 0 {
+		hc.pos--
 	}
 
-	return c.store.Get(c.pos)
+	return hc.store.Get(hc.pos)
 }
 
-func (c *HistoryCursor) Next() (string, bool) {
-	if c.pos >= c.store.Len() {
+func (hc *HistoryCursor) Next() (string, bool) {
+	if hc.pos >= hc.store.Len() {
 		return "", false
 	}
 
-	c.pos++
+	hc.pos++
 
-	if c.pos >= c.store.Len() {
-		return c.Reset(), true
+	if hc.pos >= hc.store.Len() {
+		return hc.Reset(), true
 	}
 
-	return c.store.Get(c.pos)
+	return hc.store.Get(hc.pos)
 }
 
-func (c *HistoryCursor) At() int {
-	return c.pos
+func (hc *HistoryCursor) At() int {
+	return hc.pos
 }
 
-func (c *HistoryCursor) Reset() string {
-	c.pos = c.store.Len()
-	saved := c.draft
-	c.draft = ""
+func (hc *HistoryCursor) Reset() string {
+	hc.pos = hc.store.Len()
+	saved := hc.draft
+	hc.draft = ""
 	return saved
 }
 
-func (c *HistoryCursor) Len() int {
-	return c.store.Len()
+func (hc *HistoryCursor) Len() int {
+	return hc.store.Len()
 }

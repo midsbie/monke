@@ -43,153 +43,153 @@ func NewInputArea(cursor HistoryNavigator, onSubmit func(s string) tea.Cmd) *Inp
 	return m
 }
 
-func (m *InputArea) Init() tea.Cmd {
-	return tea.Batch(m.setHintBar, m.picker.Init())
+func (ia *InputArea) Init() tea.Cmd {
+	return tea.Batch(ia.setHintBar, ia.picker.Init())
 }
 
-func (m *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
+func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 	cb := NewCmdBuilder()
 
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.ta.SetWidth(t.Width)
-		m.ta.MaxWidth = t.Width
+		ia.ta.SetWidth(t.Width)
+		ia.ta.MaxWidth = t.Width
 
 	case tea.KeyMsg:
-		if m.picker.ShouldHandleKey(t) {
+		if ia.picker.ShouldHandleKey(t) {
 			var cmd tea.Cmd
-			m.picker, cmd = m.picker.Update(msg)
-			return m, cmd
+			ia.picker, cmd = ia.picker.Update(msg)
+			return ia, cmd
 		}
 
 		switch {
-		case key.Matches(t, m.keymap.HistoryPrev):
-			if m.ta.Line() == 0 {
-				m.cursor.SaveCurrent(m.ta.Value())
-				if prev, ok := m.cursor.Prev(); ok {
-					m.ta.SetValue(prev)
+		case key.Matches(t, ia.keymap.HistoryPrev):
+			if ia.ta.Line() == 0 {
+				ia.cursor.SaveCurrent(ia.ta.Value())
+				if prev, ok := ia.cursor.Prev(); ok {
+					ia.ta.SetValue(prev)
 				}
-				return m, nil
+				return ia, nil
 			}
 
-		case key.Matches(t, m.keymap.HistoryNext):
-			if m.ta.Line() == m.ta.LineCount()-1 {
-				if next, ok := m.cursor.Next(); ok {
-					m.ta.SetValue(next)
+		case key.Matches(t, ia.keymap.HistoryNext):
+			if ia.ta.Line() == ia.ta.LineCount()-1 {
+				if next, ok := ia.cursor.Next(); ok {
+					ia.ta.SetValue(next)
 				}
-				return m, nil
+				return ia, nil
 			}
 
-		case key.Matches(t, m.keymap.InsertNewline):
+		case key.Matches(t, ia.keymap.InsertNewline):
 			// Must set height ahead of call to Update to prevent incorrect cursor
 			// positioning
-			m.ta.SetHeight(min(m.ta.LineCount()+1, maxInputHeight))
+			ia.ta.SetHeight(min(ia.ta.LineCount()+1, maxInputHeight))
 
-		case key.Matches(t, m.keymap.Cancel):
-			m.ta.Reset()
+		case key.Matches(t, ia.keymap.Cancel):
+			ia.ta.Reset()
 
-		case key.Matches(t, m.keymap.Submit):
-			s := m.ta.Value()
-			m.Reset()
-			if m.onSubmit != nil {
-				return m, m.onSubmit(s)
+		case key.Matches(t, ia.keymap.Submit):
+			s := ia.ta.Value()
+			ia.Reset()
+			if ia.onSubmit != nil {
+				return ia, ia.onSubmit(s)
 			}
 		}
 
 	case CancelFilePickerMsg:
-		m.cancelPicker()
+		ia.cancelPicker()
 
 	case SubmitFilePickerMsg:
-		m.commitPicker(t.Selection)
+		ia.commitPicker(t.Selection)
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
-		m.picker, cmd = m.picker.Update(msg)
+		ia.picker, cmd = ia.picker.Update(msg)
 		return cmd
 	})
 
 	cb.Collect(func() (cmd tea.Cmd) {
-		m.ta, cmd = m.ta.Update(msg)
+		ia.ta, cmd = ia.ta.Update(msg)
 		return cmd
 	})
 
 	// Auto-size text area vertically
-	l := m.ta.LineCount()
-	m.ta.ShowLineNumbers = l > 1
-	m.ta.SetHeight(min(l, maxInputHeight))
+	l := ia.ta.LineCount()
+	ia.ta.ShowLineNumbers = l > 1
+	ia.ta.SetHeight(min(l, maxInputHeight))
 
-	if _, query, ok := m.detectMentionAtCursor(); ok {
-		if !m.picker.Active() {
-			cb.Append(m.picker.Activate())
+	if _, query, ok := ia.detectMentionAtCursor(); ok {
+		if !ia.picker.Active() {
+			cb.Append(ia.picker.Activate())
 		}
-		m.picker.SetQuery(query)
-	} else if m.picker.Active() {
-		m.picker.Deactivate()
-		cb.Append(m.setHintBar)
+		ia.picker.SetQuery(query)
+	} else if ia.picker.Active() {
+		ia.picker.Deactivate()
+		cb.Append(ia.setHintBar)
 	}
 
-	return m, cb.Batch()
+	return ia, cb.Batch()
 }
 
-func (m *InputArea) View() string {
-	input := m.ta.View()
-	if m.picker.Active() {
-		return RenderVertical(input, m.picker.View())
+func (ia *InputArea) View() string {
+	input := ia.ta.View()
+	if ia.picker.Active() {
+		return RenderVertical(input, ia.picker.View())
 	}
 
 	return input
 }
 
-func (m *InputArea) Focus() tea.Cmd {
-	return tea.Batch(m.setHintBar, m.ta.Focus())
+func (ia *InputArea) Focus() tea.Cmd {
+	return tea.Batch(ia.setHintBar, ia.ta.Focus())
 }
 
 // Reset clears the textarea content and resets the history cursor.
-func (m *InputArea) Reset() {
-	m.ta.Reset()
-	m.ta.SetHeight(1)
-	m.cursor.Reset()
+func (ia *InputArea) Reset() {
+	ia.ta.Reset()
+	ia.ta.SetHeight(1)
+	ia.cursor.Reset()
 }
 
-func (m *InputArea) setHintBar() tea.Msg {
-	if m.picker.Active() {
+func (ia *InputArea) setHintBar() tea.Msg {
+	if ia.picker.Active() {
 		return nil
 	}
 
 	hints := []Hint{
-		{Key: m.keymap.Submit.Help().Key, Desc: "submit"},
-		{Key: m.keymap.InsertNewline.Help().Key, Desc: "newline"},
-		{Key: m.keymap.Cancel.Help().Key, Desc: "clear"},
-		{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
+		{Key: ia.keymap.Submit.Help().Key, Desc: "submit"},
+		{Key: ia.keymap.InsertNewline.Help().Key, Desc: "newline"},
+		{Key: ia.keymap.Cancel.Help().Key, Desc: "clear"},
+		{Key: ia.keymap.Quit.Help().Key, Desc: "quit"},
 	}
 	return SetHintBarMsg{Hints: hints}
 }
 
-func (m *InputArea) cancelPicker() {
-	if !m.picker.Active() {
+func (ia *InputArea) cancelPicker() {
+	if !ia.picker.Active() {
 		return
 	}
 
-	at, query, ok := m.detectMentionAtCursor()
+	at, query, ok := ia.detectMentionAtCursor()
 	if !ok {
 		return
 	}
 
 	// Preserve the user's typed query and remove only the '@'.
-	s := m.ta.Value()
-	abs := m.cursorAbsIndex()
+	s := ia.ta.Value()
+	abs := ia.cursorAbsIndex()
 	end := max(at, at+len(query))
 	committed := s[:at] + query + s[end+1:]
-	m.setValue(committed, abs-1)
+	ia.setValue(committed, abs-1)
 }
 
-func (m *InputArea) commitPicker(selection string) {
-	if !m.picker.Active() {
+func (ia *InputArea) commitPicker(selection string) {
+	if !ia.picker.Active() {
 		return
 	}
 
-	s := m.ta.Value()
-	at, query, ok := m.detectMentionAtCursor()
+	s := ia.ta.Value()
+	at, query, ok := ia.detectMentionAtCursor()
 	if !ok {
 		return
 	}
@@ -197,13 +197,13 @@ func (m *InputArea) commitPicker(selection string) {
 	atp1 := at + 1
 	end := max(atp1, atp1+len(query))
 	committed := s[:at] + selection + s[end:]
-	m.setValue(committed, min(at+len(selection), len(committed)))
+	ia.setValue(committed, min(at+len(selection), len(committed)))
 }
 
-func (m *InputArea) setValue(v string, offset int) {
-	line := m.ta.Line() + 1
-	m.ta.SetValue(v)
-	line = max(0, m.ta.LineCount()-line)
+func (ia *InputArea) setValue(v string, offset int) {
+	line := ia.ta.Line() + 1
+	ia.ta.SetValue(v)
+	line = max(0, ia.ta.LineCount()-line)
 
 	newAbs := max(0, offset)
 	lineStart := strings.LastIndexByte(v[:newAbs], '\n') + 1
@@ -216,20 +216,20 @@ func (m *InputArea) setValue(v string, offset int) {
 			break
 		}
 
-		m.ta.CursorUp()
+		ia.ta.CursorUp()
 	}
-	m.ta.SetCursor(col)
+	ia.ta.SetCursor(col)
 }
 
 // detectMentionAtCursor finds an '@' immediately preceding the cursor without whitespace
 // between and returns its absolute index and the typed query after it.
-func (m *InputArea) detectMentionAtCursor() (int, string, bool) {
-	s := m.ta.Value()
+func (ia *InputArea) detectMentionAtCursor() (int, string, bool) {
+	s := ia.ta.Value()
 	if s == "" {
 		return 0, "", false
 	}
 
-	abs := m.cursorAbsIndex()
+	abs := ia.cursorAbsIndex()
 	if abs < 0 || abs > len(s) {
 		return 0, "", false
 	}
@@ -251,10 +251,10 @@ func (m *InputArea) detectMentionAtCursor() (int, string, bool) {
 
 // cursorAbsIndex returns the absolute char index of the cursor position within the textarea value.
 // Note: this assumes ASCII for correctness; mixed-width runes before the cursor may offset.
-func (m *InputArea) cursorAbsIndex() int {
-	s := m.ta.Value()
-	row := m.ta.Line()
-	li := m.ta.LineInfo()
+func (ia *InputArea) cursorAbsIndex() int {
+	s := ia.ta.Value()
+	row := ia.ta.Line()
+	li := ia.ta.LineInfo()
 	col := li.StartColumn + li.ColumnOffset
 	// Count chars up to the start of the current row
 	var idx int

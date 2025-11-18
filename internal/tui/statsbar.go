@@ -19,33 +19,33 @@ func NewStatsBar() *StatsBar {
 	return &StatsBar{}
 }
 
-func (m *StatsBar) Init() tea.Cmd {
+func (sb *StatsBar) Init() tea.Cmd {
 	return nil
 }
 
-func (m *StatsBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (sb *StatsBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
 	case SetUsageMsg:
-		m.SetUsage(t.Tokens, t.Messages)
+		sb.SetUsage(t.Tokens, t.Messages)
 	}
-	return m, nil
+	return sb, nil
 }
 
-func (m *StatsBar) View() string {
-	return m.view
+func (sb *StatsBar) View() string {
+	return sb.view
 }
 
 // SetUsage sets token usage and message counts.
-func (m *StatsBar) SetUsage(tokens types.TokenUsage, messages types.MessageCounters) {
-	m.usage.tokens = tokens
-	m.usage.messages = messages
-	m.render()
+func (sb *StatsBar) SetUsage(tokens types.TokenUsage, messages types.MessageCounters) {
+	sb.usage.tokens = tokens
+	sb.usage.messages = messages
+	sb.render()
 }
 
-func (m *StatsBar) render() {
+func (sb *StatsBar) render() {
 	view := fmt.Sprintf("[m:%d][a:%d][t:%d]  [i:%d][o:%d][c:%d]",
-		m.usage.messages.User, m.usage.messages.Assistant, m.usage.messages.Tools,
-		m.usage.tokens.Input, m.usage.tokens.Output, m.usage.tokens.Cached,
+		sb.usage.messages.User, sb.usage.messages.Assistant, sb.usage.messages.Tools,
+		sb.usage.tokens.Input, sb.usage.tokens.Output, sb.usage.tokens.Cached,
 	)
-	m.view = styleHeader.Render(view)
+	sb.view = styleHeader.Render(view)
 }

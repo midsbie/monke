@@ -15,21 +15,21 @@ func NewHintBar() *HintBar {
 	return &HintBar{}
 }
 
-func (m *HintBar) Init() tea.Cmd {
+func (hb *HintBar) Init() tea.Cmd {
 	return nil
 }
 
-func (m *HintBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (hb *HintBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
 	case SetHintBarMsg:
-		m.render(t.Hints)
-		return m, nil
+		hb.render(t.Hints)
+		return hb, nil
 	}
 
-	return m, nil
+	return hb, nil
 }
 
-func (m *HintBar) render(hints []Hint) {
+func (hb *HintBar) render(hints []Hint) {
 	items := []string{}
 	for _, h := range hints {
 		r := func() string {
@@ -44,16 +44,16 @@ func (m *HintBar) render(hints []Hint) {
 	}
 
 	r := strings.Join(items, "   ")
-	m.bar = func() string {
+	hb.bar = func() string {
 		if r == "" {
 			return ""
 		}
 		return styleHelp.Render("  " + r)
 	}()
 
-	slog.Debug("HintBar updated", "hints", hints, "rendered", m.bar)
+	slog.Debug("HintBar updated", "hints", hints, "rendered", hb.bar)
 }
 
-func (m *HintBar) View() string {
-	return m.bar
+func (hb *HintBar) View() string {
+	return hb.bar
 }

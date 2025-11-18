@@ -17,35 +17,35 @@ func NewSpinner() *Spinner {
 	return m
 }
 
-func (m *Spinner) Init() tea.Cmd {
-	return tea.Batch(m.setHintBar, m.sp.Tick)
+func (s *Spinner) Init() tea.Cmd {
+	return tea.Batch(s.setHintBar, s.sp.Tick)
 }
 
-func (m *Spinner) Update(msg tea.Msg) (_ *Spinner, cmd tea.Cmd) {
+func (s *Spinner) Update(msg tea.Msg) (_ *Spinner, cmd tea.Cmd) {
 	switch t := msg.(type) {
 	case tea.KeyMsg:
 		switch {
-		case key.Matches(t, m.keymap.Cancel):
-			return m, Dispatch(CancelTurnMsg{})
+		case key.Matches(t, s.keymap.Cancel):
+			return s, Dispatch(CancelTurnMsg{})
 		}
 	}
 
-	m.sp, cmd = m.sp.Update(msg)
-	return m, cmd
+	s.sp, cmd = s.sp.Update(msg)
+	return s, cmd
 }
 
-func (m *Spinner) View() string {
-	return m.sp.View() + " Thinking"
+func (s *Spinner) View() string {
+	return s.sp.View() + " Thinking"
 }
 
-func (m *Spinner) Tick() tea.Msg {
-	return m.sp.Tick()
+func (s *Spinner) Tick() tea.Msg {
+	return s.sp.Tick()
 }
 
-func (m *Spinner) setHintBar() tea.Msg {
+func (s *Spinner) setHintBar() tea.Msg {
 	hints := []Hint{
-		{Key: m.keymap.Cancel.Help().Key, Desc: "cancel"},
-		{Key: m.keymap.Quit.Help().Key, Desc: "quit"},
+		{Key: s.keymap.Cancel.Help().Key, Desc: "cancel"},
+		{Key: s.keymap.Quit.Help().Key, Desc: "quit"},
 	}
 	return SetHintBarMsg{Hints: hints}
 }

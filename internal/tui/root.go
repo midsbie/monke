@@ -35,22 +35,22 @@ type RootOption func(*Root)
 
 func WithQuit(fn func() tea.Cmd) RootOption { return func(m *Root) { m.onQuit = fn } }
 
-func (m *Root) Init() tea.Cmd {
-	return tea.Batch(m.hintBar.Init(), m.chat.Init())
+func (r *Root) Init() tea.Cmd {
+	return tea.Batch(r.hintBar.Init(), r.chat.Init())
 }
 
-func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch {
-		case key.Matches(msg, m.keymap.Quit):
-			return m, Dispatch(QuitMsg{})
+		case key.Matches(msg, r.keymap.Quit):
+			return r, Dispatch(QuitMsg{})
 		}
 
 	case QuitMsg:
-		if m.onQuit != nil {
+		if r.onQuit != nil {
 			slog.Info("Quit message received")
-			return m, m.onQuit()
+			return r, r.onQuit()
 		} else {
 			slog.Warn("Quit message received but no handler set")
 		}
@@ -58,16 +58,16 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	cb := NewCmdBuilder()
 	cb.Collect(func() (cmd tea.Cmd) {
-		m.chat, cmd = m.chat.Update(msg)
+		r.chat, cmd = r.chat.Update(msg)
 		return cmd
 	})
 	cb.Collect(func() (cmd tea.Cmd) {
-		m.hintBar, cmd = m.hintBar.Update(msg)
+		r.hintBar, cmd = r.hintBar.Update(msg)
 		return cmd
 	})
-	return m, cb.Batch()
+	return r, cb.Batch()
 }
 
-func (m *Root) View() string {
-	return RenderVertical(m.chat.View(), m.hintBar.View())
+func (r *Root) View() string {
+	return RenderVertical(r.chat.View(), r.hintBar.View())
 }

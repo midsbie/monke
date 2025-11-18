@@ -61,7 +61,7 @@ func NewToolAuthPrompt(title, text string, opts ...ToolAuthPromptOption) *ToolAu
 	return m
 }
 
-func (m *ToolAuthPrompt) Init() tea.Cmd {
+func (tap *ToolAuthPrompt) Init() tea.Cmd {
 	hints := []Hint{
 		{Keys: []string{"1", "2", "3"}, Desc: "choose"},
 		{Keys: []string{"TAB", "S-Tab", "up", "down"}, Desc: "select"},
@@ -71,42 +71,42 @@ func (m *ToolAuthPrompt) Init() tea.Cmd {
 	return Dispatch(SetHintBarMsg{Hints: hints})
 }
 
-func (m *ToolAuthPrompt) Update(msg tea.Msg) (*ToolAuthPrompt, tea.Cmd) {
+func (tap *ToolAuthPrompt) Update(msg tea.Msg) (*ToolAuthPrompt, tea.Cmd) {
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = t.Width
-		m.height = t.Height
+		tap.width = t.Width
+		tap.height = t.Height
 
 	case MenuItemSelectedMsg:
 		switch t.ID {
 		case taAuthorize:
-			return m.respond(true, false)
+			return tap.respond(true, false)
 		case taAuthorizeRemember:
-			return m.respond(true, true)
+			return tap.respond(true, true)
 		case taDeny:
-			return m.respond(false, false)
+			return tap.respond(false, false)
 		}
-		return m, nil
+		return tap, nil
 
 	case tea.KeyMsg:
 		switch t.String() {
 		case "y", "a":
-			return m.respond(true, false)
+			return tap.respond(true, false)
 		case "n", "esc":
-			return m.respond(false, false)
+			return tap.respond(false, false)
 		}
 	}
 
 	var cmd tea.Cmd
-	m.menuList, cmd = m.menuList.Update(msg)
-	return m, cmd
+	tap.menuList, cmd = tap.menuList.Update(msg)
+	return tap, cmd
 }
 
-func (m *ToolAuthPrompt) View() string {
-	header := styleSectionHd.Render("Authorize ") + styleToolName.Render(strings.ToLower(m.title))
+func (tap *ToolAuthPrompt) View() string {
+	header := styleSectionHd.Render("Authorize ") + styleToolName.Render(strings.ToLower(tap.title))
 
 	cmd := func() string {
-		if p := strings.TrimSpace(m.text); p != "" {
+		if p := strings.TrimSpace(tap.text); p != "" {
 			c, _ := ellipsisLines(p, maxAuthTextLines)
 			return styleCommandPreview.Render(c)
 		}
@@ -116,20 +116,20 @@ func (m *ToolAuthPrompt) View() string {
 	body := []string{
 		header,
 		cmd,
-		m.menuList.View(),
+		tap.menuList.View(),
 	}
 
-	if status := m.menuList.StatusLine(); status != "" {
+	if status := tap.menuList.StatusLine(); status != "" {
 		body = append(body, status)
 	}
 
 	return strings.Join(body, "\n")
 }
 
-func (m *ToolAuthPrompt) respond(allow bool, remember bool) (*ToolAuthPrompt, tea.Cmd) {
+func (tap *ToolAuthPrompt) respond(allow bool, remember bool) (*ToolAuthPrompt, tea.Cmd) {
 	cmds := []tea.Cmd{}
-	if m.onAuth != nil {
-		cmds = append(cmds, m.onAuth(allow, remember))
+	if tap.onAuth != nil {
+		cmds = append(cmds, tap.onAuth(allow, remember))
 	}
-	return m, tea.Batch(cmds...)
+	return tap, tea.Batch(cmds...)
 }
