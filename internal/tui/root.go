@@ -8,8 +8,10 @@ import (
 
 // Root implements tea.Model, and is the UI orchestrator.
 type Root struct {
-	chat    tea.Model
-	hintBar tea.Model
+	chat      tea.Model
+	statusBar tea.Model
+	hintBar   tea.Model
+	exitGuard tea.Model
 
 	// Callbacks
 	onQuit func() tea.Cmd
@@ -17,8 +19,10 @@ type Root struct {
 
 func NewRoot(chat *Chat, opts ...RootOption) *Root {
 	m := &Root{
-		chat:    chat,
-		hintBar: NewHintBar(),
+		chat:      chat,
+		statusBar: NewStatusBar(),
+		hintBar:   NewHintBar(),
+		exitGuard: NewExitGuard(),
 	}
 
 	for _, o := range opts {
@@ -33,7 +37,7 @@ type RootOption func(*Root)
 func WithQuit(fn func() tea.Cmd) RootOption { return func(m *Root) { m.onQuit = fn } }
 
 func (r *Root) Init() tea.Cmd {
-	return tea.Batch(r.hintBar.Init(), r.chat.Init())
+	return tea.Batch(r.exitGuard.Init(), r.statusBar.Init(), r.hintBar.Init(), r.chat.Init())
 }
 
 func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -49,7 +53,15 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	cb := NewCmdBuilder()
 	cb.Collect(func() (cmd tea.Cmd) {
+		r.exitGuard, cmd = r.exitGuard.Update(msg)
+		return cmd
+	})
+	cb.Collect(func() (cmd tea.Cmd) {
 		r.chat, cmd = r.chat.Update(msg)
+		return cmd
+	})
+	cb.Collect(func() (cmd tea.Cmd) {
+		r.statusBar, cmd = r.statusBar.Update(msg)
 		return cmd
 	})
 	cb.Collect(func() (cmd tea.Cmd) {
@@ -60,5 +72,6 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (r *Root) View() string {
-	return RenderVertical(r.chat.View(), r.hintBar.View())
+	// Purposely not rendering exitGuard
+	return RenderVertical(r.chat.View(), r.statusBar.View(), r.hintBar.View())
 }
