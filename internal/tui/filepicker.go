@@ -173,20 +173,12 @@ func (fp *FilePicker) updateNavKey(k tea.KeyMsg) bool {
 		return true
 	case "pgup":
 		step := min(10, len(fp.ml.items))
-		if fp.ml.selected-step >= 0 {
-			fp.ml.selected = fp.ml.selected - step
-		} else {
-			fp.ml.selected = 0
-		}
+		fp.ml.selected = max(fp.ml.selected-step, 0)
 		return true
 	case "pgdown":
 		step := min(10, len(fp.ml.items))
 		maxIdx := len(fp.ml.items) - 1
-		if fp.ml.selected+step <= maxIdx {
-			fp.ml.selected = fp.ml.selected + step
-		} else {
-			fp.ml.selected = maxIdx
-		}
+		fp.ml.selected = min(fp.ml.selected+step, maxIdx)
 		return true
 	case "home":
 		fp.ml.selected = 0
@@ -307,7 +299,7 @@ func filter(query string, items []string, maxc int) []string {
 
 		limit := min(maxc, len(cands))
 		out := make([]string, 0, limit)
-		for i := 0; i < limit; i++ {
+		for i := range limit {
 			out = append(out, cands[i].path)
 		}
 		return out
