@@ -225,11 +225,6 @@ func (a *Agent) appendEntry(msg *chat.Entry) {
 	}
 }
 
-// hasToolCalls checks if a message contains tool calls
-func hasToolCalls(msg *schema.Message) bool {
-	return msg != nil && len(msg.ToolCalls) > 0
-}
-
 // makeToolEntry creates a chat.Entry for a tool result without appending it to the store
 func makeToolEntry(c *tools.Call, content string, terminating bool) *chat.Entry {
 	return makeToolEntryFromRaw(c.ID(), c.HumanName(), content, terminating)

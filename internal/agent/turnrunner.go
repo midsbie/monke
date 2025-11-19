@@ -233,14 +233,13 @@ func (t *turnRunner) run() (*Response, error) {
 		}
 		r.log.Debug("transcript.append.ok")
 
-		// If there are no tool calls, end the turn.
-		if !hasToolCalls(resp) {
+		// End the turn if there are no tool calls; otherwise, execute calls.
+		if len(resp.ToolCalls) < 1 {
 			r.log.Info("tool.calls.none")
 			r.end()
 			break
 		}
 
-		// Execute tool calls with authorization
 		r.log.Info("tool.calls.process", "tool.calls", len(resp.ToolCalls))
 		endTurn := t.executeToolCalls(round, resp.ToolCalls)
 		if endTurn {
