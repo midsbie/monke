@@ -22,21 +22,37 @@ func NewThinkTool(model modelclient.ModelClient) *ThinkTool {
 	return &ThinkTool{
 		model: model,
 		toolInfo: makeToolInfo("THINK", `
-Invoke a dedicated reasoning model to deeply think through a question, plan, or problem.
+Invoke a dedicated high-capability reasoning model to perform careful thinking before you continue
+ acting.
 
 Behavior:
-- Sends the provided prompt (and optional context) to the configured reasoning model.
-- Tool calls are disabled for this sub-invocation; the reasoning model only produces text.
-- Returns the reasoning model's response as plain text.
+- Uses a separate reasoning-focused model that may be slower and more expensive but better at deep
+  analysis and long-horizon planning.
+- Sends the provided prompt (and optional context) to the reasoning model and returns only plain
+  text.
+- You should treat the response as your own internal scratchpad: summarize, refine, and then decide
+  which concrete tools or messages to use next.
 
 Use When:
-- You need a detailed plan, multi-step approach, or deep analysis.
-- The main model would benefit from slower, more deliberate reasoning.
+- The task requires multi-step planning, architecture or API design, or understanding a
+  large/unfamiliar codebase.
+- You feel uncertain about the safest or most robust approach, or need to compare several options
+  before acting.
+- You need to design an algorithm, migration, or refactor, or to deeply analyze a bug, performance
+  issue, or complex diff.
 
 Avoid When:
-- A quick, direct answer is sufficient without extra reasoning.`,
+- The answer is straightforward, local, or already clear from existing context.
+- You only need to read/edit files, search, or run a concrete command; use the specialized
+  filesystem/search/command tools instead.
+
+Guidelines:
+- Prefer calling THINK once near the start of a complex task to produce a concrete, step-by-step
+  plan, and again only if requirements or context change significantly.
+- In "prompt", clearly state the goal, constraints, and the exact kind of output you want (plan,
+  tradeoff analysis, risk assessment, etc.).`,
 			map[string]*schema.ParameterInfo{
-				"prompt": str("The primary reasoning task or question to think through.", true),
+				"prompt": str("Clear, direct instruction or question describing what you want the reasoning model to figure out (for example: plan, design, investigation strategy, or tradeoff analysis).", true),
 			},
 			nil,
 		),
