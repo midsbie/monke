@@ -26,6 +26,7 @@ type ToolSuccess struct {
 	Summary       string
 	Usage         *types.TokenUsage
 	Metrics       map[string]int
+	Format        types.ContentFormat
 }
 
 func (ToolSuccess) toolResult() {}

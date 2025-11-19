@@ -16,3 +16,13 @@ func (u *TokenUsage) Add(n *TokenUsage) {
 type MessageCounters struct {
 	User, Assistant, Tools int
 }
+
+// ContentFormat describes the rendering format of textual content.
+// It allows tools and renderers to coordinate on how to present content
+// such as plain text vs markdown.
+type ContentFormat string
+
+const (
+	ContentFormatPlain    ContentFormat = "plain"
+	ContentFormatMarkdown ContentFormat = "markdown"
+)

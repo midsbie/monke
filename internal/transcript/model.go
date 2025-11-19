@@ -58,7 +58,7 @@ func (tt *toolTracker) start(t Tool) bool {
 }
 
 // end updates a completed tool. It returns true if the tool was found and updated.
-func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]int, endAt time.Time) bool {
+func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]int, format types.ContentFormat, endAt time.Time) bool {
 	tt.mu.Lock()
 	defer tt.mu.Unlock()
 
@@ -72,6 +72,9 @@ func (tt *toolTracker) end(corrID, summary, output string, metrics map[string]in
 	t.Summary = summary
 	t.Output = output
 	t.Metrics = metrics
+	if format != "" {
+		t.Format = format
+	}
 	t.EndAt = endAt
 	tt.tools[corrID] = t
 	return true
@@ -532,7 +535,7 @@ func (m *TranscriptModel) addToolStart(e events.ToolCallStartEvent) {
 func (m *TranscriptModel) addToolEnded(e events.ToolResultEvent) {
 	m.mutateTool(func(tx *txn) {
 		_ = m.commitAssistant(tx, e.At)
-		if !m.activeRound.tools.end(e.CallID, e.Summary, e.Output, e.Metrics, e.At) {
+		if !m.activeRound.tools.end(e.CallID, e.Summary, e.Output, e.Metrics, e.Format, e.At) {
 			slog.Warn("tool result received for unknown tool call ID", "call_id", e.CallID)
 		}
 	})

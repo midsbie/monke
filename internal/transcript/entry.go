@@ -57,6 +57,7 @@ type (
 		Summary        string
 		Output         string
 		Metrics        map[string]int
+		Format         types.ContentFormat
 		StartAt        time.Time
 		EndAt          time.Time
 	}

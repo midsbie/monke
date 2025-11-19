@@ -74,6 +74,7 @@ type ToolResultEvent struct {
 	Output   string
 	Summary  string
 	Metrics  map[string]int
+	Format   types.ContentFormat
 	Duration time.Duration
 }
 
@@ -81,6 +82,16 @@ func (ToolResultEvent) event()         {}
 func (ToolResultEvent) transportable() {}
 
 // NewToolResult constructs a ToolResultEvent.
-func NewToolResult(callID, name string, output string, dur time.Duration, summary string, metrics map[string]int, success bool) ToolResultEvent {
-	return ToolResultEvent{At: time.Now(), CallID: callID, Name: name, Output: output, Duration: dur, Summary: summary, Metrics: metrics, Success: success}
+func NewToolResult(callID, name string, output string, dur time.Duration, summary string, metrics map[string]int, format types.ContentFormat, success bool) ToolResultEvent {
+	return ToolResultEvent{
+		At:       time.Now(),
+		CallID:   callID,
+		Name:     name,
+		Output:   output,
+		Duration: dur,
+		Summary:  summary,
+		Metrics:  metrics,
+		Format:   format,
+		Success:  success,
+	}
 }

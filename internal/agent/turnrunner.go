@@ -322,6 +322,11 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 					"terminating", rr.IsTerminating,
 				}
 				ev = successToolResultEvent(call, entry.Message, duration, rr.Summary, rr.Metrics)
+				// If the tool reported a specific content format, propagate it
+				// through the event so the client can render appropriately.
+				if rr.Format != "" {
+					ev.Format = rr.Format
+				}
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// If the tool reported token usage metrics (for example, THINK),
@@ -396,17 +401,17 @@ func toolStartEvent(call *tools.Call, permissionText string) events.ToolCallStar
 }
 
 func failedToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration) events.ToolResultEvent {
-	return toolResultEvent(call, msg, duration, "", nil, false)
+	return toolResultEvent(call, msg, duration, "", nil, types.ContentFormatPlain, false)
 }
 
 func failedBindToolResultEvent(tc schema.ToolCall, msg *schema.Message, duration time.Duration) events.ToolResultEvent {
-	return events.NewToolResult(tc.ID, tc.Function.Name, msg.Content, duration, "", nil, false)
+	return events.NewToolResult(tc.ID, tc.Function.Name, msg.Content, duration, "", nil, types.ContentFormatPlain, false)
 }
 
 func successToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration, summary string, metrics map[string]int) events.ToolResultEvent {
-	return toolResultEvent(call, msg, duration, summary, metrics, true)
+	return toolResultEvent(call, msg, duration, summary, metrics, types.ContentFormatPlain, true)
 }
 
-func toolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration, summary string, metrics map[string]int, ok bool) events.ToolResultEvent {
-	return events.NewToolResult(call.ID(), call.HumanName(), msg.Content, duration, summary, metrics, ok)
+func toolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration, summary string, metrics map[string]int, format types.ContentFormat, ok bool) events.ToolResultEvent {
+	return events.NewToolResult(call.ID(), call.HumanName(), msg.Content, duration, summary, metrics, format, ok)
 }
