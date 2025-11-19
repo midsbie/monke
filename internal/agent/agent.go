@@ -140,15 +140,23 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 	}, nil
 }
 
-// assembleContext validates/repairs transcript invariants and returns the full message context
+// assembleContext validates/repairs transcript invariants and returns the full message context.
+// This should be called before sending context to the model.
 func (a *Agent) assembleContext() ([]*schema.Message, error) {
+	// Must be called _before_ assembling context
+	a.validateAndRepair()
+
+	return a.contextMessages()
+}
+
+// contextMessages returns the full message context without validation/repair.
+// Use this when you need the raw context (e.g., for ContextualProvider tools during execution,
+// where tool results haven't been appended yet).
+func (a *Agent) contextMessages() ([]*schema.Message, error) {
 	sp, ok := a.systemPrompts[mainSystemPrompt]
 	if !ok {
 		return nil, fmt.Errorf("no system prompt configured for agent")
 	}
-
-	// Must be called _before_ assembling context
-	a.validateAndRepair()
 
 	msgs := a.store.Context()
 	if sp != "" {

@@ -250,8 +250,11 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		}
 
 		// Attach execution context for tools that request it.
+		// Use contextMessages() instead of assembleContext() to avoid running
+		// validateAndRepair(), which would incorrectly flag the current tool call as
+		// missing a result (since we haven't executed it yet).
 		if _, ok := call.Provider().(tools.ContextualProvider); ok {
-			msgs, ctxErr := t.a.assembleContext()
+			msgs, ctxErr := t.a.contextMessages()
 			if ctxErr != nil {
 				logToolCall(callLogger, &tc, ctxErr, "tool.context.error")
 
