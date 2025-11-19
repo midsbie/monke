@@ -41,10 +41,8 @@ func (s *InMemoryStore) Append(entries ...*Entry) error {
 
 	for _, e := range entries {
 		s.entries = append(s.entries, e)
-		if a, ok := e.AsAssistant(); ok && a.Meta.Usage != nil {
-			s.totalUsage.Input += a.Meta.Usage.Input
-			s.totalUsage.Cached += a.Meta.Usage.Cached
-			s.totalUsage.Output += a.Meta.Usage.Output
+		if e.IsAssistant() && e.Meta.Usage != nil {
+			s.totalUsage.Add(e.Meta.Usage)
 		}
 	}
 

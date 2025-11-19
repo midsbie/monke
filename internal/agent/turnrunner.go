@@ -221,11 +221,7 @@ func (t *turnRunner) run() (*Response, error) {
 			"content.preview", utf8util.Ellipsis(resp.Content, 50))
 
 		// Append assistant message to transcript
-		assistantEntry := &chat.Entry{
-			ID:      chat.GenerateTurnID(),
-			Message: resp,
-			Meta:    chat.Meta{CreatedAt: time.Now(), Usage: &usage},
-		}
+		assistantEntry := chat.NewAssistantEntry(chat.GenerateTurnID(), resp, r.usage)
 		if appendErr := t.a.store.Append(assistantEntry); appendErr != nil {
 			r.log.Error("transcript.append.error", "error", appendErr)
 			r.cancel()
