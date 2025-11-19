@@ -53,7 +53,7 @@ func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (typ
 	resp, err := g.tr.Prompt(ctx, req)
 	if err != nil {
 		logger.Error("Prompt request failed", "error", err)
-		return types.StopReasonUnknown, err
+		return types.StopReasonNone, err
 	}
 
 	logger.Info("Prompt completed",

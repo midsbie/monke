@@ -4,7 +4,7 @@ package types
 type StopReason int
 
 const (
-	StopReasonUnknown StopReason = iota
+	StopReasonNone StopReason = iota
 	StopReasonEndTurn
 	StopReasonMaxTurnExceeded
 	StopReasonCancelled
@@ -12,7 +12,7 @@ const (
 )
 
 var stopReasonToString = map[StopReason]string{
-	StopReasonUnknown:         "Unknown",
+	StopReasonNone:            "None",
 	StopReasonEndTurn:         "EndTurn",
 	StopReasonMaxTurnExceeded: "MaxTurnExceeded",
 	StopReasonCancelled:       "Cancelled",

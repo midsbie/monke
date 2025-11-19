@@ -73,7 +73,7 @@ func newTurnRunner(a *Agent, ctx context.Context, pub EventPublisher, auth Autho
 		ctx:        ctx,
 		pub:        pub,
 		auth:       auth,
-		stopReason: types.StopReasonUnknown,
+		stopReason: types.StopReasonNone,
 	}
 }
 
@@ -83,7 +83,7 @@ func (t *turnRunner) run() (*Response, error) {
 	_ = sendEvent(t.ctx, t.pub, events.NewTurnBegin())
 	bl.Info("turn.begin")
 
-	for round := 1; t.stopReason == types.StopReasonUnknown && round <= t.a.maxRounds; round++ {
+	for round := 1; t.stopReason == types.StopReasonNone && round <= t.a.maxRounds; round++ {
 		r := newTurnRound(t, bl, round)
 
 		r.log.Debug("context.assemble.begin")
@@ -191,7 +191,7 @@ func (t *turnRunner) run() (*Response, error) {
 		resp.ToolCalls = toolCallAcc.ToArray()
 
 		// Check if we should bail after stream processing
-		if t.stopReason != types.StopReasonUnknown {
+		if t.stopReason != types.StopReasonNone {
 			break
 		}
 
@@ -252,7 +252,7 @@ func (t *turnRunner) run() (*Response, error) {
 	}
 
 	// Max rounds reached is assumed if stop reason is still unknown at this point
-	if t.stopReason == types.StopReasonUnknown {
+	if t.stopReason == types.StopReasonNone {
 		bl.Info("turn.max_rounds.reached")
 		t.stopReason = types.StopReasonMaxTurnExceeded
 	}

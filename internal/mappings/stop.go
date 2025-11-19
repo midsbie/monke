@@ -19,7 +19,7 @@ func StopReasonToACP(s types.StopReason) acp.StopReason {
 		return acp.StopReasonEndTurn
 	case types.StopReasonMaxTurnExceeded:
 		return acp.StopReasonMaxTurnRequests
-	case types.StopReasonUnknown:
+	case types.StopReasonNone:
 		fallthrough
 	default:
 		// ACP has no "unknown" stop reason, so we default to end_turn
@@ -37,6 +37,6 @@ func ACPToStopReason(sr acp.StopReason) types.StopReason {
 	case acp.StopReasonMaxTurnRequests:
 		return types.StopReasonMaxTurnExceeded
 	default:
-		return types.StopReasonUnknown
+		return types.StopReasonNone
 	}
 }
