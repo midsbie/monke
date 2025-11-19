@@ -42,8 +42,11 @@ Behavior:
 - Keep the plan small and focused (for example, 3–7 steps) and update it only at meaningful checkpoints.
 
 Use When:
+- The task is non-trivial and requires multiple actions.
+- The work has logical phases or dependencies.
+- Task ambiguity is mitigated by outlining goals.
 - Context is sufficient to propose concrete, verifiable steps.
-- The task is non-trivial and requires multiple actions or phases.
+- The user asks for a plan or provides a multi-part prompt.
 
 Avoid When:
 - You are still exploring, gathering context, or blocked on unknowns.
