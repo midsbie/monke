@@ -137,27 +137,29 @@ func (a *ToolCallAccumulator) Accumulate(toolCalls []schema.ToolCall) {
 			// New tool call, add it
 			tcCopy := tc
 			a.calls[idx] = &tcCopy
-		} else {
-			// Merge into existing tool call
-			if existing.ID == "" && tc.ID != "" {
-				existing.ID = tc.ID
-			}
-			if existing.Type == "" && tc.Type != "" {
-				existing.Type = tc.Type
-			}
-			if existing.Function.Name == "" && tc.Function.Name != "" {
-				existing.Function.Name = tc.Function.Name
-			}
-			// Always accumulate arguments (they come in fragments)
-			existing.Function.Arguments += tc.Function.Arguments
+			continue
+		}
 
-			// Merge extra fields if present
-			if len(tc.Extra) > 0 {
-				if existing.Extra == nil {
-					existing.Extra = make(map[string]any)
-				}
-				maps.Copy(existing.Extra, tc.Extra)
+		// Merge into existing tool call
+		if existing.ID == "" && tc.ID != "" {
+			existing.ID = tc.ID
+		}
+		if existing.Type == "" && tc.Type != "" {
+			existing.Type = tc.Type
+		}
+		if existing.Function.Name == "" && tc.Function.Name != "" {
+			existing.Function.Name = tc.Function.Name
+		}
+
+		// Always accumulate arguments (they come in fragments)
+		existing.Function.Arguments += tc.Function.Arguments
+
+		// Merge extra fields if present
+		if len(tc.Extra) > 0 {
+			if existing.Extra == nil {
+				existing.Extra = make(map[string]any)
 			}
+			maps.Copy(existing.Extra, tc.Extra)
 		}
 	}
 }
