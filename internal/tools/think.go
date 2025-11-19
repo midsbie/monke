@@ -26,13 +26,14 @@ func NewThinkTool(model modelclient.ModelClient) *ThinkTool {
 		model: model,
 		toolInfo: makeToolInfo("THINK", `
 Invoke a dedicated high-capability reasoning model to perform careful thinking before you continue
- acting.
+acting.
 
 Behavior:
 - Uses a separate reasoning-focused model that may be slower and more expensive but better at deep
   analysis and long-horizon planning.
-- Sends the provided prompt (and optional context) to the reasoning model and returns only plain
-  text.
+- Receives the full context of the current turn from the agent (system, user, assistant, and tool
+  messages) and sends it, together with your prompt, to the reasoning model.
+- Returns only plain text; no tools are available to the reasoning model itself.
 - You should treat the response as your own internal scratchpad: summarize, refine, and then decide
   which concrete tools or messages to use next.
 
