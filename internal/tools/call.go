@@ -19,6 +19,8 @@ type Call struct {
 	args     *Args
 	schema   *schema.ToolCall
 
+	execCtx *ExecutionContext
+
 	// memoized permission text
 	ptOnce sync.Once
 	ptStr  string
@@ -30,8 +32,20 @@ func newCall(provider Provider, args *Args, schema *schema.ToolCall) *Call {
 	return &Call{provider: provider, args: args, schema: schema}
 }
 
+// WithExecutionContext attaches an ExecutionContext to the call and returns it.
+// The context is optional and only used when the underlying provider supports it.
+func (c *Call) WithExecutionContext(execCtx *ExecutionContext) *Call {
+	c.execCtx = execCtx
+	return c
+}
+
 // Execute runs the tool provider with bound arguments.
+// When the provider implements ContextualProvider and an ExecutionContext is
+// attached, Execute will invoke RunWithContext; otherwise it falls back to Run.
 func (c *Call) Execute(ctx context.Context) ToolResult {
+	if cp, ok := c.provider.(ContextualProvider); ok && c.execCtx != nil {
+		return cp.RunWithContext(ctx, c.args, c.execCtx)
+	}
 	return c.provider.Run(ctx, c.args)
 }
 

@@ -9,7 +9,10 @@ import (
 	"github.com/midsbie/monke/internal/modelclient"
 )
 
-var _ Provider = (*ThinkTool)(nil)
+var (
+	_ Provider           = (*ThinkTool)(nil)
+	_ ContextualProvider = (*ThinkTool)(nil)
+)
 
 // ThinkTool delegates reasoning to a dedicated model without tool calls.
 type ThinkTool struct {
@@ -77,6 +80,10 @@ func (t *ThinkTool) PermissionText(args *Args) (string, error) {
 }
 
 func (t *ThinkTool) Run(ctx context.Context, args *Args) ToolResult {
+	return t.RunWithContext(ctx, args, nil)
+}
+
+func (t *ThinkTool) RunWithContext(ctx context.Context, args *Args, execCtx *ExecutionContext) ToolResult {
 	if t.model == nil {
 		return ToolFailure{Err: fmt.Errorf("reasoning model client not configured")}
 	}
@@ -90,8 +97,26 @@ func (t *ThinkTool) Run(ctx context.Context, args *Args) ToolResult {
 		return ToolFailure{Err: fmt.Errorf("prompt parameter is required")}
 	}
 
+	// Base messages are the full, assembled conversation context when provided
+	// by the agent; otherwise we fall back to a single-message conversation.
+	var base []*schema.Message
+	if execCtx != nil && len(execCtx.Messages) > 0 {
+		base = execCtx.Messages
+	}
+
+	var msgs []*schema.Message
+	if len(base) > 0 {
+		msgs = make([]*schema.Message, 0, len(base)+1)
+		msgs = append(msgs, base...)
+	} else {
+		msgs = make([]*schema.Message, 0, 1)
+	}
+
+	// Append a final user message containing the THINK prompt.
 	userMsg := schema.UserMessage(prompt)
-	resp, usage, err := t.model.Generate(ctx, []*schema.Message{userMsg}, nil)
+	msgs = append(msgs, userMsg)
+
+	resp, usage, err := t.model.Generate(ctx, msgs, nil)
 	if err != nil {
 		return ToolFailure{
 			Err:     fmt.Errorf("reasoning model call failed: %w", err),

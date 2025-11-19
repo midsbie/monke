@@ -249,6 +249,25 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			continue
 		}
 
+		// Attach execution context for tools that request it.
+		if _, ok := call.Provider().(tools.ContextualProvider); ok {
+			msgs, ctxErr := t.a.assembleContext()
+			if ctxErr != nil {
+				logToolCall(callLogger, &tc, ctxErr, "tool.context.error")
+
+				entry := makeToolErrorEntry(call, "context_error", ctxErr.Error())
+				t.a.appendEntry(entry)
+				if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
+					return true
+				}
+
+				// Do not execute this tool; proceed to the next one.
+				continue
+			}
+
+			call = call.WithExecutionContext(&tools.ExecutionContext{Messages: msgs})
+		}
+
 		// Request authorization using the Authorizer interface
 		permissionText, err := call.PermissionText()
 		if err != nil {

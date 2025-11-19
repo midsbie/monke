@@ -7,10 +7,19 @@ import (
 	"github.com/midsbie/monke/internal/types"
 )
 
-// ToolResult is the interface returned by tool executions
+// ToolResult is the interface returned by tool executions.
 type ToolResult interface{ toolResult() }
 
-// ToolSuccess represents a successful tool execution
+// ExecutionContext carries optional, read-only execution context for tools
+// that need broader awareness of the conversation or environment.
+type ExecutionContext struct {
+	// Messages is the full, assembled conversation context up to the tool call,
+	// including system/user/assistant/tool messages. It is constructed and owned
+	// by the agent; tools must treat it as immutable.
+	Messages []*schema.Message
+}
+
+// ToolSuccess represents a successful tool execution.
 type ToolSuccess struct {
 	Content       string
 	IsTerminating bool
@@ -60,4 +69,13 @@ type Provider interface {
 // authorizer should treat the call as NoSubject (tool-level only).
 type SubjectProvider interface {
 	SubjectVariant(args *Args) (variant string, ok bool)
+}
+
+// ContextualProvider is an optional interface a Provider can implement when it
+// needs access to a broader execution context (for example, the full
+// conversation transcript). When implemented, the agent may call
+// RunWithContext with an ExecutionContext instead of Run.
+type ContextualProvider interface {
+	Provider
+	RunWithContext(ctx context.Context, args *Args, execCtx *ExecutionContext) ToolResult
 }
