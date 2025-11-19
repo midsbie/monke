@@ -29,6 +29,7 @@ type Agent struct {
 	maxRounds     int
 	timeout       time.Duration
 	systemPrompts map[string]string
+	toolsEnabled  bool
 }
 
 // Config holds agent configuration
@@ -55,7 +56,7 @@ func (s *Stream) Wait() (*Response, error) { return s.wait() }
 // NewAgent creates a new agent with the given dependencies.
 // Accepts concrete implementations but depends on minimal interfaces internally.
 func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
-	promptLoader *prompts.Loader, store TranscriptStore, config *Config) (*Agent, error) {
+	promptLoader *prompts.Loader, store TranscriptStore, config *Config, toolsEnabled bool) (*Agent, error) {
 	slog.Debug("Creating new agent")
 
 	if store == nil {
@@ -91,6 +92,7 @@ func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
 		maxRounds:     config.MaxRounds,
 		timeout:       config.Timeout,
 		systemPrompts: sps,
+		toolsEnabled:  toolsEnabled,
 	}, nil
 }
 

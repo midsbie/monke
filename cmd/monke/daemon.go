@@ -12,6 +12,7 @@ import (
 	"github.com/midsbie/monke/internal/agent"
 	appserver "github.com/midsbie/monke/internal/app/agent/server"
 	"github.com/midsbie/monke/internal/chat"
+	"github.com/midsbie/monke/internal/config"
 	"github.com/midsbie/monke/internal/modelclient"
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/pkg/acp/server"
@@ -39,29 +40,29 @@ func (d *daemon) Wait() {
 }
 
 func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, error) {
-	var mc modelclient.ModelClient
-	pc, err := conf.ResolveModel(options.modelName)
-	if err != nil {
-		return nil, err
-	}
-
-	mc, err = modelclient.NewClientFromConfig(ctx, pc)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create model client: %w", err)
-	}
-
-	slog.Info("Model client initialized from config", "model.name", func() string {
+	primaryClient, primaryModelConfig, err := resolveModel(ctx, func() string {
 		if options.modelName != "" {
 			return options.modelName
 		}
 		return conf.Defaults.Model
-	}(), "provider", string(pc.Provider), "model", pc.Model)
+	}(), "primary")
+	if err != nil {
+		return nil, err
+	} else if primaryClient == nil || primaryModelConfig == nil {
+		return nil, fmt.Errorf("no primary model configured")
+	}
 
-	toolRegistry, err := tools.NewDefaultRegistry(ws)
+	reasoningClient, _, err := resolveModel(ctx, conf.Defaults.ReasoningModel, "reasoning")
+	if err != nil {
+		return nil, err
+	}
+
+	toolRegistry, err := tools.NewDefaultRegistry(ws, reasoningClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create tool registry: %w", err)
 	}
 
+	toolsEnabled := !primaryModelConfig.DisableToolCalls
 	agentFactory := func() (*agent.Agent, error) {
 		agentCfg := &agent.Config{MaxRounds: 0, Timeout: 3 * time.Minute}
 		if conf.Agent.MaxRounds != 0 {
@@ -72,7 +73,7 @@ func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, er
 		}
 
 		store := chat.NewInMemoryStore()
-		return agent.NewAgent(mc, toolRegistry, promptLoader, store, agentCfg)
+		return agent.NewAgent(primaryClient, toolRegistry, promptLoader, store, agentCfg, toolsEnabled)
 	}
 
 	factory, err := appserver.NewFactory(agentFactory)
@@ -102,4 +103,25 @@ func runDaemon(parent context.Context) error {
 	}
 
 	return nil
+}
+
+func resolveModel(ctx context.Context, name string, kind string) (modelclient.ModelClient, *config.ModelEntry, error) {
+	if name == "" {
+		return nil, nil, nil
+	}
+
+	me, err := conf.ResolveModelEntry(name)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to resolve %s model %q: %w", kind, name, err)
+	}
+
+	pc := me.ToProviderConfig()
+	reasoningClient, err := modelclient.NewClientFromConfig(ctx, pc)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create %s model client: %w", kind, err)
+	}
+
+	slog.Info("Initialized model client from config",
+		"type", kind, "provider", string(pc.Provider), "model", pc.Model)
+	return reasoningClient, me, nil
 }

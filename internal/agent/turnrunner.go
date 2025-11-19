@@ -99,10 +99,14 @@ func (t *turnRunner) run() (*Response, error) {
 
 		// Model streaming call with timeout
 		roundCtx, roundCancel := context.WithTimeout(t.ctx, t.a.timeout)
+		toolInfos := []*schema.ToolInfo(nil)
+		if t.a.toolsEnabled {
+			toolInfos = t.a.toolRegistry.ToolInfos()
+		}
 		r.log.Info("model.stream.begin",
 			"messages.count", len(msgs),
-			"tools.available", len(t.a.toolRegistry.ToolInfos()))
-		stream, err := t.a.modelClient.Stream(roundCtx, msgs, t.a.toolRegistry.ToolInfos())
+			"tools.available", len(toolInfos))
+		stream, err := t.a.modelClient.Stream(roundCtx, msgs, toolInfos)
 		if err != nil {
 			roundCancel()
 			r.log.Error("model.stream.error", "error", err)
@@ -300,6 +304,12 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				}
 				ev = successToolResultEvent(call, entry.Message, duration, rr.Summary, rr.Metrics)
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
+
+				// If the tool reported token usage metrics (for example, THINK),
+				// add them to the turn's aggregate token usage.
+				if rr.Usage != nil {
+					t.usage.Add(rr.Usage)
+				}
 
 				// Check if this tool result should terminate the reasoning chain
 				if rr.IsTerminating {

@@ -7,6 +7,23 @@ import (
 	"github.com/midsbie/monke/internal/workspace"
 )
 
+const defaultMaxPreview = 120
+
+func preview(s string, max ...int) string {
+	size := func() int {
+		if len(max) > 0 {
+			return max[0]
+		}
+		return defaultMaxPreview
+	}()
+
+	if len(s) > size {
+		return s[:size] + "…"
+	}
+
+	return s
+}
+
 func escapePath(s string) string {
 	// wrap in single quotes and escape embedded single quotes POSIX-style: ' -> '\''
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

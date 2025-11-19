@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 )
 
 // ToolResult is the interface returned by tool executions
@@ -13,6 +15,7 @@ type ToolSuccess struct {
 	Content       string
 	IsTerminating bool
 	Summary       string
+	Usage         *types.TokenUsage
 	Metrics       map[string]int
 }
 

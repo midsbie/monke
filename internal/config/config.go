@@ -65,16 +65,19 @@ type Config struct {
 }
 
 type Defaults struct {
-	Model      string `yaml:"model"`
-	PromptsDir string `yaml:"prompts_dir"`
+	Model          string `yaml:"model"`
+	PromptsDir     string `yaml:"prompts_dir"`
+	ReasoningModel string `yaml:"reasoning_model"`
 }
 
 type ModelEntry struct {
-	Name     string        `yaml:"name"`
-	Provider ModelProvider `yaml:"provider"`
-	Model    string        `yaml:"model"`
-	APIKey   string        `yaml:"api_key"`
-	BaseURL  *string       `yaml:"base_url"`
+	Name             string        `yaml:"name"`
+	Provider         ModelProvider `yaml:"provider"`
+	Model            string        `yaml:"model"`
+	APIKey           string        `yaml:"api_key"`
+	BaseURL          *string       `yaml:"base_url"`
+	DisableToolCalls bool          `yaml:"disable_tool_calls"`
+	IsReasoning      bool          `yaml:"is_reasoning"`
 }
 
 func (m ModelEntry) ToProviderConfig() *ProviderConfig {
@@ -266,6 +269,13 @@ func (c *Config) finalizeAndValidate() error {
 		names[m.Name] = struct{}{}
 	}
 
+	// Validate defaults.reasoning_model when provided
+	if c.Defaults.ReasoningModel != "" {
+		if _, ok := names[c.Defaults.ReasoningModel]; !ok {
+			return fmt.Errorf("defaults.reasoning_model %q not found in models", c.Defaults.ReasoningModel)
+		}
+	}
+
 	// Validate TUI theme
 	if c.TUI.Theme == "" {
 		c.TUI.Theme = TUIThemeAuto
@@ -315,6 +325,24 @@ func (c *Config) ResolveModel(name string) (*ProviderConfig, error) {
 		if m.Name == target {
 			pc := m.ToProviderConfig()
 			return pc, nil
+		}
+	}
+	return nil, fmt.Errorf("model %q not found in configuration", target)
+}
+
+// ResolveModelEntry returns the full ModelEntry for a given name, or for defaults.model if name is empty.
+func (c *Config) ResolveModelEntry(name string) (*ModelEntry, error) {
+	target := name
+	if target == "" {
+		target = c.Defaults.Model
+	}
+	if target == "" {
+		return nil, fmt.Errorf("no model specified and no default model is configured")
+	}
+	for i := range c.Models {
+		m := &c.Models[i]
+		if m.Name == target {
+			return m, nil
 		}
 	}
 	return nil, fmt.Errorf("model %q not found in configuration", target)
