@@ -120,7 +120,9 @@ func (t *turnRunner) run() (*Response, error) {
 		// Stream chunks and accumulate response
 		var resp *schema.Message
 		var usage types.TokenUsage
+		var cumulative types.TokenUsage
 		toolCallAcc := modelclient.NewToolCallAccumulator()
+		throttler := NewChunkThrottler(t.pub, 10, &cumulative)
 
 		for {
 			chunk, recvErr := stream.Recv()
@@ -163,22 +165,26 @@ func (t *turnRunner) run() (*Response, error) {
 				}
 			}
 
-			// Emit chunk event with text delta
-			text := modelclient.TextFromMessage(chunk)
-			if text != "" {
-				// Update cumulative usage for UI feedback
-				cumulative := types.TokenUsage{
-					Input:  t.usage.Input + usage.Input,
-					Cached: t.usage.Cached + usage.Cached,
-					Output: t.usage.Output + usage.Output,
-				}
-				if !sendEvent(t.ctx, t.pub, events.NewAssistantChunk(text, &cumulative)) {
-					r.log.Info("event.emit.cancelled")
-					r.cancel()
-					break
-				}
-				r.log.Debug("assistant.chunk.emit", "chars", len(text))
+			// Update cumulative usage for UI feedback
+			cumulative = types.TokenUsage{
+				Input:  t.usage.Input + usage.Input,
+				Cached: t.usage.Cached + usage.Cached,
+				Output: t.usage.Output + usage.Output,
 			}
+
+			// Emit chunk event with text delta (throttled)
+			text := modelclient.TextFromMessage(chunk)
+			if !throttler.Add(t.ctx, text) {
+				r.log.Info("event.emit.cancelled")
+				r.cancel()
+				break
+			}
+		}
+
+		// Flush any remaining buffered chunks
+		if !throttler.Flush(t.ctx) {
+			r.log.Info("event.emit.cancelled")
+			r.cancel()
 		}
 
 		// Set accumulated tool calls on response
