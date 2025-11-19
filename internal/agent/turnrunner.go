@@ -19,7 +19,6 @@ import (
 
 type turnRound struct {
 	runner *turnRunner
-	usage  types.TokenUsage
 	closed bool
 	log    *slog.Logger
 }
@@ -119,13 +118,10 @@ func (t *turnRunner) run() (*Response, error) {
 		defer roundCancel()
 
 		// Stream chunks and accumulate response
-		var resp *schema.Message
-		toolCallAcc := modelclient.NewToolCallAccumulator()
+		acc := NewResponseAccumulator()
 		throttler := NewChunkThrottler(t.pub, 10)
 
 		for {
-			var usage types.TokenUsage
-
 			chunk, recvErr := stream.Recv()
 			if recvErr == io.EOF {
 				break
@@ -141,30 +137,7 @@ func (t *turnRunner) run() (*Response, error) {
 				break
 			}
 
-			// Accumulate text content
-			if resp == nil {
-				resp = chunk
-			} else {
-				resp.Content += chunk.Content
-				if len(chunk.MultiContent) > 0 {
-					resp.MultiContent = append(resp.MultiContent, chunk.MultiContent...)
-				}
-			}
-			toolCallAcc.Accumulate(chunk.ToolCalls)
-
-			if chunk.ResponseMeta != nil {
-				resp.ResponseMeta = chunk.ResponseMeta
-				if chunk.ResponseMeta.Usage != nil {
-					usage = types.TokenUsage{
-						Input:  chunk.ResponseMeta.Usage.PromptTokens,
-						Cached: chunk.ResponseMeta.Usage.PromptTokenDetails.CachedTokens,
-						Output: chunk.ResponseMeta.Usage.CompletionTokens,
-					}
-					// Add chunk usage to round accumulator
-					r.usage.Add(&usage)
-				}
-			}
-
+			usage := acc.Add(chunk)
 			text := modelclient.TextFromMessage(chunk)
 			if !throttler.Add(t.ctx, text, usage) {
 				r.log.Info("event.emit.cancelled")
@@ -173,19 +146,19 @@ func (t *turnRunner) run() (*Response, error) {
 			}
 		}
 
-		// Add round usage to turn accumulator
-		t.usage.Add(&r.usage)
-
 		if !throttler.Flush(t.ctx) {
 			r.log.Info("event.emit.cancelled")
 			r.cancel()
 		}
 
+		resp := acc.Result()
+		ru := acc.Usage()
+		t.usage.Add(&ru)
+
 		if t.stopReason != types.StopReasonNone {
 			break
 		}
 
-		// Handle empty stream
 		if resp == nil {
 			r.log.Warn("model.stream.empty: received no chunks from model")
 			agentErr := &AgentError{
@@ -197,18 +170,16 @@ func (t *turnRunner) run() (*Response, error) {
 			break
 		}
 
-		resp.ToolCalls = toolCallAcc.ToArray()
-
 		r.log.Info("model.stream.end",
-			"tokens.input", r.usage.Input,
-			"tokens.cached", r.usage.Cached,
-			"tokens.output", r.usage.Output,
+			"tokens.input", ru.Input,
+			"tokens.cached", ru.Cached,
+			"tokens.output", ru.Output,
 			"content.chars", len(resp.Content),
 			"tool.calls", len(resp.ToolCalls),
 			"content.preview", utf8util.Ellipsis(resp.Content, 50))
 
 		// Append assistant message to transcript
-		assistantEntry := chat.NewAssistantEntry(chat.GenerateTurnID(), resp, r.usage)
+		assistantEntry := chat.NewAssistantEntry(chat.GenerateTurnID(), resp, ru)
 		if appendErr := t.a.store.Append(assistantEntry); appendErr != nil {
 			r.log.Error("transcript.append.error", "error", appendErr)
 			r.cancel()
