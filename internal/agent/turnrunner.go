@@ -19,6 +19,7 @@ import (
 
 type turnRound struct {
 	runner *turnRunner
+	usage  types.TokenUsage
 	closed bool
 	log    *slog.Logger
 }
@@ -119,12 +120,12 @@ func (t *turnRunner) run() (*Response, error) {
 
 		// Stream chunks and accumulate response
 		var resp *schema.Message
-		var usage types.TokenUsage
-		var cumulative types.TokenUsage
 		toolCallAcc := modelclient.NewToolCallAccumulator()
-		throttler := NewChunkThrottler(t.pub, 10, &cumulative)
+		throttler := NewChunkThrottler(t.pub, 10)
 
 		for {
+			var usage types.TokenUsage
+
 			chunk, recvErr := stream.Recv()
 			if recvErr == io.EOF {
 				break
@@ -149,11 +150,8 @@ func (t *turnRunner) run() (*Response, error) {
 					resp.MultiContent = append(resp.MultiContent, chunk.MultiContent...)
 				}
 			}
-
-			// Accumulate tool calls
 			toolCallAcc.Accumulate(chunk.ToolCalls)
 
-			// Extract usage from chunk (typically in last chunk, but update as we go)
 			if chunk.ResponseMeta != nil {
 				resp.ResponseMeta = chunk.ResponseMeta
 				if chunk.ResponseMeta.Usage != nil {
@@ -162,35 +160,27 @@ func (t *turnRunner) run() (*Response, error) {
 						Cached: chunk.ResponseMeta.Usage.PromptTokenDetails.CachedTokens,
 						Output: chunk.ResponseMeta.Usage.CompletionTokens,
 					}
+					// Add chunk usage to round accumulator
+					r.usage.Add(&usage)
 				}
 			}
 
-			// Update cumulative usage for UI feedback
-			cumulative = types.TokenUsage{
-				Input:  t.usage.Input + usage.Input,
-				Cached: t.usage.Cached + usage.Cached,
-				Output: t.usage.Output + usage.Output,
-			}
-
-			// Emit chunk event with text delta (throttled)
 			text := modelclient.TextFromMessage(chunk)
-			if !throttler.Add(t.ctx, text) {
+			if !throttler.Add(t.ctx, text, usage) {
 				r.log.Info("event.emit.cancelled")
 				r.cancel()
 				break
 			}
 		}
 
-		// Flush any remaining buffered chunks
+		// Add round usage to turn accumulator
+		t.usage.Add(&r.usage)
+
 		if !throttler.Flush(t.ctx) {
 			r.log.Info("event.emit.cancelled")
 			r.cancel()
 		}
 
-		// Set accumulated tool calls on response
-		resp.ToolCalls = toolCallAcc.ToArray()
-
-		// Check if we should bail after stream processing
 		if t.stopReason != types.StopReasonNone {
 			break
 		}
@@ -207,15 +197,12 @@ func (t *turnRunner) run() (*Response, error) {
 			break
 		}
 
-		// Update final cumulative usage
-		t.usage.Input += usage.Input
-		t.usage.Cached += usage.Cached
-		t.usage.Output += usage.Output
+		resp.ToolCalls = toolCallAcc.ToArray()
 
 		r.log.Info("model.stream.end",
-			"tokens.input", usage.Input,
-			"tokens.cached", usage.Cached,
-			"tokens.output", usage.Output,
+			"tokens.input", r.usage.Input,
+			"tokens.cached", r.usage.Cached,
+			"tokens.output", r.usage.Output,
 			"content.chars", len(resp.Content),
 			"tool.calls", len(resp.ToolCalls),
 			"content.preview", utf8util.Ellipsis(resp.Content, 50))

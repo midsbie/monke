@@ -16,24 +16,25 @@ type ChunkThrottler struct {
 
 	buffer   strings.Builder
 	lastEmit time.Time
-	usage    *types.TokenUsage
+	usage    types.TokenUsage
 }
 
 // NewChunkThrottler creates a throttler that emits at most hz times per second.
-func NewChunkThrottler(pub EventPublisher, hz int, usage *types.TokenUsage) *ChunkThrottler {
+func NewChunkThrottler(pub EventPublisher, hz int) *ChunkThrottler {
 	return &ChunkThrottler{
 		pub:      pub,
 		interval: time.Second / time.Duration(hz),
-		usage:    usage,
 	}
 }
 
 // Add buffers text and emits if the interval has elapsed.
 // Returns false if emission was cancelled.
-func (t *ChunkThrottler) Add(ctx context.Context, text string) bool {
+func (t *ChunkThrottler) Add(ctx context.Context, text string, usage types.TokenUsage) bool {
 	if text != "" {
 		t.buffer.WriteString(text)
 	}
+
+	t.usage.Add(&usage)
 
 	if time.Since(t.lastEmit) < t.interval {
 		return true
@@ -60,6 +61,5 @@ func (t *ChunkThrottler) emit(ctx context.Context) bool {
 	text := t.buffer.String()
 	t.buffer.Reset()
 	t.lastEmit = time.Now()
-
-	return sendEvent(ctx, t.pub, events.NewAssistantChunk(text, t.usage))
+	return sendEvent(ctx, t.pub, events.NewAssistantChunk(text, &t.usage))
 }
