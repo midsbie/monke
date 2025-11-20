@@ -21,12 +21,12 @@ type ExecutionContext struct {
 
 // ToolSuccess represents a successful tool execution.
 type ToolSuccess struct {
+	Summary       string
+	Format        types.ContentFormat
 	Content       string
 	IsTerminating bool
-	Summary       string
 	Usage         *types.TokenUsage
 	Metrics       map[string]int
-	Format        types.ContentFormat
 }
 
 func (ToolSuccess) toolResult() {}

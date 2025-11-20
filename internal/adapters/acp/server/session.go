@@ -70,7 +70,9 @@ eventloop:
 				break eventloop
 			}
 
-			logger.Debug("Received agent event", "event", ev)
+			logger.Debug("Received agent event",
+				"type", fmt.Sprintf("%T", ev),
+				"event", ev)
 
 			// Handle the event by sending an ACP update, continuing to process other
 			// events even if handling fails.
