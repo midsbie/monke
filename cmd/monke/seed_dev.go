@@ -20,6 +20,7 @@ var seededEvents = map[string]func(TranscriptModel){
 	"default":  seedEventsDefault,
 	"twoturns": seedEventsTwoTurns,
 	"markdown": seedEventsMarkdown,
+	"think":    seedEventsThink,
 }
 
 // initSeedEvents checks for seed mode and sends events if configured
@@ -231,9 +232,9 @@ func seedEventsWithError(proj TranscriptModel) {
 		"The model failed to generate a response.",
 		"The provider rejected the request due to an invalid tool message sequence.",
 		map[string]string{
-			"provider":        "openai",
-			"model":           "gpt-4.1",
-			"http_status":     "400",
+			"provider":         "openai",
+			"model":            "gpt-4.1",
+			"http_status":      "400",
 			"provider_message": "Messages with role 'tool' must be a response to a preceding message with 'tool_calls'.",
 		},
 	))
@@ -447,6 +448,98 @@ func seedEventsDefault(proj TranscriptModel) {
 
 	text3h := "The architecture allows for multiple client types (TUI, CLI, web) to connect to a single daemon."
 	apply(proj, events.NewAssistantChunk(text3h, usage.addChunk(len(text3h))))
+	maybeSleep()
+
+	// Turn end
+	apply(proj, events.NewTurnEnd(types.StopReasonEndTurn))
+}
+
+// seedEventsThink demonstrates a turn where the agent uses the THINK tool
+// to perform structured reasoning with markdown output.
+func seedEventsThink(proj TranscriptModel) {
+	usage := &usageTracker{}
+
+	// Turn begin
+	apply(proj, events.NewTurnBegin())
+	maybeSleep()
+
+	// Round 1: user asks for a complex plan.
+	u1 := "Please design a step-by-step plan to migrate this codebase to use a dedicated reasoning model for complex tasks. Use the THINK tool if it helps."
+	apply(proj, events.NewUserText(u1))
+	maybeSleep()
+
+	a1 := "This is a complex architectural question. I'll use the THINK tool to reason through the migration plan before I propose concrete steps."
+	apply(proj, events.NewAssistantChunk(a1, usage.addChunk(len(a1))))
+	maybeSleep()
+
+	// THINK tool call start
+	p := strings.Join([]string{
+		"I'd like your **best** plan for introducing a dedicated reasoning model into this codebase.",
+		"",
+		"### Requirements",
+		"- Use a separate reasoning model for complex, multi-step tasks.",
+		"- Keep the existing agent responsible for tool calling and transcript management.",
+		"- Minimize invasive changes to the TUI and adapters.",
+		"",
+		"### Considerations",
+		"- Where should configuration for the reasoning model live?",
+		"- How will THINK receive the full conversation context?",
+		"- How should token usage from THINK be tracked and surfaced in the UI?",
+		"",
+		"Please:",
+		"1. Use the `THINK` tool to analyze the problem in depth.",
+		"2. Return a clear, step-by-step migration plan with headings and bullet lists.",
+	}, "\n")
+	p = "Use THINK to analyze how to introduce a dedicated reasoning model for complex tasks, including configuration, wiring, and safety considerations."
+	apply(proj, events.NewToolCallStart("corr-think-001", "Think", p))
+	maybeSleep()
+
+	// THINK tool result with markdown output and ContentFormatMarkdown.
+	thinkOutput := strings.Join([]string{
+		"# Reasoning plan for THINK integration",
+		"",
+		"## Goals",
+		"- Introduce a dedicated reasoning model for complex tasks.",
+		"- Keep the main agent responsible for tool-calling and transcript management.",
+		"- Avoid duplicating context assembly logic across tools.",
+		"",
+		"## Key steps",
+		"1. **Configuration:** Add a `reasoning_model` field to defaults and ensure it resolves to a configured model entry.",
+		"2. **Model clients:** Instantiate a separate model client for reasoning, or reuse the primary client when appropriate.",
+		"3. **THINK tool:** Implement a `ContextualProvider` that receives the full conversation context and a focused prompt.",
+		"4. **Context sanitization:** Strip tool-calling metadata and convert tool results into plain user context for the reasoning model.",
+		"5. **Token usage accounting:** Fold THINK's token usage into the main turn usage so the UI shows accurate totals.",
+		"6. **Rendering:** Mark THINK output as markdown so the TUI renders structured plans and code blocks clearly.",
+		"",
+		"## Risks and mitigations",
+		"- **Risk:** Orphaned tool messages breaking provider invariants.",
+		"  - *Mitigation:* Ensure `validateAndRepair` runs only at the start of a round, not before executing current tools.",
+		"- **Risk:** Overuse of THINK increasing latency and cost.",
+		"  - *Mitigation:* Encourage the agent to invoke THINK only for genuinely complex, multi-step reasoning tasks.",
+		"",
+		"## Recommendation",
+		"Use the THINK tool early in complex tasks to generate a concrete plan, then execute that plan with the regular toolset. This keeps reasoning and acting clearly separated.",
+	}, "\n")
+
+	apply(proj, events.NewToolResult(
+		"corr-think-001",
+		"Think",
+		thinkOutput,
+		250*time.Millisecond,
+		"Generated reasoning model plan for THINK integration",
+		map[string]int{"tokens_input": 800, "tokens_output": 250},
+		types.ContentFormatMarkdown,
+		true,
+	))
+	maybeSleep()
+
+	// Assistant follows up using the THINK-generated plan.
+	a2 := "Based on the THINK tool's reasoning, I'll now summarize the migration plan and highlight the most important steps for you. "
+	apply(proj, events.NewAssistantChunk(a2, usage.addChunk(len(a2))))
+	maybeSleep()
+
+	a3 := "In short: configure a separate reasoning model, wire it into the daemon, expose THINK as a context-aware tool that sees the full conversation, and render its markdown output so plans and code blocks are easy to read. Then, reserve THINK for complex planning and analysis tasks."
+	apply(proj, events.NewAssistantChunk(a3, usage.addChunk(len(a3))))
 	maybeSleep()
 
 	// Turn end
