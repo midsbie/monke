@@ -87,14 +87,17 @@ func (t *turnRunner) run() (*Response, error) {
 		r := newTurnRound(t, bl, round)
 
 		r.log.Debug("context.assemble.begin")
-		msgs, err := t.a.assembleContext()
+		msgs, metrics, err := t.a.assembleContext()
 		if err != nil {
 			r.log.Error("context.assemble.error", "error", err)
 			r.fail(err)
 			break
 		}
 
-		r.log.Debug("context.assemble.end")
+		r.log.Debug("context.assemble.end",
+			"duration", metrics.Duration,
+			"total_messages", metrics.TotalMessages,
+			"by_role", metrics.ByRole)
 		dumpMessages(r.log, msgs)
 
 		// Model streaming call with timeout
@@ -184,9 +187,7 @@ func (t *turnRunner) run() (*Response, error) {
 		}
 
 		r.log.Info("model.stream.end",
-			"tokens.input", ru.Input,
-			"tokens.cached", ru.Cached,
-			"tokens.output", ru.Output,
+			"usage", ru,
 			"content.chars", len(resp.Content),
 			"tool.calls", len(resp.ToolCalls),
 			"content.preview", utf8util.Ellipsis(resp.Content, 50))
@@ -224,12 +225,7 @@ func (t *turnRunner) run() (*Response, error) {
 	}
 
 	_ = sendEvent(t.ctx, t.pub, events.NewTurnEnd(t.stopReason))
-	bl.Info("turn.end",
-		"stop.reason", t.stopReason.String(),
-		"tokens.input", t.usage.Input,
-		"tokens.cached", t.usage.Cached,
-		"tokens.output", t.usage.Output)
-
+	bl.Info("turn.end", "stop.reason", t.stopReason.String(), "usage", t.usage)
 	return &Response{StopReason: t.stopReason, Usage: t.usage}, t.err
 }
 
@@ -277,6 +273,11 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				continue
 			}
 
+			counters := countMessagesByRole(msgs)
+			callLogger.Debug("tool.context.attached",
+				"context_messages", len(msgs),
+				"by_role", counters)
+
 			call = call.WithExecutionContext(&tools.ExecutionContext{Messages: msgs})
 		}
 
@@ -308,15 +309,14 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			continue
 		}
 
+		// Log authorization attempt for audit trail
+		callLogger.Info("tool.auth.result", "result", authResult)
+
 		switch authResult.Status {
 		case ToolAuthApproved:
 			if !sendEvent(t.ctx, t.pub, toolStartEvent(call, permissionText)) {
 				return true
 			}
-
-			// Execute the authorized tool
-			callLogger.Info("tool.auth.approved", "auth.status", "approved")
-			callLogger.Info("tool.exec.start")
 
 			var entry *chat.Entry
 			var ev events.ToolResultEvent
@@ -369,8 +369,6 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			}
 
 		case ToolAuthDeniedByUser:
-			callLogger.Info("tool.auth.denied", "auth.status", "denied", "auth.reason", authResult.Reason)
-
 			entry := makeToolErrorEntry(call, "denied_by_user", authResult.Reason)
 			t.a.appendEntry(entry)
 			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
@@ -378,11 +376,6 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			}
 
 		case ToolAuthDeniedPrepError:
-			callLogger.Error("tool.auth.error",
-				"error", authResult.Err,
-				"auth.status", "error",
-				"auth.reason", authResult.Reason)
-
 			entry := makeToolErrorEntry(call, "input_error", authResult.Reason)
 			t.a.appendEntry(entry)
 			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
@@ -390,8 +383,6 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			}
 
 		default:
-			callLogger.Warn("tool.auth.unknown_status", "auth.status_code", int(authResult.Status))
-
 			entry := makeToolErrorEntry(call, "denied_unknown_status", "unknown tool authorization status")
 			t.a.appendEntry(entry)
 			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {

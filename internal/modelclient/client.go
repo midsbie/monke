@@ -101,6 +101,16 @@ func (c *client) Stream(ctx context.Context, messages []*schema.Message, tools [
 	reader, err := c.chatModel.Stream(streamCtx, messages, opts...)
 	if err != nil {
 		cancel()
+
+		attrs := []slog.Attr{
+			slog.Any("error", err),
+			slog.Int("message_count", len(messages)),
+			slog.Int("tool_count", len(tools)),
+			slog.Duration("timeout", c.timeout),
+			slog.Bool("timeout_exceeded", streamCtx.Err() == context.DeadlineExceeded),
+		}
+
+		slog.LogAttrs(context.Background(), slog.LevelError, "Model stream failed", attrs...)
 		return nil, err
 	}
 

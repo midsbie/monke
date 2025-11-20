@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/midsbie/monke/internal/tools"
+	"github.com/midsbie/monke/internal/utf8util"
 )
 
 // ToolAuthStatus is the single source of truth.
@@ -29,6 +31,11 @@ func (s ToolAuthStatus) String() string {
 	}
 }
 
+// LogValue implements slog.LogValuer for structured logging.
+func (s ToolAuthStatus) LogValue() slog.Value {
+	return slog.StringValue(s.String())
+}
+
 type AuthorizationResult struct {
 	Status ToolAuthStatus
 	Reason string // human-readable, for logs/UI
@@ -40,6 +47,21 @@ type AuthorizationResult struct {
 
 func (r AuthorizationResult) IsApproved() bool { return r.Status == ToolAuthApproved }
 func (r AuthorizationResult) IsDenied() bool   { return !r.IsApproved() }
+
+// LogValue implements slog.LogValuer for structured logging.
+func (r AuthorizationResult) LogValue() slog.Value {
+	attrs := []slog.Attr{
+		slog.Any("status", r.Status),
+	}
+	if r.Reason != "" {
+		attrs = append(attrs, slog.String("reason", utf8util.Ellipsis(r.Reason, 100)))
+	}
+	if r.Err != nil {
+		attrs = append(attrs, slog.Any("error", r.Err))
+	}
+	attrs = append(attrs, slog.Bool("remember", r.Remember))
+	return slog.GroupValue(attrs...)
+}
 
 // Authorizer defines the interface for tool authorization decisions
 type Authorizer interface {

@@ -144,7 +144,9 @@ func runPreCommand(cmd *cobra.Command, args []string) (err error) {
 		return fmt.Errorf("no configuration loaded")
 	}
 	conf = *c
-	slog.Info("Configuration loaded")
+	slog.Info("Configuration loaded",
+		"models", len(conf.Models),
+		"default_model", conf.Defaults.Model)
 
 	promptsDir := os.Getenv("MONKE_PROMPTS_DIR")
 	if conf.Defaults.PromptsDir != "" {

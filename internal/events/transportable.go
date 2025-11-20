@@ -33,10 +33,7 @@ func (e AssistantChunkEvent) LogValue() slog.Value {
 	if e.Meta != nil && e.Meta.Usage != nil {
 		u := e.Meta.Usage
 		if u.Input > 0 || u.Output > 0 {
-			attrs = append(attrs,
-				slog.Int("usage.input", u.Input),
-				slog.Int("usage.output", u.Output),
-			)
+			attrs = append(attrs, slog.Any("usage", *u))
 		}
 	}
 	return slog.GroupValue(attrs...)

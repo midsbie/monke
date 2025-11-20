@@ -44,6 +44,20 @@ type Response struct {
 	Usage      types.TokenUsage
 }
 
+// RepairMetrics captures validation/repair results
+type RepairMetrics struct {
+	MessagesScanned int
+	RepairCount     int
+	Duration        time.Duration
+}
+
+// ContextMetrics captures context assembly results
+type ContextMetrics struct {
+	TotalMessages int
+	ByRole        types.MessageCounters
+	Duration      time.Duration
+}
+
 // Stream handle allowing consumers to range over events and wait for a final summary
 type Stream struct {
 	cancel context.CancelFunc
@@ -142,11 +156,22 @@ func (a *Agent) StreamWithToolExecution(ctx context.Context, userText string, au
 
 // assembleContext validates/repairs transcript invariants and returns the full message context.
 // This should be called before sending context to the model.
-func (a *Agent) assembleContext() ([]*schema.Message, error) {
-	// Must be called _before_ assembling context
-	a.validateAndRepair()
+func (a *Agent) assembleContext() ([]*schema.Message, ContextMetrics, error) {
+	start := time.Now()
 
-	return a.contextMessages()
+	// Must be called _before_ assembling context
+	_ = a.validateAndRepair()
+
+	msgs, err := a.contextMessages()
+	if err != nil {
+		return nil, ContextMetrics{}, err
+	}
+
+	return msgs, ContextMetrics{
+		TotalMessages: len(msgs),
+		ByRole:        countMessagesByRole(msgs),
+		Duration:      time.Since(start),
+	}, nil
 }
 
 // contextMessages returns the full message context without validation/repair.
@@ -168,7 +193,8 @@ func (a *Agent) contextMessages() ([]*schema.Message, error) {
 // validateAndRepair ensures transcript invariants before model calls
 // Scans for assistant messages with tool_calls that lack matching tool results
 // and synthesizes error tool messages for any missing tool_call_ids
-func (a *Agent) validateAndRepair() {
+func (a *Agent) validateAndRepair() RepairMetrics {
+	start := time.Now()
 	msgs := a.store.Context()
 	toolCallsSeen := make(map[string]bool)
 
@@ -224,6 +250,12 @@ func (a *Agent) validateAndRepair() {
 			slog.Error("Failed to append repair fixups to store", "error", err)
 		}
 	}
+
+	return RepairMetrics{
+		MessagesScanned: len(msgs),
+		RepairCount:     len(fixups),
+		Duration:        time.Since(start),
+	}
 }
 
 // appendEntry appends a message entry to the store.
@@ -275,6 +307,22 @@ func makeToolEntryFromRaw(toolCallID, toolName, content string, terminating bool
 		Message: schemaMsg,
 		Meta:    meta,
 	}
+}
+
+// countMessagesByRole returns message counts by role
+func countMessagesByRole(msgs []*schema.Message) types.MessageCounters {
+	var counters types.MessageCounters
+	for _, msg := range msgs {
+		switch msg.Role {
+		case schema.User:
+			counters.User++
+		case schema.Assistant:
+			counters.Assistant++
+		case schema.Tool:
+			counters.Tools++
+		}
+	}
+	return counters
 }
 
 // resolveSystemPrompt resolves the system prompt from config
