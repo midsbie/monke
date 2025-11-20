@@ -105,7 +105,6 @@ func (u *AppUI) Run(ctx context.Context) error {
 		<-ctx.Done()
 		u.Close()
 	}()
-
 	go func() {
 		r := NewTranscriptRenderer()
 
@@ -146,9 +145,11 @@ func (u *AppUI) Run(ctx context.Context) error {
 			// By printing directly from this goroutine via Program.Printf, we avoid
 			// execBatchMsg concurrency.  Printing is serialized through the program’s
 			// message/output handling, which removes the rare out-of-order rendering
-			// observed when spamming inputs.
+			// observed when spamming inputs.  We also strip trailing whitespace from
+			// each line to avoid Glamour/Lipgloss right-padding producing lines that
+			// exceed the terminal width and desynchronize Bubble Tea’s renderer.
 			if s != "" {
-				u.p.Printf("%s", s)
+				u.p.Printf("%s", sanitizeHistoryLines(s))
 			}
 		}
 	}()
@@ -168,6 +169,23 @@ func (u *AppUI) Events() *eventSink { return u.sink }
 
 // Intents returns a channel of user intents emitted by the TUI.
 func (u *AppUI) Intents() <-chan Intent { return u.intents }
+
+// sanitizeHistoryLines normalizes history output before printing via Program.Printf.
+// Glamour and Lipgloss frequently pad lines with trailing spaces to a fixed width; Bubble Tea does
+// not truncate printLineMessage content to the terminal width, so those padded lines can wrap
+// unexpectedly and visually corrupt the TUI.  By stripping trailing horizontal whitespace per line
+// we keep the logical and physical line counts in sync without altering layout semantics.
+func sanitizeHistoryLines(s string) string {
+	if s == "" {
+		return s
+	}
+
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	return strings.Join(lines, "\n")
+}
 
 // eventSink implements Events by forwarding to program via message helpers.
 type eventSink struct{ p *tea.Program }
