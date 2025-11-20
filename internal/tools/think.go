@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/modelclient"
+	"github.com/midsbie/monke/internal/types"
 )
 
 var (
@@ -25,38 +26,55 @@ func NewThinkTool(model modelclient.ModelClient) *ThinkTool {
 	return &ThinkTool{
 		model: model,
 		toolInfo: makeToolInfo("THINK", `
-Invoke a dedicated high-capability reasoning model to perform careful thinking before you continue
-acting.
+Invoke a dedicated reasoning model to plan and think through the task before you take concrete
+actions.
+
+Purpose:
+- Act as your internal planning and analysis layer.
+- Produce a step-by-step approach, tradeoff analysis, or investigation strategy that you then
+  execute with other tools and messages.
+- Improve solution quality, safety, and coverage before you start editing code or running commands.
 
 Behavior:
-- Uses a separate reasoning-focused model that may be slower and more expensive but better at deep
-  analysis and long-horizon planning.
-- Receives the full context of the current turn from the agent (system, user, assistant, and tool
-  messages) and sends it, together with your prompt, to the reasoning model.
-- Returns only plain text; no tools are available to the reasoning model itself.
-- You should treat the response as your own internal scratchpad: summarize, refine, and then decide
-  which concrete tools or messages to use next.
+- Uses a separate reasoning-focused model optimized for deep analysis and planning.
+- Receives the full context of the current conversation (system, user, assistant, and tool messages)
+  plus your THINK prompt.
+- Returns plain text only; no tools are available to the reasoning model itself.
+- Treat the response as internal scratchpad: summarize and refine it, and then decide which concrete
+  tools or messages to use. Do not expose raw THINK output directly to the user.
 
-Use When:
-- The task requires multi-step planning, architecture or API design, or understanding a
-  large/unfamiliar codebase.
-- You feel uncertain about the safest or most robust approach, or need to compare several options
-  before acting.
-- You need to design an algorithm, migration, or refactor, or to deeply analyze a bug, performance
-  issue, or complex diff.
+When to call THINK (default for non-trivial work):
+- At the start of any task that is more than a single obvious reply or one local edit.
+- When you expect multiple steps, multiple tools, or changes across several files or systems.
+- When requirements, constraints, or safety concerns are unclear or have important edge cases.
+- When debugging non-trivial behavior, refactoring, or designing a feature where you need a plan.
 
-Avoid When:
-- The answer is straightforward, local, or already clear from existing context.
-- You only need to read/edit files, search, or run a concrete command; use the specialized
-  filesystem/search/command tools instead.
+When you can skip THINK:
+- When the answer is a short, direct response you can give immediately with high confidence.
+- When there isn't enough context in the transcript.
+- When you need a simple, clearly understood local operation (e.g., a small, isolated edit or
+  straightforward command).
+- When you are still executing a recent THINK plan and nothing significant about the task has
+  changed.
 
-Guidelines:
-- Prefer calling THINK once near the start of a complex task to produce a concrete, step-by-step
-  plan, and again only if requirements or context change significantly.
-- In "prompt", clearly state the goal, constraints, and the exact kind of output you want (plan,
-  tradeoff analysis, risk assessment, etc.).`,
+Examples of good THINK usage:
+- Planning your approach before starting a multi-step implementation or migration.
+- Validating your understanding of requirements or hidden constraints before coding.
+- Exploring edge cases, failure modes, or potential regressions before making changes.
+- Designing algorithms, solution structures, or architectural approaches.
+- Analyzing tradeoffs between different implementation options.
+- Debugging complex issues or unexpected behavior across components.
+- Reviewing work for completeness and correctness before finalizing.
+
+Usage pattern:
+- Call THINK once near the beginning of a non-trivial task to get a concrete plan or analysis.
+- Use clear, specific prompts that state your goal and the kind of reasoning you want (plan,
+  tradeoffs, risk analysis, investigation strategy, etc.).
+- Execute the plan using normal tools and messages, adapting as needed.
+- Call THINK again only when context or requirements change enough that the existing plan is no
+  longer reliable.`,
 			map[string]*schema.ParameterInfo{
-				"prompt": str("Clear, direct instruction or question describing what you want the reasoning model to figure out (for example: plan, design, investigation strategy, or tradeoff analysis).", true),
+				"prompt": str("Clear, direct instruction or question describing what you want the reasoning model to figure out.", true),
 			},
 			nil,
 		),
