@@ -92,13 +92,6 @@ var (
 	styleOptionActive = styleOption.Bold(true).Background(cInfo).Foreground(cOnInfo)
 	styleOptionStatus = lipgloss.NewStyle().Foreground(cInfo)
 
-	// Modal
-	styleModalFrame = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder(), true).
-			BorderForeground(lipgloss.Color("6")).
-			Padding(0, 1)
-	styleModalTitle = lipgloss.NewStyle().Bold(true)
-
 	// Key token style
 	styleKey       = lipgloss.NewStyle().Foreground(cInfo).Bold(true)
 	styleHint      = lipgloss.NewStyle().Foreground(cInfo)
