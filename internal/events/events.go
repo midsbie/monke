@@ -2,9 +2,11 @@ package events
 
 import (
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/midsbie/monke/internal/types"
+	"github.com/midsbie/monke/internal/utf8util"
 )
 
 // ErrBusClosed is returned when attempting to publish to a closed or nil bus.
@@ -40,6 +42,13 @@ func NewTurnEnd(StopReason types.StopReason) TurnEndEvent {
 
 func (TurnEndEvent) event() {}
 
+// LogValue implements slog.LogValuer to provide concise log output.
+func (e TurnEndEvent) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("stop_reason", e.StopReason.String()),
+	)
+}
+
 // SystemEvent is a UI-facing informational message (non-error).
 type SystemEvent struct {
 	At   time.Time
@@ -48,6 +57,13 @@ type SystemEvent struct {
 
 func (SystemEvent) event()  {}
 func (SystemEvent) always() {}
+
+// LogValue implements slog.LogValuer to provide concise log output.
+func (e SystemEvent) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("text", utf8util.Ellipsis(e.Text, 100)),
+	)
+}
 
 // NewSystem constructs a SystemEvent at the current time.
 func NewSystem(text string) SystemEvent {
@@ -62,6 +78,13 @@ type UserTextEvent struct {
 
 func (UserTextEvent) event()  {}
 func (UserTextEvent) always() {}
+
+// LogValue implements slog.LogValuer to provide concise log output.
+func (e UserTextEvent) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("text", utf8util.Ellipsis(e.Text, 100)),
+	)
+}
 
 // NewUserText constructs a UserTextEvent at the current time.
 func NewUserText(text string) UserTextEvent {
@@ -89,6 +112,18 @@ type ErrorEvent struct {
 
 func (ErrorEvent) event()  {}
 func (ErrorEvent) always() {}
+
+// LogValue implements slog.LogValuer to provide concise log output.
+func (e ErrorEvent) LogValue() slog.Value {
+	attrs := []slog.Attr{
+		slog.String("code", string(e.Code)),
+		slog.String("message", e.Message),
+	}
+	if len(e.Details) > 0 {
+		attrs = append(attrs, slog.Any("details", e.Details))
+	}
+	return slog.GroupValue(attrs...)
+}
 
 // NewError constructs an ErrorEvent.
 func NewError(code ErrorCode, message string, details map[string]string) ErrorEvent {
