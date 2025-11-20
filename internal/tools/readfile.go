@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 	utf8util "github.com/midsbie/monke/internal/utf8util"
 	"github.com/midsbie/monke/internal/workspace"
 )
@@ -127,6 +128,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) ToolResult {
 			IsTerminating: false,
 			Summary:       summary,
 			Metrics:       map[string]int{"lines": lines},
+			DisplayMode:   types.ToolDisplaySummaryWithSnippet,
 		}
 	}
 
@@ -147,6 +149,7 @@ func (t *ReadFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"lines": lines},
+		DisplayMode:   types.ToolDisplaySummaryOnly,
 	}
 }
 

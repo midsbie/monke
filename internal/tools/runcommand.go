@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/execx"
 )
@@ -234,6 +235,7 @@ func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"exit_code": 0},
+		DisplayMode:   types.ToolDisplaySummaryWithSnippet,
 	}
 }
 

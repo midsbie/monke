@@ -215,7 +215,7 @@ func seedEventsWithError(proj TranscriptModel) {
 
 	apply(proj, events.NewToolCallStart("corr-004", "Find files", "find . -type f -name '*config*'"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-004", "Find files", "", 89*time.Millisecond, "Found 3 files", map[string]int{"files": 3}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-004", "Find files", "", 89*time.Millisecond, "Found 3 files", map[string]int{"files": 3}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	// Round 3
@@ -312,13 +312,13 @@ func seedEventsComplex(proj TranscriptModel) {
 	// Run a command
 	apply(proj, events.NewToolCallStart("corr-005.0", "Run command", "ls -lah"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-005.0", "Run command", "drwxrwxr-x   4 4.0K Oct 15 10:22 cmd\n-rw-rw-r--   1 6.5K Oct  7 20:49 copilot-debug.el\n-rw-rw-r--   1 3.5K Oct 19 10:23 EMACS.md\n-rw-rw-r--   1   53 Sep 25 15:30 .env\n-rw-rw-r--   1   18 Sep 25 23:59 .env.example", 38*time.Millisecond, "", map[string]int{"lines": 50}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-005.0", "Run command", "drwxrwxr-x   4 4.0K Oct 15 10:22 cmd\n-rw-rw-r--   1 6.5K Oct  7 20:49 copilot-debug.el\n-rw-rw-r--   1 3.5K Oct 19 10:23 EMACS.md\n-rw-rw-r--   1   53 Sep 25 15:30 .env\n-rw-rw-r--   1   18 Sep 25 23:59 .env.example", 38*time.Millisecond, "", map[string]int{"lines": 50}, types.ContentFormatPlain, true, types.ToolDisplayFull))
 	maybeSleep()
 
 	// Read the file with line window
 	apply(proj, events.NewToolCallStart("corr-005", "Read file", "sed -n '100,150p' internal/agent/agent.go"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-005", "Read file", "", 38*time.Millisecond, "Read 50 lines from internal/agent/agent.go (window around line 125)", map[string]int{"lines": 50}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-005", "Read file", "", 38*time.Millisecond, "Read 50 lines from internal/agent/agent.go (window around line 125)", map[string]int{"lines": 50}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	// Round 2: analyze and search
@@ -329,12 +329,12 @@ func seedEventsComplex(proj TranscriptModel) {
 	// Search for patterns with GREP_REPO
 	apply(proj, events.NewToolCallStart("corr-006.1", "Grep repository", "rg -n --color never -i -m 1000 -- func.*StreamWithToolExecution internal/"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-006.1", "Grep repository", "", 156*time.Millisecond, "Found 3 matches", map[string]int{"matches": 3}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-006.1", "Grep repository", "", 156*time.Millisecond, "Found 3 matches", map[string]int{"matches": 3}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	apply(proj, events.NewToolCallStart("corr-006.2", "Find files", "find internal/agent -type f -name *.go"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-006.2", "Find files", "", 67*time.Millisecond, "Found 6 files", map[string]int{"files": 6}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-006.2", "Find files", "", 67*time.Millisecond, "Found 6 files", map[string]int{"files": 6}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	// Round 3: list files
@@ -344,7 +344,7 @@ func seedEventsComplex(proj TranscriptModel) {
 
 	apply(proj, events.NewToolCallStart("corr-007", "Find files", "find pkg -type f -name *.go"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-007", "Find files", "", 67*time.Millisecond, "Found 6 files", map[string]int{"files": 6}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-007", "Find files", "", 67*time.Millisecond, "Found 6 files", map[string]int{"files": 6}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	// Round 4: propose refactoring (chunked response)
@@ -391,7 +391,7 @@ func seedEventsDefault(proj TranscriptModel) {
 	// Tool execution: LIST_DIR
 	apply(proj, events.NewToolCallStart("corr-001", "List directory", "ls -la ."))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-001", "List directory", "", 125*time.Millisecond, "Listed 15 entries", map[string]int{"entries": 15}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-001", "List directory", "", 125*time.Millisecond, "Listed 15 entries", map[string]int{"entries": 15}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	// Round 2: assistant describes and reads config (chunked)
@@ -414,7 +414,7 @@ func seedEventsDefault(proj TranscriptModel) {
 	// Another tool execution: READ_FILE
 	apply(proj, events.NewToolCallStart("corr-002", "Read file", "head -c 32768 go.mod"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-002", "Read file", "", 45*time.Millisecond, "Read 18 lines from go.mod", map[string]int{"lines": 18}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-002", "Read file", "", 45*time.Millisecond, "Read 18 lines from go.mod", map[string]int{"lines": 18}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	// Round 3: final assistant response (chunked)
@@ -530,6 +530,7 @@ func seedEventsThink(proj TranscriptModel) {
 		map[string]int{"tokens_input": 800, "tokens_output": 250},
 		types.ContentFormatMarkdown,
 		true,
+		types.ToolDisplaySummaryOnly,
 	))
 	maybeSleep()
 
@@ -564,7 +565,7 @@ func seedEventsTwoTurns(proj TranscriptModel) {
 
 	apply(proj, events.NewToolCallStart("corr-t1-001", "List directory", "ls -la ."))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-t1-001", "List directory", "", 95*time.Millisecond, "Listed 12 entries", map[string]int{"entries": 12}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-t1-001", "List directory", "", 95*time.Millisecond, "Listed 12 entries", map[string]int{"entries": 12}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	a1b := "Found cmd/, internal/, and pkg/. I'll summarize their roles next."
@@ -587,7 +588,7 @@ func seedEventsTwoTurns(proj TranscriptModel) {
 
 	apply(proj, events.NewToolCallStart("corr-t2-001", "Read file", "head -c 32768 go.mod"))
 	maybeSleep()
-	apply(proj, events.NewToolResult("corr-t2-001", "Read file", "", 41*time.Millisecond, "Read 18 lines from go.mod", map[string]int{"lines": 18}, types.ContentFormatPlain, true))
+	apply(proj, events.NewToolResult("corr-t2-001", "Read file", "", 41*time.Millisecond, "Read 18 lines from go.mod", map[string]int{"lines": 18}, types.ContentFormatPlain, true, types.ToolDisplaySummaryWithSnippet))
 	maybeSleep()
 
 	a2b := "The module appears to be named 'github.com/midsbie/monke'."

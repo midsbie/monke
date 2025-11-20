@@ -41,6 +41,13 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 			opts = append(opts, acp.WithUpdateTitle(e.Summary))
 		}
 		upd := acp.UpdateToolCall(acp.ToolCallId(e.CallID), opts...)
+		// Preserve display mode as tool-local metadata so downstream clients (including
+		// Monke TUI) can render tool output appropriately.
+		if upd.ToolCallUpdate != nil {
+			upd.ToolCallUpdate.Meta = map[string]any{
+				"display_mode": e.DisplayMode.String(),
+			}
+		}
 		return &upd, nil
 
 	default:
@@ -121,6 +128,7 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 
 	output := ExtractToolCallTextContent(tcu.Content)
 	success := *tcu.Status == acp.ToolCallStatusCompleted
+
 	return append(out, events.NewToolResult(
 		string(tcu.ToolCallId), // callID
 		name,
@@ -130,7 +138,28 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 		nil,                      // metrics
 		types.ContentFormatPlain, // format
 		success,
+		toolDisplayModeFromMeta(tcu.Meta),
 	))
+}
+
+// toolDisplayModeFromMeta decodes a ToolDisplayMode hint from an ACP meta payload.
+// Unknown or missing values default to ToolDisplayFull so behavior remains safe.
+func toolDisplayModeFromMeta(meta any) types.ToolDisplayMode {
+	if meta == nil {
+		return types.ToolDisplayFull
+	}
+
+	m, ok := meta.(map[string]any)
+	if !ok {
+		return types.ToolDisplayFull
+	}
+
+	raw, ok := m["display_mode"].(string)
+	if !ok {
+		return types.ToolDisplayFull
+	}
+
+	return types.ToolDisplayModeFromString(raw)
 }
 
 // extractAssistantMeta attempts to decode any meta payload into an AssistantMeta.

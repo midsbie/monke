@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/execx"
 )
@@ -127,6 +128,7 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) ToolResult {
 				IsTerminating: false,
 				Summary:       "No matches found",
 				Metrics:       map[string]int{"matches": 0},
+				DisplayMode:   types.ToolDisplaySummaryOnly,
 			}
 		}
 		return ToolFailure{
@@ -157,6 +159,7 @@ func (t *GrepRepoTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"matches": matches},
+		DisplayMode:   types.ToolDisplaySummaryWithSnippet,
 	}
 }
 

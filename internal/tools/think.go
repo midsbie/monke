@@ -114,6 +114,7 @@ func (t *ThinkTool) RunWithContext(ctx context.Context, args *Args, execCtx *Exe
 		IsTerminating: false,
 		Summary:       "Generated reasoning model response",
 		Usage:         &usage,
+		DisplayMode:   types.ToolDisplayFull, // types.ToolDisplaySummaryOnly,
 	}
 }
 

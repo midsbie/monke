@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/git"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
@@ -182,6 +183,7 @@ func (t *ListDirTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"entries": written},
+		DisplayMode:   types.ToolDisplaySummaryOnly,
 	}
 }
 

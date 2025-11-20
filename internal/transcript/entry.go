@@ -59,6 +59,7 @@ type (
 		Output         string
 		Metrics        map[string]int
 		Format         types.ContentFormat
+		DisplayMode    types.ToolDisplayMode
 		StartAt        time.Time
 		EndAt          time.Time
 	}

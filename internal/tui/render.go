@@ -299,15 +299,41 @@ func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
 	}
 
 	if out := strings.TrimRight(v.Output, "\n"); out != "" {
-		rendered := out
-		if r.asstMarkdownRenderer != nil {
-			if md, err := r.asstMarkdownRenderer.Render(out); err == nil {
-				rendered = md
-			} else {
-				slog.Debug("Tool markdown rendering failed, falling back to plain text", "error", err)
-			}
+		mode := v.DisplayMode
+		if mode == 0 {
+			mode = types.ToolDisplayFull
 		}
-		sb.Write(styleToolOutput.Render(rendered))
+
+		switch mode {
+		case types.ToolDisplaySummaryOnly:
+			// Do not render tool output; header and summary are sufficient.
+		case types.ToolDisplaySummaryWithSnippet:
+			snippet := snippetLines(out, maxToolSnippetLines)
+			if snippet != "" {
+				rendered := snippet
+				if r.asstMarkdownRenderer != nil && v.Format == types.ContentFormatMarkdown {
+					if md, err := r.asstMarkdownRenderer.Render(snippet); err == nil {
+						rendered = md
+					} else {
+						slog.Debug("Tool markdown rendering failed, falling back to plain text", "error", err)
+					}
+				}
+				sb.Write(styleToolOutput.Render(rendered))
+			}
+		case types.ToolDisplayFull:
+			fallthrough
+		default:
+			display := truncateLines(out, maxToolFullLines)
+			rendered := display
+			if r.asstMarkdownRenderer != nil && v.Format == types.ContentFormatMarkdown {
+				if md, err := r.asstMarkdownRenderer.Render(display); err == nil {
+					rendered = md
+				} else {
+					slog.Debug("Tool markdown rendering failed, falling back to plain text", "error", err)
+				}
+			}
+			sb.Write(styleToolOutput.Render(rendered))
+		}
 	}
 
 	return sb.String()
@@ -373,4 +399,37 @@ func normalizeAssistantContent(s string) string {
 	}
 
 	return buf.String()
+}
+
+const (
+	maxToolSnippetLines = 10
+	maxToolFullLines    = 200
+)
+
+func snippetLines(s string, max int) string {
+	if max <= 0 || s == "" {
+		return ""
+	}
+
+	lines := strings.Split(s, "\n")
+	if len(lines) <= max {
+		return s
+	}
+
+	hidden := len(lines) - max
+	snippet := strings.Join(lines[:max], "\n")
+	return snippet + fmt.Sprintf("\n\n… (output truncated; %d more lines hidden)", hidden)
+}
+
+func truncateLines(s string, max int) string {
+	if max <= 0 || s == "" {
+		return ""
+	}
+
+	lines := strings.Split(s, "\n")
+	if len(lines) <= max {
+		return s
+	}
+
+	return strings.Join(lines[:max], "\n") + "\n\n… (output truncated)"
 }

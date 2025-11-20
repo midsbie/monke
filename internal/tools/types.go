@@ -26,6 +26,10 @@ type ToolSuccess struct {
 	IsTerminating bool
 	Usage         *types.TokenUsage
 	Metrics       map[string]int
+
+	// DisplayMode controls how the tool output should be rendered in the UI.
+	// The transcript always records full Content; DisplayMode is advisory.
+	DisplayMode types.ToolDisplayMode
 }
 
 func (ToolSuccess) toolResult() {}

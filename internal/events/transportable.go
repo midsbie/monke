@@ -101,15 +101,17 @@ func NewToolCallStart(callID, name, permissionText string) ToolCallStartEvent {
 
 // ToolResultEvent contains the result of a tool execution.
 type ToolResultEvent struct {
-	At       time.Time
-	CallID   string
-	Name     string
-	Success  bool
-	Output   string
-	Summary  string
-	Metrics  map[string]int
-	Format   types.ContentFormat
-	Duration time.Duration
+	At      time.Time
+	CallID  string
+	Name    string
+	Success bool
+	Output  string
+	Summary string
+	Metrics map[string]int
+	Format  types.ContentFormat
+	// DisplayMode is advisory UI metadata; it does not affect transport.
+	DisplayMode types.ToolDisplayMode
+	Duration    time.Duration
 }
 
 func (ToolResultEvent) event()         {}
@@ -130,20 +132,27 @@ func (e ToolResultEvent) LogValue() slog.Value {
 	if e.Format != "" && e.Format != types.ContentFormatPlain {
 		attrs = append(attrs, slog.String("format", string(e.Format)))
 	}
+	if e.DisplayMode != types.ToolDisplayFull {
+		attrs = append(attrs, slog.Any("display_mode", e.DisplayMode))
+	}
 	return slog.GroupValue(attrs...)
 }
 
 // NewToolResult constructs a ToolResultEvent.
-func NewToolResult(callID, name string, output string, dur time.Duration, summary string, metrics map[string]int, format types.ContentFormat, success bool) ToolResultEvent {
+func NewToolResult(callID, name string, output string, dur time.Duration, summary string, metrics map[string]int, format types.ContentFormat, success bool, displayMode types.ToolDisplayMode) ToolResultEvent {
+	if displayMode == 0 {
+		displayMode = types.ToolDisplayFull
+	}
 	return ToolResultEvent{
-		At:       time.Now(),
-		CallID:   callID,
-		Name:     name,
-		Output:   output,
-		Duration: dur,
-		Summary:  summary,
-		Metrics:  metrics,
-		Format:   format,
-		Success:  success,
+		At:          time.Now(),
+		CallID:      callID,
+		Name:        name,
+		Output:      output,
+		Duration:    dur,
+		Summary:     summary,
+		Metrics:     metrics,
+		Format:      format,
+		Success:     success,
+		DisplayMode: displayMode,
 	}
 }

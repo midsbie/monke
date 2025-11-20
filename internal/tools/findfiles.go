@@ -6,10 +6,12 @@ import (
 	"regexp"
 	"strings"
 
+	"log/slog"
+
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 	"github.com/midsbie/monke/pkg/execx"
-	"log/slog"
 )
 
 // TODO: make configurable
@@ -169,6 +171,7 @@ func (t *FindFilesTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"files": count},
+		DisplayMode:   types.ToolDisplaySummaryWithSnippet,
 	}
 }
 
