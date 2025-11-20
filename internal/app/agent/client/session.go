@@ -2,7 +2,12 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
+	"strings"
 	"time"
 
 	acperrors "github.com/midsbie/monke/internal/adapters/acp/errors"
@@ -78,42 +83,21 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 	// If upstream reported an error or an error stop reason, publish an error message to the
 	// transcript for user visibility.
 	if err != nil || sr == types.StopReasonError {
-		summary := "An error occurred"
-		detail := ""
-		context := map[string]string(nil)
-		code := events.ErrorCodeUnknown
-		source := events.ErrorSourceUpstream
-		if err != nil {
-			// Prefer structured error details when available.
-			if dto, ok := err.(*acperrors.ErrorDTO); ok {
-				if dto.Code != "" {
-					code = events.ErrorCode(dto.Code)
-				}
-				if dto.Source != "" {
-					source = events.ErrorSource(dto.Source)
-				}
-				if dto.Summary != "" {
-					summary = dto.Summary
-				} else {
-					summary = dto.Error()
-				}
-				detail = dto.Detail
-				if len(dto.Context) > 0 {
-					context = make(map[string]string, len(dto.Context))
-					for k, v := range dto.Context {
-						context[k] = v
-					}
-				}
-			} else {
-				summary = err.Error()
+		// Treat local context cancellation as a cancelled turn rather than an error.
+		if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			if sr == types.StopReasonNone {
+				sr = types.StopReasonCancelled
 			}
-		}
-		if perr := s.bus.Publish(events.NewError(code, source, summary, detail, context)); perr != nil {
-			slog.Warn("Failed to publish Error event", "error", perr)
-		}
-		// Normalize stop reason when error path
-		if sr != types.StopReasonCancelled {
-			sr = types.StopReasonError
+		} else {
+			ev := resolveUpstreamError(err)
+			if perr := s.bus.Publish(ev); perr != nil {
+				slog.Warn("Failed to publish Error event", "error", perr)
+			}
+
+			// Normalize stop reason when error path
+			if sr != types.StopReasonCancelled {
+				sr = types.StopReasonError
+			}
 		}
 	}
 
@@ -143,3 +127,97 @@ func (s *session) Bus() EventBus          { return s.bus }
 func (s *session) Files() FilesPort       { return s.filesPort }
 func (s *session) Auth() AuthPort         { return s.authPort }
 func (s *session) Terminal() TerminalPort { return s.termPort }
+
+func resolveUpstreamError(err error) events.ErrorEvent {
+	summary := "An upstream error occurred"
+	detail := ""
+	context := map[string]string(nil)
+	code := events.ErrorCodeUnknown
+	source := events.ErrorSourceUpstream
+
+	// Prefer structured error details when available.
+	if dto, ok := err.(*acperrors.ErrorDTO); ok {
+		if dto.Code != "" {
+			code = events.ErrorCode(dto.Code)
+		}
+		if dto.Source != "" {
+			source = events.ErrorSource(dto.Source)
+		}
+		if dto.Summary != "" {
+			summary = dto.Summary
+		} else {
+			summary = dto.Error()
+		}
+
+		detail = dto.Detail
+		if len(dto.Context) > 0 {
+			context = make(map[string]string, len(dto.Context))
+			maps.Copy(context, dto.Context)
+		}
+	} else {
+		// For non-DTO upstream errors, derive a concise, user-friendly
+		// summary and move the raw error string into detail.
+		summary, detail, context = summarizeUpstreamError(err)
+	}
+
+	return events.NewError(code, source, summary, detail, context)
+}
+
+// summarizeUpstreamError produces a user-friendly summary and detail for raw upstream errors that
+// do not arrive as structured ErrorDTO values.  It is deliberately defensive: when given a non-JSON
+// error string it treats it as detail; when given a JSON object resembling a JSON-RPC error
+// (code/message/data) it extracts those fields into a concise summary and optional detail.
+func summarizeUpstreamError(err error) (summary string, detail string, context map[string]string) {
+	const defaultSummary = "An upstream error occurred"
+
+	if err == nil {
+		return defaultSummary, "", nil
+	}
+
+	raw := strings.TrimSpace(err.Error())
+	if raw == "" {
+		return defaultSummary, "", nil
+	}
+
+	// Attempt to parse a JSON-RPC-style error payload: {"code": ..., "message": "...", "data": ...}
+	type jsonRPCError struct {
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data,omitempty"`
+	}
+
+	var body jsonRPCError
+	if json.Unmarshal([]byte(raw), &body) != nil {
+		// Not JSON; expose the raw string as detail under a generic summary.
+		return defaultSummary, raw, nil
+	}
+
+	summary = defaultSummary
+	if body.Message != "" {
+		if body.Code != 0 {
+			summary = fmt.Sprintf("Upstream error (code %d): %s", body.Code, body.Message)
+		} else {
+			summary = fmt.Sprintf("Upstream error: %s", body.Message)
+		}
+	} else if body.Code != 0 {
+		summary = fmt.Sprintf("Upstream error (code %d)", body.Code)
+	}
+
+	// Try to mine a more specific explanation from the "data" field when present.
+	if len(body.Data) > 0 {
+		var data map[string]any
+		if json.Unmarshal(body.Data, &data) == nil {
+			if msg, ok := data["error"].(string); ok && msg != "" {
+				detail = msg
+			} else if msg, ok := data["message"].(string); ok && msg != "" {
+				detail = msg
+			}
+		}
+	}
+
+	if detail == "" {
+		detail = raw
+	}
+
+	return summary, detail, nil
+}
