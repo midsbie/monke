@@ -76,9 +76,7 @@ func (t *ThinkTool) PermissionText(args *Args) (string, error) {
 		return "Use a dedicated reasoning model to think through a prompt.", nil
 	}
 
-	return fmt.Sprintf(
-		"Use a dedicated reasoning model to think through:\n\n%s",
-		prompt), nil
+	return prompt, nil
 }
 
 func (t *ThinkTool) Run(ctx context.Context, args *Args) ToolResult {
