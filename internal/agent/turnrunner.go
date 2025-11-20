@@ -95,7 +95,7 @@ func (t *turnRunner) run() (*Response, error) {
 		}
 
 		r.log.Debug("context.assemble.end")
-		dumpMessages(r.log, round, msgs)
+		dumpMessages(r.log, msgs)
 
 		// Model streaming call with timeout
 		roundCtx, roundCancel := context.WithTimeout(t.ctx, t.a.timeout)

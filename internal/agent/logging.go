@@ -10,11 +10,12 @@ import (
 
 // dumpMessages logs a debug dump of messages with standardized fields.
 // It will return immediately if Debug logging is not enabled.
-func dumpMessages(logger *slog.Logger, round int, msgs []*schema.Message) {
+func dumpMessages(logger *slog.Logger, msgs []*schema.Message) {
 	if !logger.Enabled(context.Background(), slog.LevelDebug) {
 		return
 	}
-	lg := logger.With("component", "agent.message_dump", "round", round)
+
+	lg := logger.With("phase", "dump")
 	lg.Debug("context.messages.dump.start", "messages.count", len(msgs))
 	for _, m := range msgs {
 		dumpMessage(lg, m)
