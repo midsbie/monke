@@ -65,7 +65,7 @@ var (
 	// Tool line atoms
 	styleToolSection        = lipgloss.NewStyle().Padding(0, 0, 0, 2)
 	styleToolSectionBegin   = styleToolSection.PaddingTop(1)
-	styleToolSectionEnd     = styleToolSection.PaddingTop(1)
+	styleToolSectionEnd     = lipgloss.NewStyle().PaddingTop(1)
 	styleToolName           = lipgloss.NewStyle().Bold(true)
 	styleToolSummary        = lipgloss.NewStyle().Foreground(cInfo)
 	styleToolDuration       = lipgloss.NewStyle().Foreground(cMuted)

@@ -184,6 +184,7 @@ func (c *Chat) buildOverlay() string {
 	if asst, ok := c.transcript.Round().AssistantResponse(); ok {
 		s := strings.TrimSpace(asst)
 		if s != "" {
+			prev = c.transcript.History().Last()
 			ae := transcript.NewAssistant(0, s, time.Now())
 			ov.WriteString(c.renderer.Render(ae, prev))
 			prev = ae
