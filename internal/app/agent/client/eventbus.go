@@ -36,7 +36,6 @@ func newEventBus(capacity int) *eventBus {
 				return
 			}
 
-			slog.Debug("Event bus loop publishing event", "event", ev)
 			bus.ch <- ev
 		}
 	}()
@@ -55,7 +54,6 @@ func (b *eventBus) Publish(ev events.Event) error {
 		slog.Warn("Event enqueued with evictions", "event", ev, "dropped", res.Dropped)
 	}
 
-	slog.Debug("Event enqueued ", "event", ev)
 	return nil
 }
 
