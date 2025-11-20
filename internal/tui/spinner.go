@@ -12,6 +12,13 @@ type Spinner struct {
 
 func NewSpinner() *Spinner {
 	m := &Spinner{}
+	// m.sp.Spinner = spinner.Spinner{
+	// 	Frames: []string{"🙈", "🙉", "🙊", "🙉"},
+	// 	FPS:    time.Second / 3,
+	// }
+	//
+	// Custom spinner above suffers from poor visibility in terminals with dark background;
+	// using stock Dot spinner.
 	m.sp.Spinner = spinner.Dot
 	return m
 }
@@ -34,7 +41,7 @@ func (s *Spinner) Update(msg tea.Msg) (_ *Spinner, cmd tea.Cmd) {
 }
 
 func (s *Spinner) View() string {
-	return s.sp.View() + " Thinking"
+	return s.sp.View() + " Working"
 }
 
 func (s *Spinner) Tick() tea.Msg {
