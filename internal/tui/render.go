@@ -300,16 +300,13 @@ func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
 
 	if out := strings.TrimRight(v.Output, "\n"); out != "" {
 		rendered := out
-		// Render markdown-formatted tool output when requested, reusing the
-		// assistant markdown renderer for consistent styling.
-		if v.Format == types.ContentFormatMarkdown && r.asstMarkdownRenderer != nil {
+		if r.asstMarkdownRenderer != nil {
 			if md, err := r.asstMarkdownRenderer.Render(out); err == nil {
 				rendered = md
 			} else {
 				slog.Debug("Tool markdown rendering failed, falling back to plain text", "error", err)
 			}
 		}
-
 		sb.Write(styleToolOutput.Render(rendered))
 	}
 

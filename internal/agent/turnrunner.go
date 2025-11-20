@@ -334,11 +334,6 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 					"terminating", rr.IsTerminating,
 				}
 				ev = successToolResultEvent(call, entry.Message, duration, rr.Summary, rr.Metrics)
-				// If the tool reported a specific content format, propagate it
-				// through the event so the client can render appropriately.
-				if rr.Format != "" {
-					ev.Format = rr.Format
-				}
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// If the tool reported token usage metrics (for example, THINK),

@@ -22,7 +22,6 @@ type ExecutionContext struct {
 // ToolSuccess represents a successful tool execution.
 type ToolSuccess struct {
 	Summary       string
-	Format        types.ContentFormat
 	Content       string
 	IsTerminating bool
 	Usage         *types.TokenUsage
