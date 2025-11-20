@@ -73,7 +73,7 @@ func (t *ThinkTool) IsSafe() bool               { return true }
 func (t *ThinkTool) PermissionText(args *Args) (string, error) {
 	prompt := strings.TrimSpace(args.String("prompt", ""))
 	if prompt == "" {
-		return "Use a dedicated reasoning model (tools disabled) to think through the prompt.", nil
+		return "Use a dedicated reasoning model to think through a prompt.", nil
 	}
 
 	return fmt.Sprintf(
@@ -99,25 +99,10 @@ func (t *ThinkTool) RunWithContext(ctx context.Context, args *Args, execCtx *Exe
 		return ToolFailure{Err: fmt.Errorf("prompt parameter is required")}
 	}
 
-	// Base messages are the full, assembled conversation context when provided
-	// by the agent; otherwise we fall back to a single-message conversation.
-	var base []*schema.Message
-	if execCtx != nil && len(execCtx.Messages) > 0 {
-		base = execCtx.Messages
-	}
-
-	var msgs []*schema.Message
-	if len(base) > 0 {
-		msgs = make([]*schema.Message, 0, len(base)+1)
-		msgs = append(msgs, base...)
-	} else {
-		msgs = make([]*schema.Message, 0, 1)
-	}
-
-	// Append a final user message containing the THINK prompt.
-	userMsg := schema.UserMessage(prompt)
-	msgs = append(msgs, userMsg)
-
+	// Build message context making sure to append a final user message containing the THINK
+	// prompt so the reasoning model knows what to focus on, then run the prompt.
+	msgs := t.buildContextMessages(execCtx)
+	msgs = append(msgs, schema.UserMessage(prompt))
 	resp, usage, err := t.model.Generate(ctx, msgs, nil)
 	if err != nil {
 		return ToolFailure{
@@ -134,4 +119,41 @@ func (t *ThinkTool) RunWithContext(ctx context.Context, args *Args, execCtx *Exe
 		Usage:         &usage,
 		Format:        types.ContentFormatMarkdown,
 	}
+}
+
+// buildContextMessages builds a sanitized, tool-free view of the conversation context for the
+// reasoning model. It removes tool role messages and tool-calling metadata, preserving only textual
+// content, to prevent failures with models that don't support tool calls.
+func (*ThinkTool) buildContextMessages(execCtx *ExecutionContext) []*schema.Message {
+	msgs := make([]*schema.Message, 0, 1)
+	if execCtx != nil && len(execCtx.Messages) > 0 {
+		for _, m := range execCtx.Messages {
+			if m == nil {
+				continue
+			}
+
+			text := strings.TrimSpace(modelclient.TextFromMessage(m))
+			if text == "" {
+				continue
+			}
+
+			switch m.Role {
+			case schema.System:
+				msgs = append(msgs, schema.SystemMessage(text))
+			case schema.User:
+				msgs = append(msgs, schema.UserMessage(text))
+			case schema.Assistant:
+				msgs = append(msgs, schema.AssistantMessage(text, nil))
+			case schema.Tool:
+				// Treat tool results as user-provided context for the reasoning
+				// model. The tool name and call ID are intentionally omitted to
+				// avoid leaking tool-calling metadata.
+				msgs = append(msgs, schema.UserMessage(text))
+			default:
+				// Conservatively treat unknown roles as user context.
+				msgs = append(msgs, schema.UserMessage(text))
+			}
+		}
+	}
+	return msgs
 }
