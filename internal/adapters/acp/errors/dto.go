@@ -3,22 +3,29 @@ package acperrors
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 )
 
-// ErrorDTO represents error information that can be serialized across ACP transport.
-// This is the wire format for errors sent via ACP metadata.
+// ErrorDTO represents structured error information serialized across ACP transport.
+// It is intentionally transport-agnostic and mirrors the shape of the internal
+// error model (code, source, summary, detail, context).
 type ErrorDTO struct {
 	Code    string            `json:"code"`
-	Message string            `json:"message"`
-	Details map[string]string `json:"details,omitempty"`
+	Source  string            `json:"source,omitempty"`
+	Summary string            `json:"summary"`
+	Detail  string            `json:"detail,omitempty"`
+	Context map[string]string `json:"context,omitempty"`
 }
 
-// Error implements the error interface for ErrorDTO
+// Error implements the error interface for ErrorDTO.
 func (e *ErrorDTO) Error() string {
-	if e.Code != "" {
-		return fmt.Sprintf("%s: %s", e.Code, e.Message)
+	if e.Code != "" && e.Summary != "" {
+		return fmt.Sprintf("%s: %s", e.Code, e.Summary)
 	}
-	return e.Message
+	if e.Summary != "" {
+		return e.Summary
+	}
+	return e.Code
 }
 
 // ToMeta converts ErrorDTO to ACP metadata format.
@@ -28,9 +35,7 @@ func (e *ErrorDTO) ToMeta() map[string]any {
 	if b, err := json.Marshal(e); err == nil {
 		var m map[string]any
 		if json.Unmarshal(b, &m) == nil {
-			for k, v := range m {
-				meta[k] = v
-			}
+			maps.Copy(meta, m)
 		}
 	}
 	return meta
@@ -68,16 +73,26 @@ func ExtractFromMeta(meta any) *ErrorDTO {
 		hasError = true
 	}
 
-	if msg, ok := m["message"].(string); ok {
-		dto.Message = msg
+	if src, ok := m["source"].(string); ok {
+		dto.Source = src
 		hasError = true
 	}
 
-	if details, ok := m["details"].(map[string]any); ok && details != nil {
-		dto.Details = make(map[string]string)
-		for k, v := range details {
+	if summary, ok := m["summary"].(string); ok {
+		dto.Summary = summary
+		hasError = true
+	}
+
+	if detail, ok := m["detail"].(string); ok {
+		dto.Detail = detail
+		hasError = true
+	}
+
+	if ctx, ok := m["context"].(map[string]any); ok && ctx != nil {
+		dto.Context = make(map[string]string)
+		for k, v := range ctx {
 			if str, ok := v.(string); ok {
-				dto.Details[k] = str
+				dto.Context[k] = str
 			}
 		}
 	}

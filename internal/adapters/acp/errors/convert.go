@@ -2,37 +2,38 @@ package acperrors
 
 import (
 	"errors"
+	"maps"
 )
 
-// AgentErrorConverter defines the interface for errors that can be converted to ErrorDTO.
+// ErrorDTOConverter defines the interface for errors that can be converted to ErrorDTO.
 // This avoids direct dependency on the internal/agent package.
-type AgentErrorConverter interface {
+type ErrorDTOConverter interface {
 	ToDTO() *ErrorDTO
 }
 
 // ErrorToMeta converts a Go error to ACP metadata.
-// If the error implements AgentErrorConverter, it uses ToDTO for structured conversion.
-// Otherwise, it creates a simple error message in the metadata.
-// Returns nil if err is nil.
-func ErrorToMeta(err error) map[string]any {
+// If the error implements ErrorDTOConverter, it uses ToDTO for structured conversion.
+// Otherwise, it creates a generic error representation.
+// Returns the updated metadata map.
+func ErrorToMeta(meta map[string]any, err error) map[string]any {
 	if err == nil {
-		return nil
-	}
-
-	meta := make(map[string]any)
-
-	// Try to convert to AgentError first
-	var converter AgentErrorConverter
-	if errors.As(err, &converter) {
-		dto := converter.ToDTO()
-		for k, v := range dto.ToMeta() {
-			meta[k] = v
-		}
 		return meta
 	}
 
-	// Fallback: generic error message
+	if meta == nil {
+		meta = make(map[string]any)
+	}
+
+	// Try to convert to ErrorDTO first
+	var converter ErrorDTOConverter
+	if errors.As(err, &converter) {
+		dto := converter.ToDTO()
+		maps.Copy(meta, dto.ToMeta())
+		return meta
+	}
+
+	// Fallback: generic error representation aligned with ErrorDTO fields.
 	meta["code"] = "unknown"
-	meta["message"] = err.Error()
+	meta["summary"] = err.Error()
 	return meta
 }

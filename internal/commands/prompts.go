@@ -18,7 +18,13 @@ func Prompts(_ context.Context, args []string, d Deps) error {
 
 	list, err := d.Prompts.List()
 	if err != nil {
-		return d.Bus.Publish(events.NewError(events.ErrorCodeUnknown, err.Error(), nil))
+		return d.Bus.Publish(events.NewError(
+			events.ErrorCodeUnknown,
+			events.ErrorSourceSystem,
+			err.Error(),
+			"",
+			nil,
+		))
 	}
 
 	if len(list) == 0 {

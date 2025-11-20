@@ -3,6 +3,7 @@ package transcript
 import (
 	"time"
 
+	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
 )
 
@@ -72,9 +73,14 @@ type (
 		At   time.Time
 	}
 	ErrorEntry struct {
-		id  EntryID
-		Msg string
-		At  time.Time
+		id EntryID
+
+		At      time.Time
+		Code    events.ErrorCode
+		Source  events.ErrorSource
+		Summary string
+		Detail  string
+		Context map[string]string
 	}
 )
 
@@ -123,6 +129,18 @@ func NewSystemEntry(id EntryID, text string, at time.Time) SystemEntry {
 	return SystemEntry{id: id, Text: text, At: at}
 }
 
-func NewErrorEntry(id EntryID, msg string, at time.Time) ErrorEntry {
-	return ErrorEntry{id: id, Msg: msg, At: at}
+func NewErrorEntry(id EntryID, at time.Time, code events.ErrorCode, source events.ErrorSource, summary, detail string, context map[string]string) ErrorEntry {
+	ctx := make(map[string]string, len(context))
+	for k, v := range context {
+		ctx[k] = v
+	}
+	return ErrorEntry{
+		id:      id,
+		At:      at,
+		Code:    code,
+		Source:  source,
+		Summary: summary,
+		Detail:  detail,
+		Context: ctx,
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	acperrors "github.com/midsbie/monke/internal/adapters/acp/errors"
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/types"
 )
@@ -77,11 +78,37 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 	// If upstream reported an error or an error stop reason, publish an error message to the
 	// transcript for user visibility.
 	if err != nil || sr == types.StopReasonError {
-		msg := "An error occurred"
+		summary := "An error occurred"
+		detail := ""
+		context := map[string]string(nil)
+		code := events.ErrorCodeUnknown
+		source := events.ErrorSourceUpstream
 		if err != nil {
-			msg = err.Error()
+			// Prefer structured error details when available.
+			if dto, ok := err.(*acperrors.ErrorDTO); ok {
+				if dto.Code != "" {
+					code = events.ErrorCode(dto.Code)
+				}
+				if dto.Source != "" {
+					source = events.ErrorSource(dto.Source)
+				}
+				if dto.Summary != "" {
+					summary = dto.Summary
+				} else {
+					summary = dto.Error()
+				}
+				detail = dto.Detail
+				if len(dto.Context) > 0 {
+					context = make(map[string]string, len(dto.Context))
+					for k, v := range dto.Context {
+						context[k] = v
+					}
+				}
+			} else {
+				summary = err.Error()
+			}
 		}
-		if perr := s.bus.Publish(events.NewError(events.ErrorCodeUnknown, msg, nil)); perr != nil {
+		if perr := s.bus.Publish(events.NewError(code, source, summary, detail, context)); perr != nil {
 			slog.Warn("Failed to publish Error event", "error", perr)
 		}
 		// Normalize stop reason when error path

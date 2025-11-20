@@ -325,8 +325,23 @@ func (r *transcriptRenderer) renderSystem(v transcript.SystemEntry) string {
 }
 
 func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
-	s := RenderBadge(BadgeDanger, "ERROR") + styleStatusPhrase.Render(strings.TrimSpace(v.Msg))
-	return styleMessage.Render(s)
+	summary := strings.TrimSpace(v.Summary)
+	if summary == "" {
+		summary = "An unexpected error occurred."
+	}
+
+	badgeLabel := "ERROR"
+	if v.Source != "" {
+		badgeLabel = strings.ToUpper(string(v.Source))
+	}
+
+	m := styleStatusPhrase.Render(summary)
+	if v.Detail != "" {
+		m = RenderVertical(m, styleStatusPhrase.Render(strings.TrimSpace(v.Detail)))
+	}
+
+	line := lipgloss.JoinHorizontal(lipgloss.Top, RenderBadge(BadgeDanger, badgeLabel), m)
+	return styleMessage.Render(line)
 }
 
 func (r *transcriptRenderer) renderUnknown(e transcript.Entry) string {

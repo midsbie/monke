@@ -542,9 +542,18 @@ func (m *TranscriptModel) addToolEnded(e events.ToolResultEvent) {
 }
 
 func (m *TranscriptModel) addError(e events.ErrorEvent) {
-	msg := e.Message
-	if msg == "" {
-		msg = "unknown error"
+	summary := e.Summary
+	if summary == "" {
+		summary = "An unexpected error occurred."
 	}
-	m.committedEntries.commit(NewErrorEntry(m.nextEntryID(), msg, e.At))
+	entry := NewErrorEntry(
+		m.nextEntryID(),
+		e.At,
+		e.Code,
+		e.Source,
+		summary,
+		e.Detail,
+		e.Context,
+	)
+	m.committedEntries.commit(entry)
 }

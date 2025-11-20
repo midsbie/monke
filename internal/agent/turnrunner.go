@@ -111,9 +111,12 @@ func (t *turnRunner) run() (*Response, error) {
 			roundCancel()
 			r.log.Error("model.stream.error", "error", err)
 			agentErr := &AgentError{
-				Code:    "model_generation_failed",
-				Message: "The model failed to generate a response. Please check your model configuration and API key.",
+				Code:    events.ErrorCodeModelGenerationFailed,
+				Source:  events.ErrorSourceModel,
+				Summary: "The model failed to generate a response. Please check your model configuration and API key.",
+				Detail:  "",
 				Cause:   err,
+				Context: map[string]string{},
 			}
 			r.fail(agentErr)
 			break
@@ -133,9 +136,12 @@ func (t *turnRunner) run() (*Response, error) {
 			if recvErr != nil {
 				r.log.Error("model.stream.recv.error", "error", recvErr)
 				agentErr := &AgentError{
-					Code:    "model_stream_failed",
-					Message: "The model stream encountered an error.",
+					Code:    events.ErrorCodeModelStreamFailed,
+					Source:  events.ErrorSourceModel,
+					Summary: "The model stream encountered an error.",
+					Detail:  "",
 					Cause:   recvErr,
+					Context: map[string]string{},
 				}
 				r.fail(agentErr)
 				break
@@ -166,9 +172,12 @@ func (t *turnRunner) run() (*Response, error) {
 		if resp == nil {
 			r.log.Warn("model.stream.empty: received no chunks from model")
 			agentErr := &AgentError{
-				Code:    "model_empty_stream",
-				Message: "The model returned an empty response.",
+				Code:    events.ErrorCodeModelEmptyStream,
+				Source:  events.ErrorSourceModel,
+				Summary: "The model returned an empty response.",
+				Detail:  "",
 				Cause:   nil,
+				Context: map[string]string{},
 			}
 			r.fail(agentErr)
 			break

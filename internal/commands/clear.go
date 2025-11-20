@@ -11,7 +11,9 @@ func Clear(ctx context.Context, _ []string, d Deps) error {
 	if d.OnClear == nil {
 		return d.Bus.Publish(events.NewError(
 			events.ErrorCodeUnknown,
+			events.ErrorSourceSystem,
 			"Clear is not supported in this mode.",
+			"",
 			nil,
 		))
 	}

@@ -197,7 +197,14 @@ func seedEventsWithError(proj TranscriptModel) {
 	apply(proj, events.NewToolCallStart("corr-003", "Read file", "head -c 32768 config.yaml"))
 	maybeSleep()
 
-	apply(proj, events.NewError(events.ErrorCodeUnknown, "file not found: config.yaml", nil))
+	// Simple system error with only summary (no detail/context)
+	apply(proj, events.NewError(
+		events.ErrorCodeUnknown,
+		events.ErrorSourceSystem,
+		"file not found: config.yaml",
+		"",
+		nil,
+	))
 	maybeSleep()
 
 	// Round 2
@@ -213,6 +220,72 @@ func seedEventsWithError(proj TranscriptModel) {
 	// Round 3
 	t3 := "I found several config-related files. Let me check the .monke.yaml.example file instead."
 	apply(proj, events.NewAssistantChunk(t3, usage.addChunk(len(t3))))
+	maybeSleep()
+
+	// Additional error variations to exercise the TUI error renderer.
+
+	// Model error with detail and rich context (simulating a provider 400).
+	apply(proj, events.NewError(
+		events.ErrorCodeModelGenerationFailed,
+		events.ErrorSourceModel,
+		"The model failed to generate a response.",
+		"The provider rejected the request due to an invalid tool message sequence.",
+		map[string]string{
+			"provider":        "openai",
+			"model":           "gpt-4.1",
+			"http_status":     "400",
+			"provider_message": "Messages with role 'tool' must be a response to a preceding message with 'tool_calls'.",
+		},
+	))
+	maybeSleep()
+
+	// Tool error with context about the failing tool.
+	apply(proj, events.NewError(
+		events.ErrorCodeUnknown,
+		events.ErrorSourceTool,
+		"Tool READ_FILE failed.",
+		"The READ_FILE tool encountered a permissions error while accessing the workspace.",
+		map[string]string{
+			"tool_name":    "READ_FILE",
+			"tool_call_id": "corr-tool-001",
+			"exit_code":    "1",
+		},
+	))
+	maybeSleep()
+
+	// Agent error representing an internal invariant violation.
+	apply(proj, events.NewError(
+		events.ErrorCodeUnknown,
+		events.ErrorSourceAgent,
+		"Agent consistency check failed.",
+		"Validator detected an incomplete previous tool call that was repaired.",
+		map[string]string{
+			"tool_name":    "THINK",
+			"tool_call_id": "call_debug_123",
+		},
+	))
+	maybeSleep()
+
+	// Upstream error from ACP or transport.
+	apply(proj, events.NewError(
+		events.ErrorCodeUnknown,
+		events.ErrorSourceUpstream,
+		"Upstream ACP transport error.",
+		"The ACP server responded with a protocol error while streaming events.",
+		map[string]string{
+			"upstream_code": "protocol_violation",
+		},
+	))
+	maybeSleep()
+
+	// User error demonstrating a user-originated problem with guidance.
+	apply(proj, events.NewError(
+		events.ErrorCodeUnknown,
+		events.ErrorSourceUser,
+		"Invalid command: /foobarbaz",
+		"Type /help for a list of supported commands.",
+		nil,
+	))
 	maybeSleep()
 
 	// Turn end

@@ -84,7 +84,7 @@ eventloop:
 
 	logger.Debug("Turn ending")
 	res := turn.Wait()
-	meta := acperrors.ErrorToMeta(res.Err)
+	meta := acperrors.ErrorToMeta(nil, res.Err)
 	ar := acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}
 	logger.Debug("Turn ended", "response", ar)
 	return ar, nil

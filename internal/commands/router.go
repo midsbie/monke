@@ -63,7 +63,13 @@ func (r *Router) Exec(ctx context.Context, line string) error {
 
 	h, ok := r.h[cmd]
 	if !ok {
-		return r.d.Bus.Publish(events.NewError(events.ErrorCodeUnknown, fmt.Sprintf("Unknown command: /%s\nType /help for available commands.", cmd), nil))
+		return r.d.Bus.Publish(events.NewError(
+			events.ErrorCodeUnknown,
+			events.ErrorSourceUser,
+			fmt.Sprintf("Unknown command: /%s\nType /help for available commands.", cmd),
+			"",
+			nil,
+		))
 	}
 
 	if err := h(ctx, args, r.d); err != nil {
@@ -73,10 +79,22 @@ func (r *Router) Exec(ctx context.Context, line string) error {
 				msg = "Command failed."
 			}
 
-			return r.d.Bus.Publish(events.NewError(events.ErrorCodeUnknown, msg, nil))
+			return r.d.Bus.Publish(events.NewError(
+				events.ErrorCodeUnknown,
+				events.ErrorSourceUser,
+				msg,
+				"",
+				nil,
+			))
 		}
 
-		return r.d.Bus.Publish(events.NewError(events.ErrorCodeUnknown, "Command failed. See logs for details.", nil))
+		return r.d.Bus.Publish(events.NewError(
+			events.ErrorCodeUnknown,
+			events.ErrorSourceSystem,
+			"Command failed. See logs for details.",
+			"",
+			nil,
+		))
 	}
 
 	return nil

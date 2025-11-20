@@ -95,19 +95,42 @@ func NewUserText(text string) UserTextEvent {
 type ErrorCode string
 
 const (
-	// ErrorCodeUnknown indicates an unclassified error
+	// ErrorCodeUnknown indicates an unclassified error.
 	ErrorCodeUnknown ErrorCode = "unknown"
+
+	// ErrorCodeModelGenerationFailed indicates a failure during model response generation.
+	ErrorCodeModelGenerationFailed ErrorCode = "model_generation_failed"
+
+	// ErrorCodeModelStreamFailed indicates a failure while streaming model responses.
+	ErrorCodeModelStreamFailed ErrorCode = "model_stream_failed"
+
+	// ErrorCodeModelEmptyStream indicates that the model returned no content.
+	ErrorCodeModelEmptyStream ErrorCode = "model_empty_stream"
+)
+
+// ErrorSource identifies the origin of an error.
+type ErrorSource string
+
+const (
+	ErrorSourceModel    ErrorSource = "model"
+	ErrorSourceTool     ErrorSource = "tool"
+	ErrorSourceAgent    ErrorSource = "agent"
+	ErrorSourceUpstream ErrorSource = "upstream"
+	ErrorSourceSystem   ErrorSource = "system"
+	ErrorSourceUser     ErrorSource = "user"
 )
 
 // ErrorEvent signals that an error occurred.
-// Events carry structured error information (code, message, details)
-// rather than concrete error interfaces. Concrete errors are logged
-// internally before emission.
+// Events carry structured error information (code, source, summary, detail, context)
+// rather than concrete error interfaces. Concrete errors are logged internally
+// before emission.
 type ErrorEvent struct {
 	At      time.Time
 	Code    ErrorCode
-	Message string
-	Details map[string]string // Optional contextual key-value pairs
+	Source  ErrorSource
+	Summary string
+	Detail  string
+	Context map[string]string // Optional contextual key-value pairs
 }
 
 func (ErrorEvent) event()  {}
@@ -117,21 +140,27 @@ func (ErrorEvent) always() {}
 func (e ErrorEvent) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.String("code", string(e.Code)),
-		slog.String("message", e.Message),
+		slog.String("source", string(e.Source)),
+		slog.String("summary", e.Summary),
 	}
-	if len(e.Details) > 0 {
-		attrs = append(attrs, slog.Any("details", e.Details))
+	if e.Detail != "" {
+		attrs = append(attrs, slog.String("detail", utf8util.Ellipsis(e.Detail, 200)))
+	}
+	if len(e.Context) > 0 {
+		attrs = append(attrs, slog.Any("context", e.Context))
 	}
 	return slog.GroupValue(attrs...)
 }
 
 // NewError constructs an ErrorEvent.
-func NewError(code ErrorCode, message string, details map[string]string) ErrorEvent {
+func NewError(code ErrorCode, source ErrorSource, summary, detail string, context map[string]string) ErrorEvent {
 	return ErrorEvent{
 		At:      time.Now(),
 		Code:    code,
-		Message: message,
-		Details: details,
+		Source:  source,
+		Summary: summary,
+		Detail:  detail,
+		Context: context,
 	}
 }
 
