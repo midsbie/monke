@@ -18,13 +18,18 @@ func NewDefaultRegistry(ws *workspace.Workspace, reasoningClient modelclient.Mod
 	registry.Register(NewListDirTool(ws))
 	registry.Register(NewReadFileTool(ws))
 	registry.Register(NewRunCommandTool(ws))
-	registry.Register(NewPlannerTool())
 
 	if reasoningClient != nil {
 		registry.Register(NewThinkTool(reasoningClient))
 	}
 
-	// Disabled as I have never personally witnessed the LLM using this tool.
+	// The following tools are deliberately disabled.
+	//
+	// - Rarely used correctly and concept of "planning" may overlap with use of THINK tool for
+	//   reasoning
+	// registry.Register(NewPlannerTool())
+
+	// - Was never observed being used
 	// registry.Register(NewRequestUserInputTool())
 
 	return registry, nil
