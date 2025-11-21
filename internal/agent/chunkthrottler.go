@@ -46,9 +46,11 @@ func (t *ChunkThrottler) Add(ctx context.Context, text string, usage types.Token
 // Flush emits any remaining buffered content.
 // Returns false if emission was cancelled.
 func (t *ChunkThrottler) Flush(ctx context.Context) bool {
-	if t.buffer.Len() == 0 {
+	// Emit if there is either buffered text or accumulated usage.
+	if t.buffer.Len() == 0 && t.usage.IsZero() {
 		return true
 	}
+
 	return t.emit(ctx)
 }
 
@@ -61,5 +63,17 @@ func (t *ChunkThrottler) emit(ctx context.Context) bool {
 	text := t.buffer.String()
 	t.buffer.Reset()
 	t.lastEmit = time.Now()
-	return sendEvent(ctx, t.pub, events.NewAssistantChunk(text, &t.usage))
+
+	// Snapshot and reset usage so each emitted chunk carries only the incremental usage since
+	// the last emission. This keeps downstream token accounting accurate and avoids
+	// double-counting.
+	usage := t.usage
+	t.usage = types.TokenUsage{}
+
+	var usagePtr *types.TokenUsage
+	if !usage.IsZero() {
+		usagePtr = &usage
+	}
+
+	return sendEvent(ctx, t.pub, events.NewAssistantChunk(text, usagePtr))
 }

@@ -507,12 +507,15 @@ func (m *TranscriptModel) addUserText(e events.UserTextEvent) {
 }
 
 func (m *TranscriptModel) addAssistantTextChunk(e events.AssistantChunkEvent) {
-	if e.Text == "" {
-		slog.Warn("empty assistant text chunk received; ignoring")
-		return
-	}
 	if e.Meta != nil && e.Meta.Usage != nil {
 		m.Usage.Add(e.Meta.Usage)
+	}
+
+	// Allow usage-only chunks with no text content so the UI can reflect token usage updates
+	// that are not tied to visible assistant text (for example, tool-internal model calls).
+	if e.Text == "" {
+		m.activeRound.notify()
+		return
 	}
 
 	// By definition, a round always begins when the first assistant response chunk is received

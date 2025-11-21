@@ -341,9 +341,13 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// If the tool reported token usage metrics (for example, THINK),
-				// add them to the turn's aggregate token usage.
+				// add them to the turn's aggregate token usage and surface them
+				// to the UI so the stats bar reflects total usage.
 				if rr.Usage != nil {
 					t.usage.Add(rr.Usage)
+
+					usage := *rr.Usage
+					_ = sendEvent(t.ctx, t.pub, events.NewAssistantChunk("", &usage))
 				}
 
 				// Check if this tool result should terminate the reasoning chain

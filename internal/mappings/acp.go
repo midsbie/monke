@@ -93,17 +93,18 @@ func acpAgentMessageChunkToEv(upd *acp.SessionUpdateAgentMessageChunk, meta any,
 		return out
 	}
 
-	text := upd.Content.Text.Text
-	if text == "" {
-		return out
-	}
-
 	// Extract usage from meta if present
 	var usage *types.TokenUsage
 	if meta != nil {
 		if m := extractAssistantMeta(meta); m != nil && m.Usage != nil {
 			usage = m.Usage
 		}
+	}
+
+	text := upd.Content.Text.Text
+	if text == "" && usage == nil {
+		// Ignore completely empty chunks with no usage metadata.
+		return out
 	}
 
 	return append(out, events.NewAssistantChunk(text, usage))
