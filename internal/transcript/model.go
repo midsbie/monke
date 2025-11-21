@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -470,8 +471,22 @@ func (m *TranscriptModel) endRound(at time.Time) {
 	_ = m.commitAssistant(tx, at)
 
 	m.activeRound.tools.cancel()
-	for _, e := range m.activeRound.tools.Entries() {
-		tx.add(e)
+	toolEntries := m.activeRound.tools.Entries()
+	if len(toolEntries) > 0 {
+		tools := make([]Tool, 0, len(toolEntries))
+		for _, e := range toolEntries {
+			if t, ok := e.(Tool); ok {
+				tools = append(tools, t)
+			} else {
+				slog.Warn("Found non-tool entry while committing end-of-round entries",
+					"type", fmt.Sprintf("%T", e))
+			}
+		}
+
+		if len(tools) > 0 {
+			block := NewToolBlock(m.nextEntryID(), tools)
+			tx.add(block)
+		}
 	}
 
 	// The following is not an oversight: we do want to clear the active round state before

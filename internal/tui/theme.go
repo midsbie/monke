@@ -5,6 +5,11 @@ import (
 )
 
 var (
+	promptUser    = lipgloss.ThickBorder().Left
+	promptCommand = lipgloss.NewStyle().Foreground(cCommandPrompt).Render("> ")
+)
+
+var (
 	// Palette tuned for dark terminals (xterm-256)
 	cBlack         = lipgloss.Color("16")  // Grey0
 	cWhite         = lipgloss.Color("231") // Grey100
@@ -47,25 +52,26 @@ var (
 	styleHelp   = lipgloss.NewStyle().Foreground(cInfo)
 	styleWarn   = lipgloss.NewStyle().Foreground(cWarn)
 
-	styleCommand        = lipgloss.NewStyle().Foreground(cText)
+	styleMessage   = lipgloss.NewStyle().MarginBottom(1)
+	styleAssistant = styleMessage.Foreground(cAgent)
+	styleSystem    = styleMessage.Foreground(cInfo)
+	styleCommand   = lipgloss.NewStyle().Foreground(cText)
+	userStyle      = styleMessage.
+			Foreground(cUser).
+			BorderStyle(lipgloss.Border{Left: promptUser}).
+			BorderLeft(true).
+			BorderForeground(cUserPrompt).
+			PaddingLeft(1)
+	styleError = lipgloss.NewStyle().Foreground(cErr)
+
+	// Authorization prompt
 	styleCommandPreview = styleCommand.PaddingLeft(2)
-
-	styleUserPrompt    = lipgloss.NewStyle().Foreground(cUserPrompt)
-	styleCommandPrompt = lipgloss.NewStyle().Foreground(cCommandPrompt)
-
-	styleMessage   = lipgloss.NewStyle().PaddingBottom(1)
-	styleAssistant = lipgloss.NewStyle().Foreground(cAgent)
-	styleSystem    = lipgloss.NewStyle().Foreground(cInfo)
-	styleUser      = lipgloss.NewStyle().Foreground(cUser)
-	styleError     = lipgloss.NewStyle().Foreground(cErr)
 
 	// List bullets for tool runs
 	styleBullet = lipgloss.NewStyle().PaddingRight(1)
 
 	// Tool line atoms
-	styleToolSection        = lipgloss.NewStyle().Padding(0, 0, 0, 2)
-	styleToolSectionBegin   = styleToolSection.PaddingTop(1)
-	styleToolSectionEnd     = lipgloss.NewStyle().PaddingTop(1)
+	styleToolBlock          = styleMessage.PaddingLeft(2)
 	styleToolName           = lipgloss.NewStyle().Bold(true)
 	styleToolSummary        = lipgloss.NewStyle().Foreground(cInfo)
 	styleToolDuration       = lipgloss.NewStyle().Foreground(cMuted)
@@ -96,9 +102,4 @@ var (
 	styleKey       = lipgloss.NewStyle().Foreground(cInfo).Bold(true)
 	styleHint      = lipgloss.NewStyle().Foreground(cInfo)
 	styleSectionHd = lipgloss.NewStyle().Bold(true)
-)
-
-var (
-	promptUser    = lipgloss.ThickBorder().Left + " "
-	promptCommand = "> "
 )

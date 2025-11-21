@@ -109,12 +109,10 @@ func (u *AppUI) Run(ctx context.Context) error {
 		r := NewTranscriptRenderer()
 
 		var ps transcript.Stamp
-		pe := u.tm.History().Last()
 		for d := range u.tm.History().Updates() {
 			var ents []transcript.Entry
 			if d.Epoch != ps.Epoch {
 				slog.Debug("Rendering new history snapshot epoch", "last", ps.Epoch, "current", d.Epoch)
-				pe = nil
 				ents = u.tm.History().Snapshot(0, d.To)
 			} else if d.To <= ps.To {
 				slog.Warn("Received out-of-order history snapshot", "prev", ps, "delta", d)
@@ -127,9 +125,7 @@ func (u *AppUI) Run(ctx context.Context) error {
 			ps = d
 			lines := strings.Builder{}
 			for _, e := range ents {
-				s := r.Render(e, pe)
-				lines.WriteString(s)
-				pe = e
+				lines.WriteString(r.Render(e))
 			}
 
 			s := lines.String()

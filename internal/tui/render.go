@@ -155,121 +155,42 @@ func NewTranscriptRenderer() transcriptRenderer {
 	}
 }
 
-func (r *transcriptRenderer) Render(ce transcript.Entry, le transcript.Entry) string {
-	var s string
-
-	switch v := ce.(type) {
+func (r *transcriptRenderer) Render(e transcript.Entry) string {
+	switch v := e.(type) {
 	case transcript.User:
-		s = r.renderUser(v)
+		return r.renderUser(v)
 	case transcript.Assistant:
-		s = r.renderAssistant(v)
+		return r.renderAssistant(v)
 	case transcript.Tool:
-		s = r.renderTool(v)
+		return r.renderToolBlock([]transcript.Tool{v})
+	case transcript.ToolBlock:
+		return r.renderToolBlock(v.Tools())
 	case transcript.StatusEntry:
-		s = r.renderStatus(v)
+		return r.renderStatus(v)
 	case transcript.SystemEntry:
-		s = r.renderSystem(v)
+		return r.renderSystem(v)
 	case transcript.ErrorEntry:
-		s = r.renderError(v)
+		return r.renderError(v)
 	default:
-		s = r.renderUnknown(ce)
+		return r.renderUnknown(e)
 	}
-
-	return r.style(ce, le).Render(s)
-}
-
-func (r *transcriptRenderer) RenderAssistantChunk(v string) string {
-	return styleMessage.Render(styleAssistant.Render(strings.TrimSpace(v)))
-}
-
-func (r *transcriptRenderer) style(ce transcript.Entry, le transcript.Entry) lipgloss.Style {
-	if _, ok := ce.(transcript.Tool); ok {
-		if _, wasTool := le.(transcript.Tool); wasTool {
-			return styleToolSectionBegin
-		}
-
-		return styleToolSection
-	}
-
-	if _, wasTool := le.(transcript.Tool); wasTool {
-		return styleToolSectionEnd
-	}
-
-	return r.defaultStyle
 }
 
 func (r *transcriptRenderer) renderUser(v transcript.User) string {
-	text := strings.TrimSpace(v.Text)
+	text := normalizeMessage(v.Text)
 
-	// Commands are rendered differently
+	// Commands are rendered differently. Note that we purposely do NOT wrap the command text in
+	// styleMessage because the command execution is expected to produce output.
 	if strings.HasPrefix(text, "/") {
-		return styleCommandPrompt.Render(promptCommand) + styleCommand.Render(text)
+		return promptCommand + styleCommand.Render(text)
 	}
 
-	var lines []string
-	// Try markdown rendering with user color scheme
-	if r.userMarkdownRenderer != nil {
-		rendered, err := r.userMarkdownRenderer.Render(text)
-		if err == nil {
-			lines = strings.Split(strings.TrimRight(rendered, "\n"), "\n")
-		} else {
-			slog.Debug("User markdown rendering failed, falling back to plain text", "error", err)
-		}
-	}
-
-	// Fallback to plain rendering
-	if lines == nil {
-		lines = strings.Split(text, "\n")
-	}
-
-	userLineStyle := lipgloss.NewStyle().Foreground(cUser)
-	for i, line := range lines {
-		lines[i] = styleUserPrompt.Render(promptUser) + userLineStyle.Render(line)
-	}
-
-	return styleMessage.Render(strings.Join(lines, "\n"))
+	return renderMarkdown(text, r.userMarkdownRenderer, &userStyle)
 }
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
-	normalized := normalizeAssistantContent(v.Text)
-
-	// Try markdown rendering if available
-	if r.asstMarkdownRenderer != nil {
-		rendered, err := r.asstMarkdownRenderer.Render(normalized)
-		if err == nil {
-			return rendered
-		}
-		slog.Debug("Markdown rendering failed, falling back to plain text", "error", err)
-	}
-
-	// Fallback to plain text rendering
-	return r.RenderAssistantChunk(normalized)
-}
-
-func (r *transcriptRenderer) renderTool(v transcript.Tool) string {
-	switch v.State {
-	case transcript.ToolPending:
-		return r.renderToolPending(v)
-	case transcript.ToolRunning:
-		return r.renderToolRunning(v)
-	case transcript.ToolDone, transcript.ToolCanceled:
-		return r.renderToolComplete(v)
-	default:
-		slog.Warn("Unknown tool state found while rendering transcript entry",
-			"entry", v,
-			"tool", v)
-		return ""
-	}
-}
-
-func (r *transcriptRenderer) renderToolPending(v transcript.Tool) string {
-	return r.renderToolExecution(v)
-}
-func (r *transcriptRenderer) renderToolRunning(v transcript.Tool) string {
-	return r.renderToolExecution(v)
-}
-func (r *transcriptRenderer) renderToolComplete(v transcript.Tool) string {
-	return r.renderToolExecution(v)
+	text := normalizeMessage(v.Text)
+	return renderMarkdown(text, r.asstMarkdownRenderer, &styleAssistant)
 }
 
 func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
@@ -344,7 +265,7 @@ func (r *transcriptRenderer) renderStatus(v transcript.StatusEntry) string {
 }
 
 func (r *transcriptRenderer) renderSystem(v transcript.SystemEntry) string {
-	return styleMessage.Render(styleSystem.Render(v.Text))
+	return styleSystem.Render(v.Text)
 }
 
 func (r *transcriptRenderer) renderError(v transcript.ErrorEntry) string {
@@ -372,6 +293,20 @@ func (r *transcriptRenderer) renderUnknown(e transcript.Entry) string {
 	return styleMessage.Render(styleError.Render("[Unknown entry type]"))
 }
 
+func (r *transcriptRenderer) renderToolBlock(tools []transcript.Tool) string {
+	if len(tools) == 0 {
+		return ""
+	}
+
+	lines := make([]string, 0, len(tools))
+	for _, t := range tools {
+		lines = append(lines, r.renderToolExecution(t))
+	}
+
+	block := strings.Join(lines, "\n")
+	return styleToolBlock.Render(block)
+}
+
 func normalizeRenderSlice(blocks []string) []string {
 	out := make([]string, 0, len(blocks))
 	for _, b := range blocks {
@@ -384,9 +319,9 @@ func normalizeRenderSlice(blocks []string) []string {
 
 var excessiveNewlines = regexp.MustCompile(`\n{3,}`)
 
-// normalizeAssistantContent collapses excessive newlines in LLM output while preserving
+// normalizeMessage collapses excessive newlines in LLM output while preserving
 // paragraph structure. Reduces 3+ consecutive newlines to exactly 2 (one blank line).
-func normalizeAssistantContent(s string) string {
+func normalizeMessage(s string) string {
 	s = strings.TrimSpace(s)
 	s = excessiveNewlines.ReplaceAllString(s, "\n\n")
 
@@ -432,4 +367,19 @@ func truncateLines(s string, max int) string {
 	}
 
 	return strings.Join(lines[:max], "\n") + "\n\n… (output truncated)"
+}
+
+func renderMarkdown(text string, renderer *markdownRenderer, style *lipgloss.Style) string {
+	content := text
+	if renderer != nil {
+		rendered, err := renderer.Render(text)
+		if err == nil {
+			content = rendered
+		} else {
+			slog.Debug("Markdown rendering failed, falling back to plain text", "error", err)
+		}
+	}
+
+	content = strings.TrimRight(content, "\n")
+	return style.Render(content)
 }

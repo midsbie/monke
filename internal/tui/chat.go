@@ -18,6 +18,9 @@ type Chat struct {
 	history    HistoryStore
 	renderer   transcriptRenderer
 
+	overlayView  string
+	overlayDirty bool
+
 	stats   tea.Model
 	spinner *Spinner
 	auth    *ToolAuthPrompt
@@ -35,8 +38,9 @@ func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 
 func NewChat(rm TranscriptModel, cursor HistoryNavigator, opts ...ChatOption) *Chat {
 	c := &Chat{
-		transcript: rm,
-		stats:      NewStatsBar(),
+		transcript:   rm,
+		stats:        NewStatsBar(),
+		overlayDirty: true,
 	}
 	c.input = NewInputArea(cursor, c.handleSubmit)
 	c.renderer = NewTranscriptRenderer()
@@ -64,6 +68,9 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Warn("Received begin turn message but turn already active")
 		}
 
+		c.overlayView = ""
+		c.overlayDirty = false
+
 		c.auth = nil
 		c.spinner = NewSpinner()
 		return c, c.spinner.Init()
@@ -75,6 +82,9 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c.spinner == nil {
 			slog.Warn("Received end of turn message but turn not active")
 		}
+
+		c.overlayView = ""
+		c.overlayDirty = false
 
 		c.auth = nil
 		c.spinner = nil
@@ -110,6 +120,7 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return c, c.spinner.Tick
 
 	case LiveRoundUpdatedMsg:
+		c.overlayDirty = true
 		return c, c.setUsage
 	}
 
@@ -179,29 +190,49 @@ func (c *Chat) handleSubmit(text string) tea.Cmd {
 
 // buildOverlay constructs the live overlay from assistant stream and active tools.
 func (c *Chat) buildOverlay() string {
-	var prev transcript.Entry
-	ov := strings.Builder{}
+	if !c.overlayDirty {
+		return c.overlayView
+	}
+
+	entries := make([]transcript.Entry, 0, 2)
+
 	if asst, ok := c.transcript.Round().AssistantResponse(); ok {
 		s := strings.TrimSpace(asst)
 		if s != "" {
-			prev = c.transcript.History().Last()
 			ae := transcript.NewAssistant(0, s, time.Now())
-			ov.WriteString(c.renderer.Render(ae, prev))
-			prev = ae
+			entries = append(entries, ae)
 		}
 	}
 
 	t := c.transcript.Round().Tools()
 	if len(t) > 0 {
+		tools := make([]transcript.Tool, 0, len(t))
 		for _, e := range t {
-			ov.WriteString(c.renderer.Render(e, prev))
-			prev = e
+			if te, ok := e.(transcript.Tool); ok {
+				tools = append(tools, te)
+			}
 		}
 
-		ov.WriteString(styleToolSectionEnd.Render(""))
+		if len(tools) > 0 {
+			block := transcript.NewToolBlock(0, tools)
+			entries = append(entries, block)
+		}
 	}
 
-	return ov.String()
+	c.overlayDirty = false
+
+	if len(entries) == 0 {
+		c.overlayView = ""
+		return c.overlayView
+	}
+
+	var ov strings.Builder
+	for _, e := range entries {
+		ov.WriteString(c.renderer.Render(e))
+	}
+
+	c.overlayView = ov.String()
+	return c.overlayView
 }
 
 func (c *Chat) setUsage() tea.Msg {

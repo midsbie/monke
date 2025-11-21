@@ -15,6 +15,7 @@ const (
 	KUser Kind = iota + 1
 	KAssistant
 	KTool
+	KToolBlock
 	KStatus
 	KSystem
 	KError
@@ -83,6 +84,10 @@ type (
 		Detail  string
 		Context map[string]string
 	}
+	ToolBlock struct {
+		id    EntryID
+		tools []Tool
+	}
 )
 
 func (e User) ID() EntryID { return e.id }
@@ -94,6 +99,9 @@ func (e Assistant) Kind() Kind  { return KAssistant }
 func (e Tool) ID() EntryID              { return e.id }
 func (e Tool) Kind() Kind               { return KTool }
 func (e *Tool) Duration() time.Duration { return e.EndAt.Sub(e.StartAt) }
+
+func (e ToolBlock) ID() EntryID { return e.id }
+func (e ToolBlock) Kind() Kind  { return KToolBlock }
 
 func (e StatusEntry) ID() EntryID { return e.id }
 func (e StatusEntry) Kind() Kind  { return KStatus }
@@ -121,6 +129,12 @@ func NewToolRunning(id EntryID, corrID, name string, permissionText string, star
 	return Tool{id: id, CorrID: corrID, Name: name, State: ToolRunning, PermissionText: permissionText, StartAt: startAt}
 }
 
+func NewToolBlock(id EntryID, tools []Tool) ToolBlock {
+	copied := make([]Tool, len(tools))
+	copy(copied, tools)
+	return ToolBlock{id: id, tools: copied}
+}
+
 // NewStatusEntry constructs a status entry with a stop reason
 func NewStatusEntry(id EntryID, stopReason types.StopReason, at time.Time) StatusEntry {
 	return StatusEntry{id: id, StopReason: stopReason, At: at}
@@ -144,4 +158,10 @@ func NewErrorEntry(id EntryID, at time.Time, code events.ErrorCode, source event
 		Detail:  detail,
 		Context: ctx,
 	}
+}
+
+func (e ToolBlock) Tools() []Tool {
+	out := make([]Tool, len(e.tools))
+	copy(out, e.tools)
+	return out
 }
