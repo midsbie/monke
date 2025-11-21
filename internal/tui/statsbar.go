@@ -43,9 +43,30 @@ func (sb *StatsBar) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 }
 
 func (sb *StatsBar) render() {
-	view := fmt.Sprintf("[m:%d][a:%d][t:%d]  [i:%d][o:%d][c:%d]",
-		sb.usage.messages.User, sb.usage.messages.Assistant, sb.usage.messages.Tools,
-		sb.usage.tokens.Input, sb.usage.tokens.Output, sb.usage.tokens.Cached,
+	view := fmt.Sprintf("[m:%s][a:%s][t:%s]  [i:%s][o:%s][c:%s]",
+		fmtNum(sb.usage.messages.User), fmtNum(sb.usage.messages.Assistant), fmtNum(sb.usage.messages.Tools),
+		fmtNum(sb.usage.tokens.Input), fmtNum(sb.usage.tokens.Output), fmtNum(sb.usage.tokens.Cached),
 	)
 	sb.view = styleHeader.Render(view)
+}
+
+// fmtNum formats an integer in a compact, human-friendly way:
+//   - < 1,000: exact number (234)
+//   - 1K-9.9K: 1 decimal (1.2K)
+//   - 10K-999K: no decimals (12K, 123K)
+//   - ≥ 1M: 2 decimals (1.23M)
+func fmtNum(n int) string {
+	if n < 0 {
+		return "-" + fmtNum(-n)
+	}
+	if n < 1000 {
+		return fmt.Sprintf("%d", n)
+	}
+	if n < 10000 {
+		return fmt.Sprintf("%.1fK", float64(n)/1000.0)
+	}
+	if n < 1000000 {
+		return fmt.Sprintf("%dK", n/1000)
+	}
+	return fmt.Sprintf("%.2fM", float64(n)/1000000.0)
 }
