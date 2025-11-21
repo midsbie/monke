@@ -43,11 +43,26 @@ func (sb *StatsBar) SetUsage(tokens types.TokenUsage, messages types.MessageCoun
 }
 
 func (sb *StatsBar) render() {
-	view := fmt.Sprintf("[m:%s][a:%s][t:%s]  [i:%s][o:%s][c:%s]",
-		fmtNum(sb.usage.messages.User), fmtNum(sb.usage.messages.Assistant), fmtNum(sb.usage.messages.Tools),
-		fmtNum(sb.usage.tokens.Input), fmtNum(sb.usage.tokens.Output), fmtNum(sb.usage.tokens.Cached),
+	parts := []string{
+		fmtStat("m", sb.usage.messages.User),
+		fmtStat("a", sb.usage.messages.Assistant),
+		fmtStat("t", sb.usage.messages.Tools),
+		"  ",
+		fmtStat("i", sb.usage.tokens.Input),
+		fmtStat("o", sb.usage.tokens.Output),
+		fmtStat("c", sb.usage.tokens.Cached),
+	}
+	sb.view = RenderHorizontal(parts...)
+}
+
+// fmtStat formats a single stat with label and value using hint bar styling:
+// labels/brackets use styleHint, values use styleKey (bold).
+func fmtStat(label string, value int) string {
+	return RenderHorizontal(
+		styleHint.Render("["+label+":"),
+		styleKey.Render(fmtNum(value)),
+		styleHint.Render("]"),
 	)
-	sb.view = styleHeader.Render(view)
 }
 
 // fmtNum formats an integer in a compact, human-friendly way:
