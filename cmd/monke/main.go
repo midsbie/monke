@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	cmdconf "github.com/midsbie/monke/cmd/monke/internal/config"
 	"github.com/midsbie/monke/cmd/monke/internal/sessionruntime"
@@ -82,7 +83,7 @@ func run(ctx context.Context, app *App) error {
 	rootCmd.PersistentFlags().StringVar(&options.logPath, "log", "", "Path to log file; omit to disable logging")
 	rootCmd.PersistentFlags().BoolVar(&options.logColorize, "log-colorize", false, "Colorize log output")
 	rootCmd.PersistentFlags().IntVar(&options.agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
-	rootCmd.PersistentFlags().IntVar(&options.agentTimeout, "agent-timeout", 180, "Agent timeout in seconds")
+	rootCmd.PersistentFlags().IntVar(&options.agentTimeout, "agent-timeout", int((30 * time.Minute).Seconds()), "Agent timeout in seconds")
 	rootCmd.PersistentFlags().StringVar(&options.modelName, "model", "", "Name of the model to use (overrides config default)")
 	rootCmd.PersistentFlags().StringVar(&options.configPath, "config", "", "Path to config file (default: $CWD/.monke.yaml)")
 
