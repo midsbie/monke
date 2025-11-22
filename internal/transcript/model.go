@@ -293,9 +293,10 @@ type TranscriptModel struct {
 	committedEntries *history
 	activeRound      *liveRound
 
-	Running bool
-	Usage   types.TokenUsage
-	Msgs    types.MessageCounters
+	Running   bool
+	Usage     types.TokenUsage
+	Msgs      types.MessageCounters
+	turnStart time.Time
 
 	// id generation (epoch<<32 | seq)
 	epoch   uint32
@@ -360,6 +361,7 @@ func (m *TranscriptModel) Reset() {
 	m.Running = false
 	m.Usage = types.TokenUsage{}
 	m.Msgs = types.MessageCounters{}
+	m.turnStart = time.Time{}
 	m.epoch++
 	m.nextSeq = 0
 
@@ -450,6 +452,7 @@ func (m *TranscriptModel) commitAssistant(tx *txn, at time.Time) bool {
 
 func (m *TranscriptModel) beginTurn(at time.Time) {
 	m.endTurn(types.StopReasonCancelled, at)
+	m.turnStart = at
 	m.Running = true
 }
 
@@ -457,8 +460,13 @@ func (m *TranscriptModel) endTurn(stopReason types.StopReason, at time.Time) {
 	m.endRound(at)
 
 	if m.Running {
-		m.committedEntries.commit(NewStatusEntry(m.nextEntryID(), stopReason, at))
+		var dur time.Duration
+		if !m.turnStart.IsZero() && at.After(m.turnStart) {
+			dur = at.Sub(m.turnStart)
+		}
+		m.committedEntries.commit(NewStatusEntry(m.nextEntryID(), stopReason, at, dur))
 		m.Running = false
+		m.turnStart = time.Time{}
 	}
 }
 

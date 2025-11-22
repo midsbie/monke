@@ -68,6 +68,7 @@ type (
 		id         EntryID
 		StopReason types.StopReason
 		At         time.Time
+		Duration   time.Duration
 	}
 	SystemEntry struct {
 		id   EntryID
@@ -136,8 +137,8 @@ func NewToolBlock(id EntryID, tools []Tool) ToolBlock {
 }
 
 // NewStatusEntry constructs a status entry with a stop reason
-func NewStatusEntry(id EntryID, stopReason types.StopReason, at time.Time) StatusEntry {
-	return StatusEntry{id: id, StopReason: stopReason, At: at}
+func NewStatusEntry(id EntryID, stopReason types.StopReason, at time.Time, dur time.Duration) StatusEntry {
+	return StatusEntry{id: id, StopReason: stopReason, At: at, Duration: dur}
 }
 
 func NewSystemEntry(id EntryID, text string, at time.Time) SystemEntry {

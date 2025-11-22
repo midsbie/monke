@@ -101,7 +101,7 @@ func toolStateLabel(s transcript.ToolState) string {
 	}
 }
 
-func RenderStatusChip(reason types.StopReason) string {
+func RenderStatusChip(reason types.StopReason, dur time.Duration) string {
 	var badge, phrase string
 
 	switch reason {
@@ -117,7 +117,13 @@ func RenderStatusChip(reason types.StopReason) string {
 		badge, phrase = RenderBadge(BadgeWarn, "STOP"), "Turn concluded"
 	}
 
-	s := styleStatusBadge.Render(badge) + styleStatusPhrase.Render(phrase)
+	phraseText := phrase
+	if dur > 0 {
+		d := HumanDuration(dur)
+		phraseText = fmt.Sprintf("%s %s", phrase, styleTurnStatusDuration.Render("("+d+")"))
+	}
+
+	s := styleStatusBadge.Render(badge) + styleStatusPhrase.Render(phraseText)
 	return styleMessage.Render(s)
 }
 
@@ -283,7 +289,7 @@ func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
 }
 
 func (r *transcriptRenderer) renderStatus(v transcript.StatusEntry) string {
-	return RenderStatusChip(v.StopReason)
+	return RenderStatusChip(v.StopReason, v.Duration)
 }
 
 func (r *transcriptRenderer) renderSystem(v transcript.SystemEntry) string {

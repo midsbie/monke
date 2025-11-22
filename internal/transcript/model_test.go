@@ -97,6 +97,14 @@ func TestTranscriptModelAssistantCommittedOnTurnEnd(t *testing.T) {
 		t.Fatalf("assistant text=%q, want %q", asst.Text, "hello")
 	}
 
+	status, ok := entries[2].(StatusEntry)
+	if !ok {
+		t.Fatalf("entries[2] type=%T, want StatusEntry", entries[2])
+	}
+	if status.Duration <= 0 {
+		t.Fatalf("expected positive duration on status entry; got %v", status.Duration)
+	}
+
 	if text, ok := tm.Round().AssistantResponse(); ok || text != "" {
 		t.Fatalf("expected no live assistant response after TurnEnd; got %q, ok=%v", text, ok)
 	}
