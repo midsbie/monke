@@ -63,6 +63,10 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 	// Send prompt upstream
 	blocks := []Block{TextBlock{Text: text}}
 	sr, err := s.up.SendPrompt(ctx, blocks)
+	slog.Debug("Upstream prompt result",
+		"session_id", s.id,
+		"stop_reason", sr,
+		"err", err)
 
 	// Establish an ordering fence: ensure all server-sourced events already enqueued on the bus
 	// have been observed by the forwarder before we publish any local postamble (error, turn
@@ -100,6 +104,11 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 			}
 		}
 	}
+
+	slog.Debug("Classified prompt result",
+		"session_id", s.id,
+		"final_stop_reason", sr,
+		"err", err)
 
 	// Publish TurnEnd as the final local lifecycle event.
 	if e := s.bus.Publish(events.NewTurnEnd(sr)); e != nil {

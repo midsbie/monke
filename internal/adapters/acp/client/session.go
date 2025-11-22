@@ -3,6 +3,7 @@ package acpclient
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/coder/acp-go-sdk"
 	appclient "github.com/midsbie/monke/internal/app/agent/client"
@@ -80,6 +81,11 @@ func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp
 }
 
 func (s *ClientSessionAdapter) SessionUpdate(ctx context.Context, params acp.SessionNotification) error {
+	slog.Debug("ACP SessionUpdate received",
+		"session_id", s.id,
+		"update_type", fmt.Sprintf("%T", params.Update),
+		"meta_type", fmt.Sprintf("%T", params.Meta))
+
 	evs := mappings.ACPNotificationToAgentEvents(params)
 	for _, ev := range evs {
 		_ = s.sess.Bus().Publish(ev)

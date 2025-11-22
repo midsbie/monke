@@ -52,7 +52,9 @@ func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (typ
 	logger.Info("Sending prompt to ACP server", "num_blocks", len(acpBlocks))
 	resp, err := g.tr.Prompt(ctx, req)
 	if err != nil {
-		logger.Error("Prompt request failed", "error", err)
+		logger.Error("Prompt request failed",
+			"error", err,
+			"ctx_err", ctx.Err())
 		return types.StopReasonNone, err
 	}
 
@@ -62,10 +64,19 @@ func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (typ
 
 	// Extract error from metadata if present
 	if errDTO := acperrors.ExtractFromMeta(resp.Meta); errDTO != nil {
+		logger.Debug("Prompt response meta contained error DTO",
+			"code", errDTO.Code,
+			"source", errDTO.Source,
+			"summary", errDTO.Summary,
+			"stop_reason_from_acp", string(resp.StopReason))
 		return types.StopReasonError, errDTO
 	}
 
-	return mappings.ACPToStopReason(resp.StopReason), nil
+	sr := mappings.ACPToStopReason(resp.StopReason)
+	logger.Debug("Mapped ACP stop reason to client stop reason",
+		"acp_stop_reason", resp.StopReason,
+		"client_stop_reason", sr)
+	return sr, nil
 }
 
 // Cancel sends a cancellation request for the given session.

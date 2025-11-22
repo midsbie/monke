@@ -60,7 +60,7 @@ eventloop:
 	for {
 		select {
 		case <-ctx.Done():
-			logger.Debug("Context done")
+			logger.Debug("Context done", "ctx_err", ctx.Err())
 			turn.Cancel()
 			break eventloop
 
@@ -84,6 +84,9 @@ eventloop:
 
 	logger.Debug("Turn ending")
 	res := turn.Wait()
+	logger.Debug("Server turn result",
+		"stop_reason", res.StopReason.String(),
+		"err", res.Err)
 	meta := acperrors.ErrorToMeta(nil, res.Err)
 	ar := acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}
 	logger.Debug("Turn ended", "response", ar)

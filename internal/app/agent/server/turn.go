@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/midsbie/monke/internal/agent"
 	appagent "github.com/midsbie/monke/internal/app/agent"
@@ -44,8 +45,13 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 				Usage:      resp.Usage,
 				Err:        err,
 			}
+			slog.Debug("Agent stream completed",
+				"stop_reason", resp.StopReason.String(),
+				"usage", resp.Usage,
+				"err", err)
 		} else {
 			t.result = appagent.TurnResult{Err: err}
+			slog.Debug("Agent stream completed with nil response", "err", err)
 		}
 		close(t.done)
 	}()
