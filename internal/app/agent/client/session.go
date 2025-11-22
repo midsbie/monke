@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -87,11 +86,22 @@ func (s *session) Prompt(ctx context.Context, text string) (types.StopReason, er
 	// If upstream reported an error or an error stop reason, publish an error message to the
 	// transcript for user visibility.
 	if err != nil || sr == types.StopReasonError {
-		// Treat local context cancellation as a cancelled turn rather than an error.
-		if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-			if sr == types.StopReasonNone {
+		// Treat local prompt context cancellation as a cancelled turn rather than an error,
+		// regardless of how the upstream surface the error.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			slog.Debug("Prompt context cancelled; normalizing to cancelled stop reason",
+				"session_id", s.id,
+				"ctx_err", ctxErr,
+				"upstream_stop_reason", sr,
+				"upstream_err", err)
+
+			if sr == types.StopReasonNone || sr == types.StopReasonError {
 				sr = types.StopReasonCancelled
 			}
+
+			// Suppress upstream error at the app layer; from the user's perspective this is a
+			// cancelled turn, not a failure.
+			err = nil
 		} else {
 			ev := resolveUpstreamError(err)
 			if perr := s.bus.Publish(ev); perr != nil {
