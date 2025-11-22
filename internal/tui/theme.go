@@ -83,6 +83,10 @@ var (
 	styleToolRunning  = lipgloss.NewStyle().Foreground(cAccent)
 	styleToolPending  = lipgloss.NewStyle().Foreground(cMuted)
 
+	// Turn duration styles
+	styleTurnDurationActive  = lipgloss.NewStyle().Foreground(cOK)
+	styleTurnDurationStopped = lipgloss.NewStyle().Foreground(cMuted)
+
 	// Badges
 	styleBadge       = lipgloss.NewStyle().Padding(0, 1).Bold(true)
 	styleBadgeOK     = styleBadge.Background(cOK).Foreground(cOnOK)

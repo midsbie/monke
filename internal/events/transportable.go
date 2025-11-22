@@ -111,7 +111,6 @@ type ToolResultEvent struct {
 	Format  types.ContentFormat
 	// DisplayMode is advisory UI metadata; it does not affect transport.
 	DisplayMode types.ToolDisplayMode
-	Duration    time.Duration
 }
 
 func (ToolResultEvent) event()         {}
@@ -124,7 +123,6 @@ func (e ToolResultEvent) LogValue() slog.Value {
 		slog.String("name", e.Name),
 		slog.Bool("success", e.Success),
 		slog.String("output", utf8util.Ellipsis(e.Output, 120)),
-		slog.Duration("duration", e.Duration),
 	}
 	if e.Summary != "" {
 		attrs = append(attrs, slog.String("summary", e.Summary))
@@ -139,7 +137,7 @@ func (e ToolResultEvent) LogValue() slog.Value {
 }
 
 // NewToolResult constructs a ToolResultEvent.
-func NewToolResult(callID, name string, output string, dur time.Duration, summary string, metrics map[string]int, format types.ContentFormat, success bool, displayMode types.ToolDisplayMode) ToolResultEvent {
+func NewToolResult(callID, name string, output string, summary string, metrics map[string]int, format types.ContentFormat, success bool, displayMode types.ToolDisplayMode) ToolResultEvent {
 	if displayMode == 0 {
 		displayMode = types.ToolDisplayFull
 	}
@@ -148,7 +146,6 @@ func NewToolResult(callID, name string, output string, dur time.Duration, summar
 		CallID:      callID,
 		Name:        name,
 		Output:      output,
-		Duration:    dur,
 		Summary:     summary,
 		Metrics:     metrics,
 		Format:      format,

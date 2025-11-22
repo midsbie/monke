@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"time"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/types"
 )
@@ -18,6 +20,13 @@ type (
 	BeginTurnMsg  struct{}
 	CancelTurnMsg struct{}
 	EndTurnMsg    struct{}
+
+	// Turn duration tracking
+	TickDurationMsg struct{}
+	SetTurnDurationMsg struct {
+		Duration time.Duration
+		Active   bool
+	}
 
 	// Authorization
 	RequestToolAuthMsg struct {

@@ -11,7 +11,10 @@ import (
 	"github.com/midsbie/monke/internal/transcript"
 )
 
-const maxInputHeight = 10
+const (
+	maxInputHeight       = 10
+	durationTickInterval = 100 * time.Millisecond
+)
 
 type Chat struct {
 	transcript TranscriptModel
@@ -25,6 +28,8 @@ type Chat struct {
 	spinner *Spinner
 	auth    *ToolAuthPrompt
 	input   *InputArea
+
+	turnStartTime *time.Time
 
 	emit func(Intent) tea.Cmd
 }
@@ -68,12 +73,18 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Warn("Received begin turn message but turn already active")
 		}
 
+		now := time.Now()
+		c.turnStartTime = &now
+
 		c.overlayView = ""
 		c.overlayDirty = false
 
 		c.auth = nil
 		c.spinner = NewSpinner()
-		return c, c.spinner.Init()
+		return c, tea.Batch(
+			c.spinner.Init(),
+			c.tickDuration(),
+		)
 
 	case CancelTurnMsg:
 		return c, c.emit(CancelTurnIntent{})
@@ -83,12 +94,26 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Warn("Received end of turn message but turn not active")
 		}
 
+		// Calculate final duration before clearing
+		var finalDuration time.Duration
+		if c.turnStartTime != nil {
+			finalDuration = time.Since(*c.turnStartTime)
+		}
+
 		c.overlayView = ""
 		c.overlayDirty = false
 
 		c.auth = nil
 		c.spinner = nil
-		return c, c.input.Focus()
+		c.turnStartTime = nil
+
+		return c, tea.Batch(
+			c.input.Focus(),
+			Dispatch(SetTurnDurationMsg{
+				Duration: finalDuration,
+				Active:   false,
+			}),
+		)
 
 	case RequestToolAuthMsg:
 		if c.spinner == nil {
@@ -118,6 +143,20 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		return c, c.spinner.Tick
+
+	case TickDurationMsg:
+		if c.turnStartTime != nil {
+			duration := time.Since(*c.turnStartTime)
+			c.overlayDirty = true
+			return c, tea.Batch(
+				Dispatch(SetTurnDurationMsg{
+					Duration: duration,
+					Active:   true,
+				}),
+				c.tickDuration(),
+			)
+		}
+		return c, nil
 
 	case LiveRoundUpdatedMsg:
 		c.overlayDirty = true
@@ -240,4 +279,10 @@ func (c *Chat) setUsage() tea.Msg {
 		Tokens:   c.transcript.TokenUsage(),
 		Messages: c.transcript.MessageCounters(),
 	}
+}
+
+func (c *Chat) tickDuration() tea.Cmd {
+	return tea.Tick(durationTickInterval, func(time.Time) tea.Msg {
+		return TickDurationMsg{}
+	})
 }

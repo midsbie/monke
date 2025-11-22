@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/midsbie/monke/internal/types"
 )
 
@@ -13,6 +15,8 @@ type StatsBar struct {
 		tokens   types.TokenUsage
 		messages types.MessageCounters
 	}
+	turnDuration time.Duration
+	turnActive   bool
 }
 
 func NewStatsBar() *StatsBar {
@@ -26,20 +30,19 @@ func (sb *StatsBar) Init() tea.Cmd {
 func (sb *StatsBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
 	case SetUsageMsg:
-		sb.SetUsage(t.Tokens, t.Messages)
+		sb.usage.tokens = t.Tokens
+		sb.usage.messages = t.Messages
+		sb.render()
+	case SetTurnDurationMsg:
+		sb.turnDuration = t.Duration
+		sb.turnActive = t.Active
+		sb.render()
 	}
 	return sb, nil
 }
 
 func (sb *StatsBar) View() string {
 	return sb.view
-}
-
-// SetUsage sets token usage and message counts.
-func (sb *StatsBar) SetUsage(tokens types.TokenUsage, messages types.MessageCounters) {
-	sb.usage.tokens = tokens
-	sb.usage.messages = messages
-	sb.render()
 }
 
 func (sb *StatsBar) render() {
@@ -52,6 +55,12 @@ func (sb *StatsBar) render() {
 		fmtStat("o", sb.usage.tokens.Output),
 		fmtStat("c", sb.usage.tokens.Cached),
 	}
+
+	// Add turn duration if we have one
+	if sb.turnDuration > 0 {
+		parts = append(parts, "  ", sb.fmtTurnDuration())
+	}
+
 	sb.view = RenderHorizontal(parts...)
 }
 
@@ -84,4 +93,17 @@ func fmtNum(n int) string {
 		return fmt.Sprintf("%dK", n/1000)
 	}
 	return fmt.Sprintf("%.2fM", float64(n)/1000000.0)
+}
+
+func (sb *StatsBar) fmtTurnDuration() string {
+	durationStr := HumanDuration(sb.turnDuration)
+
+	var styleDura = func() lipgloss.Style {
+		if sb.turnActive {
+			return styleTurnDurationActive
+		}
+		return styleTurnDurationStopped
+	}()
+
+	return styleHint.Render("[d:") + styleDura.Render(durationStr) + styleHint.Render("]")
 }

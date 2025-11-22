@@ -245,7 +245,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			entry := makeToolBindErrorEntry(tc, "prep_error", err.Error())
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedBindToolResultEvent(tc, entry.Message, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedBindToolResultEvent(tc, entry.Message)) {
 				return true
 			}
 
@@ -265,7 +265,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 				entry := makeToolErrorEntry(call, "context_error", ctxErr.Error())
 				t.a.appendEntry(entry)
-				if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
+				if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
 					return true
 				}
 
@@ -300,7 +300,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			entry := makeToolErrorEntry(call, "auth_error", err.Error())
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
 				return true
 			}
 
@@ -337,7 +337,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				if displayMode == 0 {
 					displayMode = types.ToolDisplayFull
 				}
-				ev = toolResultEvent(call, entry.Message, duration, rr.Summary, rr.Metrics, types.ContentFormatPlain, true, displayMode)
+				ev = toolResultEvent(call, entry.Message, rr.Summary, rr.Metrics, types.ContentFormatPlain, true, displayMode)
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// If the tool reported token usage metrics (for example, THINK),
@@ -366,7 +366,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				}()
 				entry = makeToolEntry(call, content, false)
 				t.a.appendEntry(entry)
-				ev = failedToolResultEvent(call, entry.Message, duration)
+				ev = failedToolResultEvent(call, entry.Message)
 				callLogger.Error("tool.exec.end", "error", rr.Err, "duration", duration)
 			}
 
@@ -379,21 +379,21 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		case ToolAuthDeniedByUser:
 			entry := makeToolErrorEntry(call, "denied_by_user", authResult.Reason)
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
 				return true
 			}
 
 		case ToolAuthDeniedPrepError:
 			entry := makeToolErrorEntry(call, "input_error", authResult.Reason)
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
 				return true
 			}
 
 		default:
 			entry := makeToolErrorEntry(call, "denied_unknown_status", "unknown tool authorization status")
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message, 0)) {
+			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
 				return true
 			}
 		}
@@ -406,18 +406,18 @@ func toolStartEvent(call *tools.Call, permissionText string) events.ToolCallStar
 	return events.NewToolCallStart(call.ID(), call.HumanName(), permissionText)
 }
 
-func failedToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration) events.ToolResultEvent {
-	return toolResultEvent(call, msg, duration, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
+func failedToolResultEvent(call *tools.Call, msg *schema.Message) events.ToolResultEvent {
+	return toolResultEvent(call, msg, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
 }
 
-func failedBindToolResultEvent(tc schema.ToolCall, msg *schema.Message, duration time.Duration) events.ToolResultEvent {
-	return events.NewToolResult(tc.ID, tc.Function.Name, msg.Content, duration, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
+func failedBindToolResultEvent(tc schema.ToolCall, msg *schema.Message) events.ToolResultEvent {
+	return events.NewToolResult(tc.ID, tc.Function.Name, msg.Content, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
 }
 
-func successToolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration, summary string, metrics map[string]int) events.ToolResultEvent {
-	return toolResultEvent(call, msg, duration, summary, metrics, types.ContentFormatPlain, true, types.ToolDisplayFull)
+func successToolResultEvent(call *tools.Call, msg *schema.Message, summary string, metrics map[string]int) events.ToolResultEvent {
+	return toolResultEvent(call, msg, summary, metrics, types.ContentFormatPlain, true, types.ToolDisplayFull)
 }
 
-func toolResultEvent(call *tools.Call, msg *schema.Message, duration time.Duration, summary string, metrics map[string]int, format types.ContentFormat, ok bool, displayMode types.ToolDisplayMode) events.ToolResultEvent {
-	return events.NewToolResult(call.ID(), call.HumanName(), msg.Content, duration, summary, metrics, format, ok, displayMode)
+func toolResultEvent(call *tools.Call, msg *schema.Message, summary string, metrics map[string]int, format types.ContentFormat, ok bool, displayMode types.ToolDisplayMode) events.ToolResultEvent {
+	return events.NewToolResult(call.ID(), call.HumanName(), msg.Content, summary, metrics, format, ok, displayMode)
 }

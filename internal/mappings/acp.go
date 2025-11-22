@@ -134,7 +134,6 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 		string(tcu.ToolCallId), // callID
 		name,
 		output,
-		0,                        // duration not tracked in ACP notification
 		"",                       // summary
 		nil,                      // metrics
 		types.ContentFormatPlain, // format

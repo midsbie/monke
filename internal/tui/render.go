@@ -3,8 +3,10 @@ package tui
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/midsbie/monke/internal/transcript"
@@ -47,16 +49,25 @@ func CountLines(s string) int {
 	return strings.Count(s, "\n") + 1
 }
 
-func HumanDuration(ms int64) string {
+func HumanDuration(d time.Duration) string {
+	// Round to .1s precision to prevent truncation edge cases. As an example, without
+	// accounting for precision, a duration of 59.96s would render as "60.0s", whereas we want
+	// it to be "1m0.0s".
+	seconds := math.Round(d.Seconds()*10) / 10
+	d = time.Duration(seconds*1000) * time.Millisecond
+
 	switch {
-	case ms >= 10_000:
-		return fmt.Sprintf("%.0fs", float64(ms)/1000.0)
-	case ms >= 1000:
-		return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
-	case ms > 0:
-		return fmt.Sprintf("%dms", ms)
+	case d < time.Minute:
+		return fmt.Sprintf("%.1fs", seconds)
+	case d < time.Hour:
+		m := int(d.Minutes())
+		s := seconds - float64(m*60)
+		return fmt.Sprintf("%dm%.1fs", m, s)
 	default:
-		return ""
+		h := int(d.Hours())
+		m := int(d.Minutes()) % 60
+		s := seconds - float64(h*3600) - float64(m*60)
+		return fmt.Sprintf("%dh%dm%.1fs", h, m, s)
 	}
 }
 
@@ -208,8 +219,19 @@ func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
 		head.Write(": " + styleToolSummary.Render(v.Summary))
 	}
 
-	if ms := v.Duration().Milliseconds(); ms > 0 {
-		head.Write(" " + styleToolDuration.Render("("+HumanDuration(ms)+")"))
+	// Calculate duration based on tool state
+	if v.State.IsRunning() {
+		if !v.StartAt.IsZero() {
+			ms := time.Since(v.StartAt)
+			if ms > 0 {
+				head.Write(" " + styleTurnDurationActive.Render("("+HumanDuration(ms)+")"))
+			}
+		}
+	} else if !v.StartAt.IsZero() && !v.EndAt.IsZero() {
+		ms := v.Duration()
+		if ms > 0 {
+			head.Write(" " + styleToolDuration.Render("("+HumanDuration(ms)+")"))
+		}
 	}
 
 	var sb StringBuilder
