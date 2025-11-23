@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rivo/uniseg"
 )
 
 type InputArea struct {
@@ -80,8 +81,8 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 
 		case key.Matches(t, globalKeyMap.InsertNewline):
 			// Must set height ahead of call to Update to prevent incorrect cursor
-			// positioning
-			ia.ta.SetHeight(min(ia.ta.LineCount()+1, maxInputHeight))
+			// positioning. Add 1 to visual height to account for the new line.
+			ia.ta.SetHeight(min(ia.visualHeight()+1, maxInputHeight))
 
 		case key.Matches(t, globalKeyMap.Cancel):
 			ia.ta.Reset()
@@ -111,8 +112,9 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		return cmd
 	})
 
-	// Auto-size text area vertically
-	ia.ta.SetHeight(min(l, maxInputHeight))
+	// Auto-size text area vertically based on visual height (including wrapped lines)
+	h := ia.visualHeight()
+	ia.ta.SetHeight(min(h, maxInputHeight))
 
 	if _, query, ok := ia.detectMentionAtCursor(); ok {
 		if !ia.picker.Active() {
@@ -265,4 +267,39 @@ func (ia *InputArea) cursorAbsIndex() int {
 	}
 	idx += col
 	return idx
+}
+
+// visualHeight calculates the total visual height needed to display all content, accounting for
+// soft-wrapped lines.
+func (ia *InputArea) visualHeight() int {
+	value := ia.ta.Value()
+	if value == "" {
+		return 1
+	}
+
+	width := ia.ta.Width()
+	if width <= 0 {
+		return ia.ta.LineCount()
+	}
+
+	lines := strings.Split(value, "\n")
+	totalHeight := 0
+
+	for _, line := range lines {
+		if line == "" {
+			totalHeight++
+			continue
+		}
+
+		// Using same method as in textarea.LineInfo
+		visualWidth := uniseg.StringWidth(line)
+
+		rowsNeeded := (visualWidth + width - 1) / width
+		if rowsNeeded == 0 {
+			rowsNeeded = 1
+		}
+		totalHeight += rowsNeeded
+	}
+
+	return totalHeight
 }
