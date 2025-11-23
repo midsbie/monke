@@ -14,10 +14,18 @@
 ;;
 ;; Usage:
 ;;   M-x monke-start-server    - Start the monke daemon
-;;   M-x monke-create-session  - Create a new session
-;;   M-x monke-prompt          - Send a prompt to the agent
-;;   M-x monke-close-session   - Close the current session
-;;   M-x monke-stop-server     - Stop the daemon
+;;   M-x monke-prompt          - Send a prompt in the current context
+;;                               * In a session transcript buffer: continue that
+;;                                 session with a follow-up prompt.
+;;                               * In a file-visiting buffer: use the
+;;                                 buffer-associated session for that file,
+;;                                 creating it on first use.
+;;                               * In other buffers: use the project-global
+;;                                 session for the current project.
+;;   M-x monke-prompt-buffer   - Explicitly send a prompt for the current file
+;;   M-x monke-prompt-project  - Explicitly send a prompt for the current project
+;;   M-x monke-close-session   - Close the session for the current context
+;;   M-x monke-stop-server     - Stop the daemon and close all sessions
 
 ;;; Code:
 
