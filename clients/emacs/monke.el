@@ -152,26 +152,6 @@ project. As a last resort, return `monke--active-session'."
 ;;; Public API - Session management
 
 ;;;###autoload
-(defun monke-create-session (&optional cwd)
-  "Create a new project-global ACP session.
-
-If CWD is non-nil, use it as the working directory and project
-root; otherwise use `default-directory'. Returns the session
-object."
-  (interactive)
-  (monke--require-connection)
-  (let* ((working-dir (or cwd default-directory))
-         (project-root (monke-session--project-root-from-directory working-dir))
-         (session (monke-session-ensure-project-session
-                   monke--connection project-root working-dir))
-         (buffer (monke-ui-get-or-create-buffer session)))
-    (setq monke--active-session session)
-    (monke-ui-show-buffer buffer)
-    (message "Session created: %s (project: %s)"
-             (oref session id) project-root)
-    session))
-
-;;;###autoload
 (defun monke-close-session ()
   "Close the current ACP session."
   (interactive)
