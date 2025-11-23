@@ -21,9 +21,9 @@ func NewInputArea(cursor HistoryNavigator, onSubmit func(s string) tea.Cmd) *Inp
 	ta := textarea.New()
 
 	ta.Placeholder = "Ask Monke..."
-	ta.ShowLineNumbers = false
 	ta.SetWidth(80)
 	ta.SetHeight(1)
+	ta.ShowLineNumbers = false
 
 	keymap := DefaultKeyMap()
 	ta.KeyMap.WordBackward = keymap.WordBackward
@@ -112,8 +112,6 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 	})
 
 	// Auto-size text area vertically
-	l := ia.ta.LineCount()
-	ia.ta.ShowLineNumbers = l > 1
 	ia.ta.SetHeight(min(l, maxInputHeight))
 
 	if _, query, ok := ia.detectMentionAtCursor(); ok {
