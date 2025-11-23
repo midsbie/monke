@@ -217,12 +217,17 @@ Signals an error if the current buffer is not visiting a file."
 ;;;###autoload
 (defun monke-prompt (text)
   "Send TEXT to the agent and start a turn.
-In file-visiting buffers, this targets the buffer-associated
+In a session transcript buffer, this targets that session.  In
+file-visiting buffers, this targets the buffer-associated
 session; otherwise it targets the project-global session."
   (interactive "sPrompt: ")
-  (if (monke--current-file-path)
-      (monke-prompt-buffer text)
-    (monke-prompt-project text)))
+  (monke--require-connection)
+  (if-let ((session (monke-ui-get-session-from-buffer (current-buffer))))
+      ;; In a transcript buffer, always send follow-ups to the same session.
+      (monke--send-prompt session text)
+    (if (monke--current-file-path)
+        (monke-prompt-buffer text)
+      (monke-prompt-project text))))
 
 ;;;###autoload
 (defun monke-cancel-turn ()
