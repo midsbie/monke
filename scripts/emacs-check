@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v emacs >/dev/null 2>&1; then
+  echo "Error: emacs not found on PATH; cannot run Emacs guardrail." >&2
+  exit 1
+fi
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+echo "Running Emacs byte-compile guardrail for clients/emacs/..."
+emacs -Q --batch -L clients/emacs -f batch-byte-compile clients/emacs/*.el
+echo "Emacs guardrail (byte-compile) completed successfully."
+

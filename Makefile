@@ -37,4 +37,8 @@ build: $(DIR_DIST)
 $(DIR_DIST):
 	mkdir -p $@
 
+.PHONY: emacs-check
+emacs-check:
+	scripts/emacs-check
+
 .NOTPARALLEL:
