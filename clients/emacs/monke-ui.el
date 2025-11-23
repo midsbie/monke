@@ -13,6 +13,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'monke-session)
 
 ;;; Faces
 
@@ -57,14 +58,24 @@
   "Get or create display buffer for SESSION.
 SESSION should be a monke-session object."
   (let* ((session-id (oref session id))
-         (buffer-name (format "*monke-session-%s*" session-id))
-         (buffer (get-buffer buffer-name)))
-    (unless buffer
-      (setq buffer (get-buffer-create buffer-name))
+         (base-name (format "*monke-session-%s*" session-id))
+         (buffer (get-buffer base-name)))
+    ;; Never reuse a buffer that is already associated with another session.
+    (when buffer
       (with-current-buffer buffer
-        (monke-session-mode)
-        (setq-local monke-ui--session session)
-        (monke-ui--insert-header session)))
+        (when (and (boundp 'monke-ui--session)
+                   monke-ui--session
+                   (not (eq monke-ui--session session)))
+          (setq buffer (generate-new-buffer base-name)))))
+    (unless buffer
+      (setq buffer (get-buffer-create base-name))
+      (with-current-buffer buffer
+        (monke-session-mode)))
+    (with-current-buffer buffer
+      (setq-local monke-ui--session session)
+      (when (= (point-min) (point-max))
+        (monke-ui--insert-header session))
+      (monke-session-register-managed-buffer session buffer))
     (oset session buffer buffer)
     buffer))
 
@@ -81,9 +92,18 @@ SESSION should be a monke-session object."
 (defun monke-ui--insert-header (session)
   "Insert header information for SESSION."
   (let ((inhibit-read-only t))
-    (insert (propertize (format "Session: %s\n" (oref session id))
+    (insert (propertize (format "Session: %s  Kind: %s\n"
+                                (oref session id)
+                                (oref session kind))
                         'face 'monke-system-face))
-    (insert (propertize (format "Working Directory: %s\n" (oref session cwd))
+    (insert (propertize (format "Project: %s\n"
+                                (oref session project-root))
+                        'face 'monke-system-face))
+    (insert (propertize (format "File: %s\n"
+                                (or (oref session file-path) "-"))
+                        'face 'monke-system-face))
+    (insert (propertize (format "Working Directory: %s\n"
+                                (oref session cwd))
                         'face 'monke-system-face))
     (insert (propertize (make-string 80 ?─)
                         'face 'monke-separator-face))
@@ -167,8 +187,7 @@ sees the whole content."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
           (tool-id (oref tool-call id))
-          (name (oref tool-call name))
-          (preview (oref tool-call preview)))
+          (name (oref tool-call name)))
       (goto-char (point-max))
       (insert "\n")
       (let ((start (point)))
@@ -322,6 +341,12 @@ Returns TEXT with any font-lock (face) properties applied."
     (message "Session buffer refreshed")))
 
 ;;; Display utilities
+
+(defun monke-ui-show-session (session)
+  "Display the transcript buffer for SESSION in a window."
+  (let ((buffer (or (oref session buffer)
+                    (monke-ui-get-or-create-buffer session))))
+    (monke-ui-show-buffer buffer)))
 
 (defun monke-ui-show-buffer (buffer)
   "Display BUFFER in a window."

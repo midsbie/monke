@@ -59,7 +59,58 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
   "Current ACP connection to the monke daemon.")
 
 (defvar monke--active-session nil
-  "Currently active monke-session object.")
+  "Most recently used monke-session object.")
+
+;;; Internal helpers
+
+(defun monke--require-connection ()
+  "Ensure there is an active ACP connection."
+  (unless monke--connection
+    (user-error "No active connection. Use `monke-start-server' first")))
+
+(defun monke--current-project-root ()
+  "Return canonical project root for the current buffer."
+  (monke-session--project-root-from-directory default-directory))
+
+(defun monke--current-file-path ()
+  "Return absolute file path for the current buffer, or nil."
+  (when buffer-file-name
+    (expand-file-name buffer-file-name)))
+
+(defun monke--session-for-current-context ()
+  "Return the monke-session associated with the current context, or nil.
+
+If in a session transcript buffer, return that buffer's session.
+Otherwise, prefer a buffer-associated session for the current file
+if any, falling back to the project-global session for the current
+project. As a last resort, return `monke--active-session'."
+  (or
+   ;; If we're in a transcript buffer, use its session.
+   (monke-ui-get-session-from-buffer (current-buffer))
+   ;; Otherwise, prefer a buffer-associated session for this file.
+   (let* ((file (monke--current-file-path))
+          (root (and file (monke--current-project-root))))
+     (when (and root file)
+       (monke-session-get-buffer-session root file)))
+   ;; Fall back to project-global session.
+   (let ((root (monke--current-project-root)))
+     (when root
+       (monke-session-get-project-session root)))
+   ;; Last resort: most recently used session.
+   monke--active-session))
+
+(defun monke--send-prompt (session text)
+  "Render TEXT and start a turn in SESSION."
+  (let ((buffer (monke-ui-get-or-create-buffer session)))
+    (monke-ui-show-session session)
+    (monke-ui-render-user-message buffer text)
+    (monke-session-start-turn
+     session
+     text
+     (lambda (stop-reason)
+       (message "Turn completed: %s" stop-reason)))
+    (setq monke--active-session session)
+    (message "Prompt sent...")))
 
 ;;; Public API - Server lifecycle
 
@@ -71,6 +122,7 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
     (error "Connection already active. Use `monke-stop-server' first"))
 
   (setq monke--connection (monke-connection-start))
+  (setq monke--active-session nil)
   (message "Monke server started successfully"))
 
 ;;;###autoload
@@ -79,11 +131,11 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
   (interactive)
   (unless monke--connection
     (user-error "No active connection"))
-
-  ;; Close active session first
-  (when monke--active-session
-    (ignore-errors (monke-close-session)))
-
+  ;; Close all known sessions.
+  (maphash (lambda (_id session)
+             (ignore-errors
+               (monke-session-close session)))
+           monke-session--registry)
   (monke-connection-stop monke--connection)
   (setq monke--connection nil)
   (message "Monke server stopped"))
@@ -101,76 +153,90 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
 
 ;;;###autoload
 (defun monke-create-session (&optional cwd)
-  "Create a new ACP session with working directory CWD.
-If CWD is nil, uses `default-directory'.
-Returns the session object."
+  "Create a new project-global ACP session.
+
+If CWD is non-nil, use it as the working directory and project
+root; otherwise use `default-directory'. Returns the session
+object."
   (interactive)
-  (unless monke--connection
-    (user-error "No active connection. Use `monke-start-server' first"))
-
-  (when monke--active-session
-    (user-error "Session already active: %s. Close it first with `monke-close-session'"
-                (oref monke--active-session id)))
-
+  (monke--require-connection)
   (let* ((working-dir (or cwd default-directory))
-         (session (monke-session-create monke--connection working-dir))
+         (project-root (monke-session--project-root-from-directory working-dir))
+         (session (monke-session-ensure-project-session
+                   monke--connection project-root working-dir))
          (buffer (monke-ui-get-or-create-buffer session)))
     (setq monke--active-session session)
     (monke-ui-show-buffer buffer)
-    (message "Session created: %s" (oref session id))
+    (message "Session created: %s (project: %s)"
+             (oref session id) project-root)
     session))
 
 ;;;###autoload
 (defun monke-close-session ()
   "Close the current ACP session."
   (interactive)
-  (unless monke--active-session
-    (user-error "No active session"))
-
-  (monke-session-close monke--active-session)
-  (message "Session closed: %s" (oref monke--active-session id))
-  (setq monke--active-session nil))
+  (let ((session (monke--session-for-current-context)))
+    (unless session
+      (user-error "No active session in current context"))
+    (when (eq session monke--active-session)
+      (setq monke--active-session nil))
+    (monke-session-close session)
+    (message "Session closed: %s" (oref session id))))
 
 ;;; Public API - Turn execution
 
 ;;;###autoload
+(defun monke-prompt-project (text)
+  "Send TEXT to the project-global session for the current project.
+Creates a session automatically if needed."
+  (interactive "sPrompt: ")
+  (monke--require-connection)
+  (let* ((project-root (monke--current-project-root))
+         (cwd project-root)
+         (session (monke-session-ensure-project-session
+                   monke--connection project-root cwd)))
+    (monke--send-prompt session text)))
+
+;;;###autoload
+(defun monke-prompt-buffer (text)
+  "Send TEXT to the buffer-associated session for the current file.
+Signals an error if the current buffer is not visiting a file."
+  (interactive "sPrompt: ")
+  (monke--require-connection)
+  (let* ((file (monke--current-file-path)))
+    (unless file
+      (user-error "Current buffer is not visiting a file"))
+    (let* ((project-root (monke--current-project-root))
+           (cwd project-root)
+           (session (monke-session-ensure-buffer-session
+                     monke--connection project-root file cwd (current-buffer))))
+      ;; Ensure the source buffer participates in project lifetime tracking.
+      (monke-session-register-managed-buffer session (current-buffer))
+      (monke--send-prompt session text))))
+
+;;;###autoload
 (defun monke-prompt (text)
   "Send TEXT to the agent and start a turn.
-Creates a session automatically if none exists."
+In file-visiting buffers, this targets the buffer-associated
+session; otherwise it targets the project-global session."
   (interactive "sPrompt: ")
-  (unless monke--connection
-    (user-error "No active connection. Use `monke-start-server' first"))
-
-  ;; Create session if needed
-  (unless monke--active-session
-    (monke-create-session))
-
-  (let ((session monke--active-session))
-    ;; Render user message
-    (when-let ((buffer (oref session buffer)))
-      (monke-ui-render-user-message buffer text))
-
-    ;; Start turn
-    (monke-session-start-turn
-     session
-     text
-     (lambda (stop-reason)
-       (message "Turn completed: %s" stop-reason)))
-
-    (message "Prompt sent...")))
+  (if (monke--current-file-path)
+      (monke-prompt-buffer text)
+    (monke-prompt-project text)))
 
 ;;;###autoload
 (defun monke-cancel-turn ()
   "Cancel the currently active turn."
   (interactive)
-  (unless monke--active-session
-    (user-error "No active session"))
-
-  (if-let ((turn (oref monke--active-session active-turn)))
-      (progn
-        (monke-turn-cancel turn)
-        (message "Turn cancelled"))
-    (message "No active turn")))
+  (let* ((session (monke--session-for-current-context))
+         (turn (and session (oref session active-turn))))
+    (unless session
+      (user-error "No active session in current context"))
+    (if turn
+        (progn
+          (monke-turn-cancel turn)
+          (message "Turn cancelled"))
+      (message "No active turn"))))
 
 ;;; Status and inspection
 
@@ -181,13 +247,17 @@ Creates a session automatically if none exists."
   (cond
    ((not monke--connection)
     (message "Not connected"))
-   ((not monke--active-session)
-    (message "Connected (protocol v%s) but no session created"
-             (monke-connection-protocol-version monke--connection)))
    (t
-    (message "Connected (protocol v%s), session: %s"
-             (monke-connection-protocol-version monke--connection)
-             (oref monke--active-session id)))))
+    (let* ((proto (monke-connection-protocol-version monke--connection))
+           (session (monke--session-for-current-context)))
+      (if (not session)
+          (message "Connected (protocol v%s), no session in current context" proto)
+        (message "Connected (protocol v%s), session: %s (kind: %s, project: %s, file: %s)"
+                 proto
+                 (oref session id)
+                 (oref session kind)
+                 (oref session project-root)
+                 (or (oref session file-path) "-")))))))
 
 ;;;###autoload
 (defun monke-show-capabilities ()

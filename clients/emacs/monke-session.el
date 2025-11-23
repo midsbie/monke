@@ -14,6 +14,10 @@
 
 (require 'monke-connection)
 (require 'cl-lib)
+(require 'project nil t)
+;; Quiet byte-compiler about variables defined in monke.el.
+(eval-when-compile
+  (defvar monke-request-timeout))
 
 ;;; EIEIO Classes
 
@@ -88,7 +92,22 @@
                :documentation "Parent connection")
    (cwd :initarg :cwd
         :type string
-        :documentation "Working directory")
+        :documentation "Working directory used when creating the session")
+   (project-root :initarg :project-root
+                 :type string
+                 :documentation "Canonical project root for this session")
+   (kind :initarg :kind
+         :initform 'project-global
+         :type symbol
+         :documentation "Session kind: project-global or buffer-associated")
+   (file-path :initarg :file-path
+              :initform nil
+              :type (or null string)
+              :documentation "Absolute file path for buffer-associated sessions")
+   (origin-buffer :initarg :origin-buffer
+                  :initform nil
+                  :type (or null buffer)
+                  :documentation "Source buffer this session is attached to, for buffer-associated sessions")
    (buffer :initform nil
            :type (or null buffer)
            :documentation "Associated display buffer")
@@ -108,52 +127,292 @@
 (defvar monke-session--registry (make-hash-table :test 'equal)
   "Hash table mapping session-id to monke-session objects.")
 
+(defvar monke-session--project-global (make-hash-table :test 'equal)
+  "Hash table mapping project-root to project-global monke-session.")
+
+(defvar monke-session--buffer-sessions (make-hash-table :test 'equal)
+  "Hash table mapping (project-root . file-path) to buffer-associated monke-session.")
+
+(defvar monke-session--project-state (make-hash-table :test 'equal)
+  "Hash table mapping project-root to project state plists.
+
+Each value has at least:
+  :buffers  - list of live Monke-managed buffers for the project
+  :sessions - list of monke-session objects for the project.")
+
+(defvar-local monke-session--buffer-session nil
+  "The monke-session associated with this buffer, if any.
+
+This is set for session transcript buffers and for source buffers
+participating in buffer-associated sessions.")
+
+(defun monke-session--canonical-path (path)
+  "Return canonical absolute PATH without trailing slash."
+  (let* ((expanded (expand-file-name path))
+         (len (length expanded)))
+    (if (and (> len 1) (eq (aref expanded (1- len)) ?/))
+        (substring expanded 0 (1- len))
+      expanded)))
+
+(defun monke-session--project-root-from-directory (dir)
+  "Resolve canonical project root for DIR.
+Uses `project-current' when available, otherwise falls back to DIR."
+  (let* ((default-directory (file-name-as-directory (expand-file-name dir)))
+         (proj (when (featurep 'project)
+                 (project-current nil default-directory)))
+         (root (cond
+                ((and proj (fboundp 'project-root))
+                 (project-root proj))
+                ((and proj (fboundp 'project-roots))
+                 (car (project-roots proj)))
+                (t default-directory))))
+    (monke-session--canonical-path root)))
+
+(defun monke-session--project-key (project-root)
+  "Return canonical project key for PROJECT-ROOT."
+  (monke-session--canonical-path project-root))
+
+(defun monke-session--buffer-key (project-root file-path)
+  "Return key for buffer-associated session with PROJECT-ROOT and FILE-PATH."
+  (cons (monke-session--project-key project-root)
+        (monke-session--canonical-path file-path)))
+
+(defun monke-session--project-state (project-root)
+  "Get or create project state plist for PROJECT-ROOT."
+  (let* ((key (monke-session--project-key project-root))
+         (state (gethash key monke-session--project-state)))
+    (unless state
+      (setq state (list :buffers nil :sessions nil))
+      (puthash key state monke-session--project-state))
+    state))
+
+(defun monke-session--project-add-session (project-root session)
+  "Record SESSION as belonging to PROJECT-ROOT."
+  (let* ((key (monke-session--project-key project-root))
+         (state (monke-session--project-state key))
+         (sessions (plist-get state :sessions)))
+    (unless (memq session sessions)
+      (setq sessions (cons session sessions))
+      (puthash key (plist-put state :sessions sessions) monke-session--project-state))))
+
+(defun monke-session--project-remove-session (project-root session)
+  "Remove SESSION from PROJECT-ROOT state, if present."
+  (let* ((key (monke-session--project-key project-root))
+         (state (gethash key monke-session--project-state)))
+    (when state
+      (let* ((sessions (plist-get state :sessions))
+             (new-sessions (delq session sessions)))
+        (puthash key (plist-put state :sessions new-sessions) monke-session--project-state)))))
+
+(defun monke-session--project-add-buffer (project-root buffer)
+  "Record BUFFER as Monke-managed for PROJECT-ROOT."
+  (let* ((key (monke-session--project-key project-root))
+         (state (monke-session--project-state key))
+         (buffers (plist-get state :buffers)))
+    (unless (memq buffer buffers)
+      (setq buffers (cons buffer buffers))
+      (puthash key (plist-put state :buffers buffers) monke-session--project-state))))
+
+(defun monke-session--project-remove-buffer (project-root buffer)
+  "Remove BUFFER from Monke-managed buffers for PROJECT-ROOT.
+Returns the remaining list of buffers."
+  (let* ((key (monke-session--project-key project-root))
+         (state (gethash key monke-session--project-state)))
+    (when state
+      (let* ((buffers (plist-get state :buffers))
+             (new-buffers (delq buffer buffers)))
+        (puthash key (plist-put state :buffers new-buffers) monke-session--project-state)
+        new-buffers))))
+
+(defun monke-session--close-all-sessions-for-project (project-root)
+  "Close all sessions associated with PROJECT-ROOT."
+  (let* ((key (monke-session--project-key project-root))
+         (state (gethash key monke-session--project-state))
+         (sessions (and state (plist-get state :sessions))))
+    (dolist (session (copy-sequence sessions))
+      (when (and session (not (oref session closed)))
+        (ignore-errors
+          (monke-session-close session))))))
+
+(defun monke-session-register-managed-buffer (session buffer)
+  "Register BUFFER as a Monke-managed buffer for SESSION's project.
+
+This arranges for project lifetime tracking and installs a
+buffer-local kill-buffer hook to maintain invariants."
+  (let ((project-root (oref session project-root)))
+    (monke-session--project-add-buffer project-root buffer)
+    (with-current-buffer buffer
+      (setq-local monke-session--buffer-session session)
+      (unless (memq #'monke-session--managed-buffer-kill-hook kill-buffer-hook)
+        (add-hook 'kill-buffer-hook
+                  #'monke-session--managed-buffer-kill-hook
+                  nil t)))))
+
+(defun monke-session--managed-buffer-kill-hook ()
+  "Kill-buffer hook for Monke-managed buffers.
+
+This hook updates project state, closes the associated session when
+its transcript buffer is killed, and when the last Monke-managed
+buffer for a project is removed, closes all remaining sessions for
+that project."
+  (when (boundp 'monke-session--buffer-session)
+    (let* ((buffer (current-buffer))
+           (session monke-session--buffer-session))
+      (when (and (eieio-object-p session)
+                 (object-of-class-p session 'monke-session)
+                 (not (oref session closed)))
+        (let* ((project-root (oref session project-root))
+               (remaining (monke-session--project-remove-buffer project-root buffer))
+               (is-transcript (eq buffer (oref session buffer))))
+          ;; Killing the transcript buffer closes its session.
+          (when is-transcript
+            (ignore-errors
+              (monke-session-close session)))
+          ;; When the last Monke-managed buffer for the project is gone,
+          ;; close all remaining sessions for that project.
+          (when (null remaining)
+            (monke-session--close-all-sessions-for-project project-root)))))))
+
 (defun monke-session--register (session)
   "Register SESSION in the global registry."
-  (puthash (oref session id) session monke-session--registry))
+  (let* ((id (oref session id))
+         (project-root (monke-session--project-key (oref session project-root)))
+         (kind (oref session kind))
+         (file-path (oref session file-path)))
+    (puthash id session monke-session--registry)
+    (pcase kind
+      ('project-global
+       (when (gethash project-root monke-session--project-global)
+         (error "Project-global session already exists for %s" project-root))
+       (puthash project-root session monke-session--project-global))
+      ('buffer-associated
+       (unless file-path
+         (error "Buffer-associated session requires non-nil file-path"))
+       (let* ((key (monke-session--buffer-key project-root file-path)))
+         (when (gethash key monke-session--buffer-sessions)
+           (error "Buffer-associated session already exists for %s %s"
+                  project-root file-path))
+         (puthash key session monke-session--buffer-sessions))))
+    (monke-session--project-add-session project-root session)))
 
 (defun monke-session--unregister (session)
   "Unregister SESSION from the global registry."
-  (remhash (oref session id) monke-session--registry))
+  (let* ((id (oref session id))
+         (project-root (oref session project-root))
+         (kind (oref session kind))
+         (file-path (oref session file-path)))
+    (remhash id monke-session--registry)
+    (pcase kind
+      ('project-global
+       (remhash (monke-session--project-key project-root)
+                monke-session--project-global))
+      ('buffer-associated
+       (when file-path
+         (remhash (monke-session--buffer-key project-root file-path)
+                  monke-session--buffer-sessions))))
+    (monke-session--project-remove-session project-root session)))
 
 (defun monke-session--get (session-id)
   "Get session by SESSION-ID from registry."
   (gethash session-id monke-session--registry))
 
+(defun monke-session-get-project-session (project-root)
+  "Return project-global session for PROJECT-ROOT, or nil."
+  (gethash (monke-session--project-key project-root)
+           monke-session--project-global))
+
+(defun monke-session-get-buffer-session (project-root file-path)
+  "Return buffer-associated session for PROJECT-ROOT and FILE-PATH, or nil."
+  (gethash (monke-session--buffer-key project-root file-path)
+           monke-session--buffer-sessions))
+
+(defun monke-session-ensure-project-session (conn project-root cwd)
+  "Ensure there is a project-global session for PROJECT-ROOT on CONN.
+Uses CWD for the server-side working directory. Returns the session."
+  (let* ((root (monke-session--project-key project-root))
+         (existing (monke-session-get-project-session root)))
+    (or existing
+        (monke-session-create conn cwd
+                              :project-root root
+                              :kind 'project-global
+                              :file-path nil
+                              :origin-buffer nil))))
+
+(defun monke-session-ensure-buffer-session (conn project-root file-path cwd origin-buffer)
+  "Ensure there is a buffer-associated session for PROJECT-ROOT and FILE-PATH on CONN.
+Uses CWD for the server-side working directory. ORIGIN-BUFFER is the
+buffer this session is associated with. Returns the session."
+  (let* ((root (monke-session--project-key project-root))
+         (file (monke-session--canonical-path file-path))
+         (existing (monke-session-get-buffer-session root file)))
+    (or existing
+        (monke-session-create conn cwd
+                              :project-root root
+                              :kind 'buffer-associated
+                              :file-path file
+                              :origin-buffer origin-buffer))))
+
 ;;; Session lifecycle
 
-(cl-defmethod monke-session-create ((conn monke-connection) cwd)
+(cl-defmethod monke-session-create ((conn monke-connection) cwd &rest slots)
   "Create a new session on CONN with working directory CWD.
+Additional SLOTS are passed to the `monke-session' constructor.
 Returns a monke-session object."
   (let* ((expanded-cwd (expand-file-name cwd))
+         (project-root (or (plist-get slots :project-root)
+                           (monke-session--project-root-from-directory expanded-cwd)))
+         (slots (plist-put slots :project-root project-root))
          (request (monke-session--make-new-session-request expanded-cwd))
          (response (jsonrpc-request conn 'session/new request))
          (session-id (plist-get response :sessionId))
-         (session (make-instance 'monke-session
-                                 :id session-id
-                                 :connection conn
-                                 :cwd expanded-cwd)))
+         (session (apply #'make-instance 'monke-session
+                         :id session-id
+                         :connection conn
+                         :cwd expanded-cwd
+                         slots)))
     (monke-session--register session)
-    (message "Session created: %s (cwd: %s)" session-id expanded-cwd)
+    (message "Session created: %s (cwd: %s project: %s)"
+             session-id expanded-cwd project-root)
     session))
 
 (cl-defmethod monke-session-close ((session monke-session))
   "Close SESSION and clean up resources."
-  (when (oref session closed)
-    (error "Session already closed"))
+  (unless (oref session closed)
+    (let ((project-root (oref session project-root))
+          (transcript (oref session buffer))
+          (origin (oref session origin-buffer)))
+    ;; Cancel active turn if any
+      (when-let ((turn (oref session active-turn)))
+        (monke-turn-cancel turn))
 
-  ;; Cancel active turn if any
-  (when-let ((turn (oref session active-turn)))
-    (monke-turn-cancel turn))
+      ;; Send cancel request to server
+      (let* ((conn (oref session connection))
+             (request (monke-session--make-cancel-request (oref session id))))
+        (ignore-errors
+          (jsonrpc-request conn 'session/cancel request)))
 
-  ;; Send cancel request to server
-  (let* ((conn (oref session connection))
-         (request (monke-session--make-cancel-request (oref session id))))
-    (jsonrpc-request conn 'session/cancel request))
+      ;; Remove buffers from project tracking and detach buffer-local state.
+      (when (buffer-live-p transcript)
+        (monke-session--project-remove-buffer project-root transcript)
+        (with-current-buffer transcript
+          (setq monke-session--buffer-session nil))
+        ;; Avoid re-killing the current buffer when called from its
+        ;; kill-buffer hook.
+        (unless (eq transcript (current-buffer))
+          (ignore-errors
+            (kill-buffer transcript))))
 
-  (oset session closed t)
-  (monke-session--unregister session)
-  (message "Session %s closed" (oref session id)))
+      (when (buffer-live-p origin)
+        (monke-session--project-remove-buffer project-root origin)
+        (with-current-buffer origin
+          (when (eq monke-session--buffer-session session)
+            (setq monke-session--buffer-session nil))))
+
+      (oset session buffer nil)
+      (oset session origin-buffer nil)
+      (oset session closed t)
+      (monke-session--unregister session)
+      (message "Session %s closed" (oref session id)))))
 
 ;;; Turn lifecycle
 
