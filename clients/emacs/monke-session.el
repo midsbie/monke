@@ -475,6 +475,7 @@ Returns the monke-turn object."
          (stop-reason (if (stringp stop-reason-raw)
                           (intern stop-reason-raw)
                         stop-reason-raw))
+         (meta (plist-get response :_meta))
          (session (oref turn session)))
     (oset turn status 'completed)
     (oset turn stop-reason stop-reason)
@@ -488,6 +489,12 @@ Returns the monke-turn object."
     ;; Notify UI
     (require 'monke-ui)
     (when-let ((buffer (oref session buffer)))
+      ;; If the server provided detailed error information in the response
+      ;; metadata, render it explicitly in the transcript so that users can
+      ;; see the cause (e.g. invalid API key) instead of a bare stop reason.
+      (when meta
+        (when-let ((msg (monke-session--format-meta-error meta)))
+          (monke-ui-render-error buffer msg)))
       (monke-ui-render-turn-end buffer stop-reason))))
 
 (defun monke-turn--handle-error (turn err)
@@ -620,6 +627,32 @@ Routes update to appropriate session and handler."
         (monke-ui-update-tool-call buffer tool-call)))))
 
 ;;; Request builders
+
+(defun monke-session--format-meta-error (meta)
+  "Format error information from META into a human-readable string.
+
+META is the `_meta` field from a `session/prompt` response.  Returns
+nil when META does not look like an error DTO."
+  (let* ((code (plist-get meta :code))
+         (summary (plist-get meta :summary))
+         (source (plist-get meta :source))
+         (context (plist-get meta :context))
+         (cause (when (and (listp context)
+                           (plist-member context :cause))
+                  (plist-get context :cause))))
+    (when (or code summary cause)
+      (let* ((label
+              (cond
+               ((and source code) (format "[%s] %s" source code))
+               (source (format "[%s]" source))
+               (code code)
+               (t "[error]")))
+             (base (if summary
+                       (format "%s: %s" label summary)
+                     label)))
+        (if (and (stringp cause) (> (length cause) 0))
+            (format "%s\n\nDetails: %s" base cause)
+          base)))))
 
 (defun monke-session--make-new-session-request (cwd)
   "Create session/new request with CWD."
