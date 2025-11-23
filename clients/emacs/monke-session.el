@@ -18,6 +18,8 @@
 ;; Quiet byte-compiler about variables defined in monke.el.
 (eval-when-compile
   (defvar monke-request-timeout))
+;; Runtime reference to the global connection managed in monke.el.
+(defvar monke--connection nil)
 
 ;;; EIEIO Classes
 
@@ -381,7 +383,7 @@ Returns a monke-session object."
     (let ((project-root (oref session project-root))
           (transcript (oref session buffer))
           (origin (oref session origin-buffer)))
-    ;; Cancel active turn if any
+      ;; Cancel active turn if any
       (when-let ((turn (oref session active-turn)))
         (monke-turn-cancel turn))
 
@@ -412,7 +414,15 @@ Returns a monke-session object."
       (oset session origin-buffer nil)
       (oset session closed t)
       (monke-session--unregister session)
-      (message "Session %s closed" (oref session id)))))
+      (message "Session %s closed" (oref session id))
+      ;; When this was the last live session, automatically stop the
+      ;; underlying daemon connection to avoid leaking a long-lived
+      ;; process with no active sessions.
+      (when (and (= (hash-table-count monke-session--registry) 0)
+                 (eq monke--connection (oref session connection)))
+        (message "No active Monke sessions; stopping server...")
+        (monke-connection-stop monke--connection)
+        (setq monke--connection nil)))))
 
 ;;; Turn lifecycle
 
