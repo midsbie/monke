@@ -230,6 +230,13 @@ func (fp *FilePicker) ensureIndex() {
 			if _, skip := ignore[d.Name()]; skip {
 				return fs.SkipDir
 			}
+			// Include directory in index (with "/" suffix)
+			if path != root {
+				rel, err := filepath.Rel(root, path)
+				if err == nil {
+					rels = append(rels, filepath.ToSlash(rel)+"/")
+				}
+			}
 			return nil
 		}
 		if !strings.HasPrefix(path, root) {
@@ -281,6 +288,7 @@ func filter(query string, items []string, maxc int) []string {
 
 	if strings.Contains(query, "/") {
 		tokens := matcher.TokenizeSlashQuery(query)
+		wantsDir := strings.HasSuffix(query, "/")
 
 		type cand struct {
 			path  string
@@ -291,6 +299,18 @@ func filter(query string, items []string, maxc int) []string {
 		sm := matcher.SegmentPrefixMatcher{}
 		for _, p := range items {
 			if score, ok := sm.Match(p, tokens); ok {
+				// Boost score if query tokens match in basename
+				basename := filepath.Base(strings.TrimSuffix(p, "/"))
+				for _, tok := range tokens {
+					if strings.Contains(strings.ToLower(basename), strings.ToLower(tok)) {
+						score += 10
+						break
+					}
+				}
+				// Boost score for directories when query ends with "/"
+				if wantsDir && strings.HasSuffix(p, "/") {
+					score += 10
+				}
 				cands = append(cands, cand{path: p, score: score})
 			}
 		}
@@ -311,14 +331,41 @@ func filter(query string, items []string, maxc int) []string {
 	}
 
 	lq := strings.ToLower(query)
-	out := make([]string, 0, min(maxc, len(items)))
+	wantsDir := strings.HasSuffix(query, "/")
+
+	type cand struct {
+		path  string
+		score int
+	}
+
+	cands := make([]cand, 0, min(maxc, len(items)))
 	for _, p := range items {
 		if strings.Contains(strings.ToLower(p), lq) {
-			out = append(out, p)
-			if len(out) >= maxc {
-				break
+			score := 1 // Base score for any match
+			// Boost score if query appears in basename
+			basename := filepath.Base(strings.TrimSuffix(p, "/"))
+			if strings.Contains(strings.ToLower(basename), lq) {
+				score += 10
 			}
+			// Boost score for directories when query ends with "/"
+			if wantsDir && strings.HasSuffix(p, "/") {
+				score += 10
+			}
+			cands = append(cands, cand{path: p, score: score})
 		}
+	}
+
+	sort.Slice(cands, func(i, j int) bool {
+		if cands[i].score == cands[j].score {
+			return cands[i].path < cands[j].path
+		}
+		return cands[i].score > cands[j].score
+	})
+
+	limit := min(maxc, len(cands))
+	out := make([]string, 0, limit)
+	for i := range limit {
+		out = append(out, cands[i].path)
 	}
 	return out
 }
