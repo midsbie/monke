@@ -298,9 +298,11 @@ func filter(query string, items []string, maxc int) []string {
 		cands := make([]cand, 0, maxc)
 		sm := matcher.SegmentPrefixMatcher{}
 		for _, p := range items {
-			if score, ok := sm.Match(p, tokens); ok {
+			// Strip trailing slash for matching so directories can match last segment
+			matchPath := strings.TrimSuffix(p, "/")
+			if score, ok := sm.Match(matchPath, tokens); ok {
 				// Boost score if query tokens match in basename
-				basename := filepath.Base(strings.TrimSuffix(p, "/"))
+				basename := filepath.Base(matchPath)
 				for _, tok := range tokens {
 					if strings.Contains(strings.ToLower(basename), strings.ToLower(tok)) {
 						score += 10
