@@ -64,6 +64,14 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		}
 
 		switch {
+		case key.Matches(t, ia.ta.KeyMap.LineStart):
+			ia.moveToVisualLineStart()
+			return ia, nil
+
+		case key.Matches(t, ia.ta.KeyMap.LineEnd):
+			ia.moveToVisualLineEnd()
+			return ia, nil
+
 		case key.Matches(t, ia.ta.KeyMap.Paste):
 			// Handle paste ourselves instead of using textarea's built-in paste
 			// handler.  Textarea's paste is async: it returns a Paste() command which
@@ -312,6 +320,28 @@ func (ia *InputArea) handlePaste() {
 	h := ia.visualHeight()
 	ia.ta.SetHeight(min(h, maxInputHeight))
 	ia.repositionCursorIfNeeded()
+}
+
+// moveToVisualLineStart moves cursor to the start of the current visual wrapped line.
+// Uses LineInfo.StartColumn which the textarea calculates based on actual wrapping logic.
+func (ia *InputArea) moveToVisualLineStart() {
+	li := ia.ta.LineInfo()
+	ia.ta.SetCursor(li.StartColumn)
+}
+
+// moveToVisualLineEnd moves cursor to the end of the current visual wrapped line.
+// Uses LineInfo.StartColumn and Width which the textarea calculates based on actual wrapping.
+func (ia *InputArea) moveToVisualLineEnd() {
+	li := ia.ta.LineInfo()
+	if li.RowOffset == li.Height-1 {
+		ia.ta.CursorEnd()
+		return
+	}
+
+	// Width is the number of characters in the current visual row; move to last character of
+	// this visual row.
+	targetCol := li.StartColumn + li.Width - 1
+	ia.ta.SetCursor(targetCol)
 }
 
 // repositionCursorIfNeeded moves the cursor to prevent horizontal scrolling while keeping it
