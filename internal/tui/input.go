@@ -88,7 +88,12 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 			if ia.ta.Line() == 0 && ia.ta.LineInfo().RowOffset == 0 {
 				ia.cursor.SaveCurrent(ia.ta.Value())
 				if prev, ok := ia.cursor.Prev(); ok {
+					ia.ta.SetHeight(maxInputHeight)
 					ia.ta.SetValue(prev)
+					return ia, tea.Sequence(
+						Dispatch(ia.ta.KeyMap.InputBegin),
+						Dispatch(ia.ta.KeyMap.InputEnd))
+
 				}
 				return ia, nil
 			}
@@ -99,7 +104,6 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 				if next, ok := ia.cursor.Next(); ok {
 					ia.ta.SetValue(next)
 				}
-				return ia, nil
 			}
 
 		case key.Matches(t, globalKeyMap.InsertNewline):
