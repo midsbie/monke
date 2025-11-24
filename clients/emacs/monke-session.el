@@ -414,15 +414,7 @@ Returns a monke-session object."
       (oset session origin-buffer nil)
       (oset session closed t)
       (monke-session--unregister session)
-      (message "Session %s closed" (oref session id))
-      ;; When this was the last live session, automatically stop the
-      ;; underlying daemon connection to avoid leaking a long-lived
-      ;; process with no active sessions.
-      (when (and (= (hash-table-count monke-session--registry) 0)
-                 (eq monke--connection (oref session connection)))
-        (message "No active Monke sessions; stopping server...")
-        (monke-connection-stop monke--connection)
-        (setq monke--connection nil)))))
+      (message "Session %s closed" (oref session id)))))
 
 ;;; Turn lifecycle
 
