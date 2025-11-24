@@ -15,6 +15,8 @@
 (require 'monke-connection)
 (require 'cl-lib)
 (require 'project nil t)
+;; Optional posframe integration.
+(declare-function monke-posframe-hide-session "monke-posframe" (session &optional cleanup))
 ;; Quiet byte-compiler about variables defined in monke.el.
 (eval-when-compile
   (defvar monke-request-timeout))
@@ -265,7 +267,16 @@ that project."
                  (not (oref session closed)))
         (let* ((project-root (oref session project-root))
                (remaining (monke-session--project-remove-buffer project-root buffer))
-               (is-transcript (eq buffer (oref session buffer))))
+               (is-transcript (eq buffer (oref session buffer)))
+               (is-origin (eq buffer (oref session origin-buffer))))
+          ;; Killing the origin buffer should also hide any associated
+          ;; posframe so that the floating panel does not outlive its
+          ;; source buffer.
+          (when (and is-origin
+                     (featurep 'monke-posframe)
+                     (fboundp 'monke-posframe-hide-session))
+            (ignore-errors
+              (monke-posframe-hide-session session t)))
           ;; Killing the transcript buffer closes its session.
           (when is-transcript
             (ignore-errors
@@ -383,6 +394,11 @@ Returns a monke-session object."
     (let ((project-root (oref session project-root))
           (transcript (oref session buffer))
           (origin (oref session origin-buffer)))
+      ;; Tear down any associated posframe child frame, if present.
+      (when (and (featurep 'monke-posframe)
+                 (fboundp 'monke-posframe-hide-session))
+        (ignore-errors
+          (monke-posframe-hide-session session t)))
       ;; Cancel active turn if any
       (when-let ((turn (oref session active-turn)))
         (monke-turn-cancel turn))

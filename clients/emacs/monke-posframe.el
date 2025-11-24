@@ -16,7 +16,6 @@
 
 ;; Posframe is an optional dependency.
 (declare-function posframe-show "posframe")
-(declare-function posframe-delete "posframe")
 
 (defcustom monke-posframe-enabled nil
   "Whether to display buffer-associated sessions using posframe.
@@ -52,6 +51,12 @@ and `monke-posframe-max-lines'."
 (defvar monke-posframe--session-origins (make-hash-table :test 'equal)
   "Map session ids to origin windows for posframe focus restore.")
 
+(defvar monke-posframe--session-user-hidden (make-hash-table :test 'equal)
+  "Map session ids to non-nil when the user hid the posframe.
+
+This suppresses automatic posframe display for that session until
+explicitly toggled again.")
+
 (defun monke-posframe--available-p ()
   "Return non-nil if posframe is available and enabled."
   (and monke-posframe-enabled
@@ -80,20 +85,57 @@ width and HEIGHT is a clamped number of lines based on
                       (max monke-posframe-min-lines h))))
     (cons width height)))
 
-(defun monke-posframe-hide-session (session)
+(defun monke-posframe--session-for-current-context ()
+  "Return the buffer-associated session for the current context, if any.
+
+Prefers the session associated with a transcript buffer.  In a
+file-visiting buffer, returns the buffer-associated session for
+that file, if one exists."
+  (or
+   ;; Transcript buffer: use its session directly.
+   (monke-ui-get-session-from-buffer (current-buffer))
+   ;; File-visiting buffer: resolve buffer-associated session for this file.
+   (when buffer-file-name
+     (let* ((project-root (monke-session--project-root-from-directory
+                           default-directory))
+            (file (expand-file-name buffer-file-name)))
+       (monke-session-get-buffer-session project-root file)))))
+
+(defun monke-posframe--visible-p (session)
+  "Return non-nil if SESSION currently has a visible posframe."
+  (let* ((id (oref session id))
+         (frame (gethash id monke-posframe--session-frames)))
+    (and frame (frame-live-p frame))))
+
+(defun monke-posframe--restore-origin-focus (session)
+  "Restore input focus to SESSION's origin window, if still live."
+  (let* ((id (oref session id))
+         (origin (gethash id monke-posframe--session-origins)))
+    (when (window-live-p origin)
+      (select-frame-set-input-focus (window-frame origin))
+      (select-window origin)
+      t)))
+
+(defun monke-posframe-hide-session (session &optional cleanup)
   "Hide and delete any posframe associated with SESSION.
+
+When optional CLEANUP is non-nil, also clear persistent visibility
+state such as origin and user-hidden flags.
 
 This only affects the visual child frame; the underlying session
 remains active."
-  (when (monke-posframe--available-p)
-    (let* ((id (oref session id))
-           (buffer (oref session buffer)))
-      (when (gethash id monke-posframe--session-frames)
-        (ignore-errors
-          (posframe-delete buffer))
-        (remhash id monke-posframe--session-frames)
-        (remhash id monke-posframe--session-origins)
-        t))))
+  (let* ((id (oref session id))
+         (frame (gethash id monke-posframe--session-frames))
+         (handled nil))
+    (when (and frame (frame-live-p frame))
+      (setq handled t)
+      (ignore-errors
+        (delete-frame frame))
+      (remhash id monke-posframe--session-frames))
+    (when cleanup
+      (remhash id monke-posframe--session-origins)
+      (remhash id monke-posframe--session-user-hidden))
+    handled))
 
 (defun monke-posframe-show-session (session)
   "Display SESSION using a posframe when appropriate.
@@ -107,7 +149,8 @@ This function also captures input focus for the posframe so that
 scrolling and navigation commands apply to the transcript while
 it is visible."
   (if (and (monke-posframe--available-p)
-           (eq (oref session kind) 'buffer-associated))
+           (eq (oref session kind) 'buffer-associated)
+           (not (gethash (oref session id) monke-posframe--session-user-hidden)))
       (let* ((anchor-window (monke-posframe--anchor-window session))
              (buffer (monke-ui-get-or-create-buffer session))
              (size (monke-posframe--size-from-window anchor-window))
@@ -132,8 +175,46 @@ it is visible."
             (select-frame-set-input-focus (window-frame posframe-window))
             (select-window posframe-window))
           frame))
-    ;; Fallback to standard UI.
+    ;; Fallback to standard UI when posframe is unavailable, disabled,
+    ;; or when the user has explicitly hidden the posframe for this
+    ;; session.
     (monke-ui-show-session session)))
+
+;;;###autoload
+(defun monke-posframe-toggle ()
+  "Toggle the Monke posframe for the current buffer/session.
+
+When a buffer-associated session exists for the current context,
+show its transcript in a posframe if hidden, or hide the posframe
+and restore focus to the origin window if visible."
+  (interactive)
+  (unless monke-posframe-enabled
+    (user-error "Posframe support is disabled; set `monke-posframe-enabled' to non-nil"))
+  (unless (require 'posframe nil t)
+    (user-error "Posframe library is not available; install `posframe' to use Monke posframes"))
+  (let ((session (monke-posframe--session-for-current-context)))
+    (unless session
+      (user-error "No buffer-associated Monke session for current context"))
+    (when (oref session closed)
+      (user-error "Session is closed"))
+    (unless (eq (oref session kind) 'buffer-associated)
+      (user-error "Posframe UI is only available for buffer-associated sessions"))
+    (let* ((id (oref session id))
+           (visible (monke-posframe--visible-p session)))
+      (if visible
+          (let ((origin (gethash id monke-posframe--session-origins)))
+            ;; User explicitly hid the panel: remember this so that
+            ;; subsequent automatic displays fall back to the standard
+            ;; window-based UI until toggled again.
+            (puthash id t monke-posframe--session-user-hidden)
+            (when (monke-posframe-hide-session session)
+              (when (window-live-p origin)
+                (select-frame-set-input-focus (window-frame origin))
+                (select-window origin))))
+        ;; User explicitly wants the panel visible again; clear the
+        ;; user-hidden flag and show the posframe.
+        (remhash id monke-posframe--session-user-hidden)
+        (monke-posframe-show-session session)))))
 
 ;; If loaded after monke.el, install ourselves as the default display
 ;; function for sessions.  This is best-effort: if posframe is disabled

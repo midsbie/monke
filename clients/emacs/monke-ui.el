@@ -355,7 +355,7 @@ Returns TEXT with any font-lock (face) properties applied."
   (setq-local truncate-lines nil)
   (setq-local word-wrap t))
 
-(declare-function monke-posframe-hide-session "monke-posframe" (session))
+(declare-function monke-posframe-hide-session "monke-posframe" (session &optional cleanup))
 
 (defun monke-ui-quit ()
   "Quit the current Monke session view.
