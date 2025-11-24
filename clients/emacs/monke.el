@@ -205,6 +205,71 @@ project. As a last resort, return `monke--active-session'."
     (monke-session-close session)
     (message "Session closed: %s" (oref session id))))
 
+;;;###autoload
+(defun monke-clear-session ()
+  "Clear the current session transcript and restart the session.
+
+This closes the current ACP session, then immediately creates a
+fresh session of the same kind and context (project vs buffer)
+and shows its transcript buffer in the same window layout."
+  (interactive)
+  (let* ((session (monke--session-for-current-context)))
+    (unless session
+      (user-error "No active session in current context"))
+    (let* ((project-root (oref session project-root))
+           (kind (oref session kind))
+           (file-path (oref session file-path))
+           (cwd (oref session cwd))
+           (old-buffer (oref session buffer))
+           (windows (and old-buffer
+                         (get-buffer-window-list old-buffer nil t))))
+      ;; Close existing session by killing its transcript buffer to allow the
+      ;; normal kill-buffer hooks to manage lifetime and project state.
+      (when (eq session monke--active-session)
+        (setq monke--active-session nil))
+      (when (buffer-live-p old-buffer)
+        (kill-buffer old-buffer))
+
+      ;; Ensure we have a live connection again if it was stopped.
+      (unless monke--connection
+        (setq monke--connection (monke-connection-start)))
+      (let* ((new-session
+              (pcase kind
+                ('buffer-associated
+                 (monke-session-ensure-buffer-session
+                  monke--connection
+                  project-root
+                  file-path
+                  cwd
+                  (or (and file-path (find-buffer-visiting file-path))
+                      (current-buffer))))
+                ('project-global
+                 (monke-session-ensure-project-session
+                  monke--connection
+                  project-root
+                  cwd))
+                (_
+                 (monke-session-ensure-project-session
+                  monke--connection
+                  project-root
+                  cwd))))
+             (new-buffer (monke-ui-get-or-create-buffer new-session)))
+        (setq monke--active-session new-session)
+        ;; Insert a small banner so the user understands that the
+        ;; transcript was intentionally cleared and restarted.
+        (monke-ui-render-system-message
+         new-buffer
+         "Session restarted. Previous conversation was cleared.")
+        ;; Preserve window layout: replace the old buffer with the new one in
+        ;; any windows that previously displayed it. If none, just show the
+        ;; new session normally.
+        (if (and windows new-buffer)
+            (dolist (win windows)
+              (when (window-live-p win)
+                (set-window-buffer win new-buffer)))
+          (monke-ui-show-session new-session))
+        (message "Session restarted: %s" (oref new-session id))))))
+
 ;;; Public API - Turn execution
 
 ;;;###autoload

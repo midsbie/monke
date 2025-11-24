@@ -277,6 +277,26 @@ sees the whole content."
                           'face 'error))
       (insert "\n"))))
 
+(defun monke-ui-render-system-message (buffer message)
+  "Render a short system MESSAGE in BUFFER.
+
+This is intended for one-off, inline system banners inside the
+transcript (e.g. \"Session restarted. Previous conversation was
+cleared.\") using `monke-system-face'.  It automatically appends
+MESSAGE at the end of BUFFER, followed by a blank line.
+
+Do not use this for structured headers or lifecycle markers that
+require custom formatting (such as the session header inserted by
+`monke-ui--insert-header' or the turn-end marker in
+`monke-ui-render-turn-end'); those sites format multiple lines and
+separators explicitly and should remain tailored."
+  (with-current-buffer buffer
+    (let ((inhibit-read-only t))
+      (goto-char (point-max))
+      (insert (propertize (concat message "\n")
+                          'face 'monke-system-face))
+      (insert "\n"))))
+
 ;;; Formatting helpers
 
 (defun monke-ui--format-tool-output (output)
@@ -323,6 +343,7 @@ Returns TEXT with any font-lock (face) properties applied."
     (define-key map (kbd "q") 'quit-window)
     (define-key map (kbd "g") 'monke-ui-refresh)
     (define-key map (kbd "C-c C-k") 'monke-cancel-turn)
+    (define-key map (kbd "C-c C-l") 'monke-clear-session)
     map)
   "Keymap for `monke-session-mode'.")
 
