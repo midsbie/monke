@@ -8,20 +8,45 @@
 ;;; Commentary:
 
 ;; Session and turn state management for Monke ACP client.
-;; Provides EIEIO classes and methods for managing sessions, turns, and tool calls.
+;; Provides EIEIO classes and methods for managing sessions, turns, and
+;; tool calls.
+;;
+;; The core session model is intentionally decoupled from any particular
+;; UI or display mechanism.  Optional frontends (such as a posframe-based
+;; panel) can integrate by:
+;;
+;;   - Using `monke-session-display-function' (defined in monke.el) to
+;;     override how session transcripts are shown.
+;;   - Attaching to `monke-session-before-close-hook' and
+;;     `monke-session-after-close-hook' to clean up any view or buffer
+;;     state when sessions are closed, without the core having to know
+;;     about those integrations.
 
 ;;; Code:
 
 (require 'monke-connection)
 (require 'cl-lib)
 (require 'project nil t)
-;; Optional posframe integration.
-(declare-function monke-posframe-hide-session "monke-posframe" (session &optional cleanup))
 ;; Quiet byte-compiler about variables defined in monke.el.
 (eval-when-compile
   (defvar monke-request-timeout))
 ;; Runtime reference to the global connection managed in monke.el.
 (defvar monke--connection nil)
+
+;;; Session lifecycle hooks
+
+(defvar monke-session-before-close-hook nil
+  "Hook run before a Monke session is closed.
+
+Functions are called with one argument SESSION.  This is intended
+for optional integrations (such as alternative UI backends) that
+need to clean up view state without coupling to the core session
+implementation.")
+
+(defvar monke-session-after-close-hook nil
+  "Hook run after a Monke session has been closed.
+
+Functions are called with one argument SESSION.")
 
 ;;; EIEIO Classes
 
@@ -267,16 +292,7 @@ that project."
                  (not (oref session closed)))
         (let* ((project-root (oref session project-root))
                (remaining (monke-session--project-remove-buffer project-root buffer))
-               (is-transcript (eq buffer (oref session buffer)))
-               (is-origin (eq buffer (oref session origin-buffer))))
-          ;; Killing the origin buffer should also hide any associated
-          ;; posframe so that the floating panel does not outlive its
-          ;; source buffer.
-          (when (and is-origin
-                     (featurep 'monke-posframe)
-                     (fboundp 'monke-posframe-hide-session))
-            (ignore-errors
-              (monke-posframe-hide-session session t)))
+               (is-transcript (eq buffer (oref session buffer))))
           ;; Killing the transcript buffer closes its session.
           (when is-transcript
             (ignore-errors
@@ -394,11 +410,7 @@ Returns a monke-session object."
     (let ((project-root (oref session project-root))
           (transcript (oref session buffer))
           (origin (oref session origin-buffer)))
-      ;; Tear down any associated posframe child frame, if present.
-      (when (and (featurep 'monke-posframe)
-                 (fboundp 'monke-posframe-hide-session))
-        (ignore-errors
-          (monke-posframe-hide-session session t)))
+      (run-hook-with-args 'monke-session-before-close-hook session)
       ;; Cancel active turn if any
       (when-let ((turn (oref session active-turn)))
         (monke-turn-cancel turn))
@@ -430,6 +442,7 @@ Returns a monke-session object."
       (oset session origin-buffer nil)
       (oset session closed t)
       (monke-session--unregister session)
+      (run-hook-with-args 'monke-session-after-close-hook session)
       (message "Session %s closed" (oref session id)))))
 
 ;;; Turn lifecycle

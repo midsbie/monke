@@ -8,7 +8,12 @@
 ;;; Commentary:
 
 ;; UI and display management for Monke sessions.
-;; Provides buffer creation, rendering, and formatting for session transcripts.
+;; Provides buffer creation, rendering, and formatting for session
+;; transcripts.  View-level behavior (such as how a session buffer is
+;; shown or hidden) is intentionally decoupled from session state via
+;; `monke-session-display-function' and `monke-session-hide-view-function'
+;; so that optional extensions (e.g. a posframe frontend) can integrate
+;; without the core UI code depending on them.
 
 ;;; Code:
 
@@ -355,18 +360,26 @@ Returns TEXT with any font-lock (face) properties applied."
   (setq-local truncate-lines nil)
   (setq-local word-wrap t))
 
-(declare-function monke-posframe-hide-session "monke-posframe" (session &optional cleanup))
+(defvar monke-session-hide-view-function nil
+  "Optional function used by `monke-ui-quit' to hide the current view.
+
+When non-nil, it is called with one argument SESSION and should
+return non-nil when it has fully handled hiding the view.  In
+that case `monke-ui-quit' will not call `quit-window'.")
 
 (defun monke-ui-quit ()
   "Quit the current Monke session view.
 
-When running inside a posframe, hide the posframe without closing
-the underlying session.  Otherwise, fall back to `quit-window'."
+When a custom view hide function is installed via
+`monke-session-hide-view-function', delegate to it to hide the
+current session view (for example a posframe-backed panel)
+without closing the underlying session.  Otherwise, fall back to
+`quit-window'."
   (interactive)
   (let ((session (and (boundp 'monke-ui--session) monke-ui--session)))
     (if (and session
-             (featurep 'monke-posframe)
-             (monke-posframe-hide-session session))
+             monke-session-hide-view-function
+             (funcall monke-session-hide-view-function session))
         nil
       (quit-window))))
 

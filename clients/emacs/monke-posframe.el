@@ -2,9 +2,14 @@
 
 ;; Optional posframe-based UI for buffer-associated Monke sessions.
 ;;
-;; This module is intentionally separate from `monke-ui.el' to keep the
-;; core buffer/markup logic independent of any particular display
-;; mechanism.  It provides a best-effort display function that uses
+;; This module is an extension on top of the core Monke client: it
+;; registers itself as a display backend via
+;; `monke-session-display-function' and hooks into session lifecycle
+;; and view-hiding extension points.  The core session and UI code do
+;; not depend on this module; loading `monke-posframe' is entirely
+;; optional and can be done from user config.
+;;
+;; When enabled, it provides a best-effort display function that uses
 ;; posframe when available and enabled, and otherwise falls back to the
 ;; standard window-based UI.
 
@@ -14,8 +19,14 @@
 (require 'monke-session)
 (require 'monke-ui)
 
+;; Forward declaration from monke-ui.el
+(defvar monke-session-hide-view-function)
+
 ;; Posframe is an optional dependency.
 (declare-function posframe-show "posframe")
+;; Poshandler symbol used for positioning; declared here to keep the
+;; byte-compiler quiet without requiring posframe eagerly.
+(declare-function posframe-poshandler-window-bottom-center "posframe")
 
 (defcustom monke-posframe-enabled nil
   "Whether to display buffer-associated sessions using posframe.
@@ -116,6 +127,18 @@ that file, if one exists."
       (select-window origin)
       t)))
 
+(defun monke-posframe--origin-buffer-kill-hook ()
+  "Hide any posframe associated with this buffer's Monke session.
+
+Installed as a buffer-local `kill-buffer-hook` on origin buffers for
+buffer-associated sessions so that posframes never outlive their source
+buffers."
+  (when (and (boundp 'monke-session--buffer-session)
+             monke-session--buffer-session
+             (object-of-class-p monke-session--buffer-session 'monke-session))
+    (ignore-errors
+      (monke-posframe-hide-session monke-session--buffer-session t))))
+
 (defun monke-posframe-hide-session (session &optional cleanup)
   "Hide and delete any posframe associated with SESSION.
 
@@ -155,9 +178,18 @@ it is visible."
              (buffer (monke-ui-get-or-create-buffer session))
              (size (monke-posframe--size-from-window anchor-window))
              (width (car size))
-             (height (cdr size)))
+             (height (cdr size))
+             (origin (and (slot-exists-p session 'origin-buffer)
+                          (oref session origin-buffer))))
         ;; Remember origin window so we can restore focus when hiding.
         (puthash (oref session id) anchor-window monke-posframe--session-origins)
+        ;; Ensure the origin buffer hides the posframe when it is killed.
+        (when (buffer-live-p origin)
+          (with-current-buffer origin
+            (unless (memq #'monke-posframe--origin-buffer-kill-hook kill-buffer-hook)
+              (add-hook 'kill-buffer-hook
+                        #'monke-posframe--origin-buffer-kill-hook
+                        nil t))))
         (let ((frame (posframe-show
                       buffer
                       :position (window-point anchor-window)
@@ -215,6 +247,25 @@ and restore focus to the origin window if visible."
         ;; user-hidden flag and show the posframe.
         (remhash id monke-posframe--session-user-hidden)
         (monke-posframe-show-session session)))))
+
+;; Integrate with Monke's extensibility points so that this module
+;; remains an optional plugin on top of the core client and UI.
+
+(defun monke-posframe--on-session-before-close (session)
+  "Hide any posframe associated with SESSION before it is closed."
+  (monke-posframe-hide-session session t))
+
+(add-hook 'monke-session-before-close-hook #'monke-posframe--on-session-before-close)
+
+(defun monke-posframe-hide-view (session)
+  "Hide the posframe view for SESSION, if any.
+
+This is used via `monke-session-hide-view-function' so that `q' in
+session buffers simply hides the panel rather than closing the
+underlying session."
+  (monke-posframe-hide-session session))
+
+(setq monke-session-hide-view-function #'monke-posframe-hide-view)
 
 ;; If loaded after monke.el, install ourselves as the default display
 ;; function for sessions.  This is best-effort: if posframe is disabled
