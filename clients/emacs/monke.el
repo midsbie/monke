@@ -85,6 +85,40 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
   (when buffer-file-name
     (expand-file-name buffer-file-name)))
 
+(defun monke--current-relative-file-path ()
+  "Return file path for current buffer, relative to project root.
+Returns nil if the buffer is not visiting a file or no project
+root can be determined."
+  (let ((file (monke--current-file-path)))
+    (when file
+      (let ((root (monke--current-project-root)))
+        (when root
+          (file-relative-name file root))))))
+
+(defun monke--build-contextual-prompt (user-text &optional include-file include-region)
+  "Build a prompt string from USER-TEXT plus optional context.
+
+If INCLUDE-FILE is non-nil, it should be a relative file path and
+will be mentioned at the top.  If INCLUDE-REGION is non-nil, it
+should be the selected region text to embed as a snippet before
+USER-TEXT."
+  (let* ((parts (list))
+         (file include-file)
+         (region include-region))
+    (when file
+      (push (format "File: %s" file) parts)
+      (push "" parts))
+    (when (and region (> (length region) 0))
+      (push "Selected text:" parts)
+      (push "" parts)
+      (push "```" parts)
+      (push region parts)
+      (push "```" parts)
+      (push "" parts))
+    (when (and user-text (> (length user-text) 0))
+      (push user-text parts))
+    (mapconcat #'identity (nreverse parts) "\n")))
+
 (defun monke--session-for-current-context ()
   "Return the monke-session associated with the current context, or nil.
 
@@ -182,8 +216,13 @@ Creates a session automatically if needed."
   (let* ((project-root (monke--current-project-root))
          (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd)))
-    (monke--send-prompt session text)))
+                   monke--connection project-root cwd))
+         (rel-file (monke--current-relative-file-path))
+         (region-text (when (use-region-p)
+                        (buffer-substring-no-properties
+                         (region-beginning) (region-end))))
+         (prompt (monke--build-contextual-prompt text rel-file region-text)))
+    (monke--send-prompt session prompt)))
 
 ;;;###autoload
 (defun monke-prompt-buffer (text)
@@ -197,10 +236,15 @@ Signals an error if the current buffer is not visiting a file."
     (let* ((project-root (monke--current-project-root))
            (cwd project-root)
            (session (monke-session-ensure-buffer-session
-                     monke--connection project-root file cwd (current-buffer))))
+                     monke--connection project-root file cwd (current-buffer)))
+           (rel-file (monke--current-relative-file-path))
+           (region-text (when (use-region-p)
+                          (buffer-substring-no-properties
+                           (region-beginning) (region-end))))
+           (prompt (monke--build-contextual-prompt text rel-file region-text)))
       ;; Ensure the source buffer participates in project lifetime tracking.
       (monke-session-register-managed-buffer session (current-buffer))
-      (monke--send-prompt session text))))
+      (monke--send-prompt session prompt))))
 
 ;;;###autoload
 (defun monke-prompt (text)
