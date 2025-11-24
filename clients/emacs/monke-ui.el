@@ -340,7 +340,7 @@ Returns TEXT with any font-lock (face) properties applied."
 
 (defvar monke-session-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "q") 'quit-window)
+    (define-key map (kbd "q") 'monke-ui-quit)
     (define-key map (kbd "g") 'monke-ui-refresh)
     (define-key map (kbd "C-c C-k") 'monke-cancel-turn)
     (define-key map (kbd "C-c C-l") 'monke-clear-session)
@@ -354,6 +354,21 @@ Returns TEXT with any font-lock (face) properties applied."
   (setq-local buffer-read-only t)
   (setq-local truncate-lines nil)
   (setq-local word-wrap t))
+
+(declare-function monke-posframe-hide-session "monke-posframe" (session))
+
+(defun monke-ui-quit ()
+  "Quit the current Monke session view.
+
+When running inside a posframe, hide the posframe without closing
+the underlying session.  Otherwise, fall back to `quit-window'."
+  (interactive)
+  (let ((session (and (boundp 'monke-ui--session) monke-ui--session)))
+    (if (and session
+             (featurep 'monke-posframe)
+             (monke-posframe-hide-session session))
+        nil
+      (quit-window))))
 
 (defun monke-ui-refresh ()
   "Refresh the current session buffer."

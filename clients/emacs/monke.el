@@ -69,6 +69,13 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
 (defvar monke--active-session nil
   "Most recently used monke-session object.")
 
+(defvar monke-session-display-function #'monke-ui-show-session
+  "Function used to display a session transcript.
+
+Called with one argument SESSION.  This can be overridden (for
+example by `monke-posframe.el') to provide alternative display
+backends such as posframe.")
+
 ;;; Internal helpers
 
 (defun monke--require-connection ()
@@ -144,7 +151,12 @@ project. As a last resort, return `monke--active-session'."
 (defun monke--send-prompt (session text)
   "Render TEXT and start a turn in SESSION."
   (let ((buffer (monke-ui-get-or-create-buffer session)))
-    (monke-ui-show-session session)
+    ;; Only (re)display the session if we are not already inside its
+    ;; transcript buffer.  Calling the display function (which may use
+    ;; posframe) while already focused on a posframe-backed session can
+    ;; confuse the underlying frame parenting logic and is unnecessary.
+    (unless (eq (current-buffer) buffer)
+      (funcall monke-session-display-function session))
     (monke-ui-render-user-message buffer text)
     (monke-session-start-turn
      session
@@ -267,7 +279,7 @@ and shows its transcript buffer in the same window layout."
             (dolist (win windows)
               (when (window-live-p win)
                 (set-window-buffer win new-buffer)))
-          (monke-ui-show-session new-session))
+          (funcall monke-session-display-function new-session))
         (message "Session restarted: %s" (oref new-session id))))))
 
 ;;; Public API - Turn execution
