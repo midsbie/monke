@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"log/slog"
 	"strings"
 
+	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
@@ -62,8 +64,20 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		}
 
 		switch {
+		case key.Matches(t, ia.ta.KeyMap.Paste):
+			// Handle paste ourselves instead of using textarea's built-in paste
+			// handler.  Textarea's paste is async: it returns a Paste() command which
+			// later sends a private pasteMsg. This makes it impossible to reposition
+			// the cursor at the right time since we'd check before the text is actually
+			// inserted. Handling paste synchronously means we can insert the content,
+			// then immediately reposition the cursor to prevent horizontal scrolling
+			// while maintaining the same relative position within a wrapped
+			// line.  Regrettable but necessary.
+			ia.handlePaste()
+			return ia, nil
+
 		case key.Matches(t, globalKeyMap.HistoryPrev):
-			if ia.ta.Line() == 0 {
+			if ia.ta.Line() == 0 && ia.ta.LineInfo().RowOffset == 0 {
 				ia.cursor.SaveCurrent(ia.ta.Value())
 				if prev, ok := ia.cursor.Prev(); ok {
 					ia.ta.SetValue(prev)
@@ -72,7 +86,8 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 			}
 
 		case key.Matches(t, globalKeyMap.HistoryNext):
-			if ia.ta.Line() == ia.ta.LineCount()-1 {
+			li := ia.ta.LineInfo()
+			if ia.ta.Line() == ia.ta.LineCount()-1 && li.RowOffset == li.Height-1 {
 				if next, ok := ia.cursor.Next(); ok {
 					ia.ta.SetValue(next)
 				}
@@ -114,6 +129,7 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 
 	// Auto-size text area vertically based on visual height (including wrapped lines)
 	h := ia.visualHeight()
+
 	ia.ta.SetHeight(min(h, maxInputHeight))
 
 	if _, query, ok := ia.detectMentionAtCursor(); ok {
@@ -267,6 +283,51 @@ func (ia *InputArea) cursorAbsIndex() int {
 	}
 	idx += col
 	return idx
+}
+
+// handlePaste reads from clipboard and inserts content at cursor position, then repositions
+// the cursor to prevent horizontal scrolling.
+func (ia *InputArea) handlePaste() {
+	// Read clipboard content
+	content, err := clipboard.ReadAll()
+	if err != nil {
+		slog.Debug("paste failed to read clipboard", "error", err)
+		return
+	}
+
+	if content == "" {
+		return
+	}
+
+	// Preemptively make enough room for pasted content by expanding height to max allowed
+	ia.ta.SetHeight(maxInputHeight)
+
+	value := ia.ta.Value()
+	cursorPos := ia.cursorAbsIndex()
+	newValue := value[:cursorPos] + content + value[cursorPos:]
+
+	// Set new value and calculate new cursor position in vertically auto-sized widget
+	newCursorPos := cursorPos + len([]rune(content))
+	ia.setValue(newValue, newCursorPos)
+	h := ia.visualHeight()
+	ia.ta.SetHeight(min(h, maxInputHeight))
+	ia.repositionCursorIfNeeded()
+}
+
+// repositionCursorIfNeeded moves the cursor to prevent horizontal scrolling while keeping it
+// at the same relative position within a visual wrapped line.
+func (ia *InputArea) repositionCursorIfNeeded() {
+	width := ia.ta.Width()
+	if width <= 0 {
+		return
+	}
+
+	li := ia.ta.LineInfo()
+	currentCol := li.StartColumn + li.ColumnOffset
+	if currentCol >= width && li.Height == 1 {
+		offsetInRow := currentCol % width
+		ia.ta.SetCursor(offsetInRow)
+	}
 }
 
 // visualHeight calculates the total visual height needed to display all content, accounting for
