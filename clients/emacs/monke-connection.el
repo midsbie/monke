@@ -17,7 +17,7 @@
 (require 'cl-lib)
 ;; Quiet byte-compiler about variables defined in monke.el.
 (eval-when-compile
-  (defvar monke-executable)
+  (defvar monke-server-command)
   (defvar monke-prompts-dir))
 
 ;;; Internal variables
@@ -83,18 +83,20 @@ Returns the connection object."
 
   (message "Starting monke server...")
 
-  (let* ((process-environment (monke-connection--make-process-environment))
+  (let* ((command monke-server-command)
+         (process-environment (monke-connection--make-process-environment))
          (events-config `(:size ,monke-connection--events-size :format full))
          (stderr-buffer (get-buffer-create "*monke-stderr*"))
+         (_ (unless (and (listp command)
+                         (seq-every-p #'stringp command))
+              (error "Invalid `monke-server-command'; expected list of strings")))
          (conn (make-instance
                 'monke-connection
                 :name "monke"
                 :events-buffer-config events-config
                 :process (make-process
                           :name "monke-daemon"
-                          :command (list monke-executable
-                                         "--log=/tmp/monke.log"
-                                         "daemon")
+                          :command command
                           :coding 'utf-8
                           :connection-type 'pipe
                           :stderr stderr-buffer

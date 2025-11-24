@@ -42,9 +42,18 @@
   :group 'tools
   :prefix "monke-")
 
-(defcustom monke-executable "monke"
-  "Path to the monke executable."
-  :type 'string
+(defcustom monke-server-command '("monke" "daemon")
+  "Command (program and args) used to start the Monke daemon.
+
+This is a list of strings, where the first element is the program
+name and the remaining elements are its arguments.  For example:
+
+  (\"monke\" \"daemon\")
+  (\"monke\" \"--log=/tmp/monke.log\" \"daemon\")
+  (\"go\" \"run\" \"./cmd/monke\" \"--log=/tmp/monke.log\" \"daemon\")
+
+The process is started via `make-process' using this command."
+  :type '(repeat string)
   :group 'monke)
 
 (defcustom monke-prompts-dir nil
