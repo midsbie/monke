@@ -67,9 +67,11 @@ func (hc *HistoryCursor) Prev() (string, bool) {
 		return "", false
 	}
 
-	if hc.pos >= hc.store.Len() {
+	if hc.pos < 1 {
+		return "", false
+	} else if hc.pos >= hc.store.Len() {
 		hc.pos = hc.store.Len() - 1
-	} else if hc.pos > 0 {
+	} else {
 		hc.pos--
 	}
 
