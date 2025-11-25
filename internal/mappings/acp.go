@@ -16,6 +16,10 @@ import (
 func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 	switch e := ev.(type) {
 	case events.AssistantChunkEvent:
+		// Skip empty chunks with no metadata
+		if e.Text == "" && e.Meta == nil {
+			return nil, nil
+		}
 		upd := acp.UpdateAgentMessageText(e.Text)
 		return &upd, e.Meta
 
