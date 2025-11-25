@@ -90,6 +90,11 @@ the core modes depending on posframe.")
   :lighter ""
   :keymap monke-posframe-source-mode-map)
 
+;; When the minibuffer is activated (e.g. via `M-x` or other commands
+;; that prompt the user), hide all active posframes so they do not
+;; obscure the echo area or minibuffer.
+(add-hook 'minibuffer-setup-hook #'monke-posframe-hide-all)
+
 (defvar monke-posframe--session-frames (make-hash-table :test 'equal)
   "Map session ids to active posframe frame references, if any.")
 
@@ -130,6 +135,22 @@ width and HEIGHT is a clamped number of lines based on
          (height (min monke-posframe-max-lines
                       (max monke-posframe-min-lines h))))
     (cons width height)))
+
+(defun monke-posframe-hide-all (&optional cleanup)
+  "Hide all active Monke posframes.
+
+When optional CLEANUP is non-nil, also clear persistent visibility
+state for each session, as in `monke-posframe-hide-session'."
+  (let (ids)
+    (maphash (lambda (id _frame)
+               (push id ids))
+             monke-posframe--session-frames)
+    (dolist (id ids)
+      ;; Look up the session object so we can delegate to the normal
+      ;; hide primitive.  This relies on Monke's internal session
+      ;; registry but keeps all posframe behavior inside this module.
+      (when-let ((session (monke-session--get id)))
+        (monke-posframe-hide-session session cleanup)))))
 
 (defun monke-posframe--session-for-current-context ()
   "Return the buffer-associated session for the current context, if any.
