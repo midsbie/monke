@@ -15,6 +15,7 @@ var globalKeyMap KeyMap
 
 // Intent is a sum type for user intents emitted by the TUI.
 type Intent interface{ isIntent() }
+type HistoryCommandIntent interface{ GetText() string }
 
 // Discrete intent types
 type (
@@ -24,10 +25,18 @@ type (
 	CancelTurnIntent  struct{}
 )
 
-func (SubmitTextIntent) isIntent()  {}
+func (SubmitTextIntent) isIntent() {}
+func (i SubmitTextIntent) GetText() string {
+	return i.Text
+}
+
 func (CommandLineIntent) isIntent() {}
-func (QuitIntent) isIntent()        {}
-func (CancelTurnIntent) isIntent()  {}
+func (i CommandLineIntent) GetText() string {
+	return i.Text
+}
+
+func (QuitIntent) isIntent()       {}
+func (CancelTurnIntent) isIntent() {}
 
 // TranscriptModel abstracts the transcript model behavior, independent of the concrete
 // implementation.
@@ -72,8 +81,8 @@ func New(tm TranscriptModel, history HistoryStore) (*AppUI, error) {
 	chat := NewChat(tm, cursor, WithIntentEmitter(func(in Intent) tea.Cmd {
 		return func() tea.Msg {
 			switch t := in.(type) {
-			case SubmitTextIntent:
-				history.Add(t.Text)
+			case HistoryCommandIntent:
+				history.Add(t.GetText())
 				cursor.Reset()
 			}
 
