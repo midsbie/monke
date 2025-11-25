@@ -73,7 +73,7 @@ func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, er
 		}
 
 		store := chat.NewInMemoryStore()
-		return agent.NewAgent(primaryClient, toolRegistry, promptLoader, store, agentCfg, toolsEnabled)
+		return agent.NewAgent(primaryClient, toolRegistry, promptLoader, store, agentCfg, toolsEnabled, ws)
 	}
 
 	factory, err := appserver.NewFactory(agentFactory)

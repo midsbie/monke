@@ -11,6 +11,7 @@ import (
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/tools"
 	"github.com/midsbie/monke/internal/types"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 // TODO: make configurable
@@ -30,6 +31,7 @@ type Agent struct {
 	timeout       time.Duration
 	systemPrompts map[string]string
 	toolsEnabled  bool
+	workspace     *workspace.Workspace
 }
 
 // Config holds agent configuration
@@ -70,7 +72,7 @@ func (s *Stream) Wait() (*Response, error) { return s.wait() }
 // NewAgent creates a new agent with the given dependencies.
 // Accepts concrete implementations but depends on minimal interfaces internally.
 func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
-	promptLoader *prompts.Loader, store TranscriptStore, config *Config, toolsEnabled bool) (*Agent, error) {
+	promptLoader *prompts.Loader, store TranscriptStore, config *Config, toolsEnabled bool, ws *workspace.Workspace) (*Agent, error) {
 	slog.Debug("Creating new agent")
 
 	if store == nil {
@@ -107,6 +109,7 @@ func NewAgent(modelClient ModelGenerator, toolRegistry *tools.Registry,
 		timeout:       config.Timeout,
 		systemPrompts: sps,
 		toolsEnabled:  toolsEnabled,
+		workspace:     ws,
 	}, nil
 }
 
@@ -175,8 +178,6 @@ func (a *Agent) assembleContext() ([]*schema.Message, ContextMetrics, error) {
 }
 
 // contextMessages returns the full message context without validation/repair.
-// Use this when you need the raw context (e.g., for ContextualProvider tools during execution,
-// where tool results haven't been appended yet).
 func (a *Agent) contextMessages() ([]*schema.Message, error) {
 	sp, ok := a.systemPrompts[mainSystemPrompt]
 	if !ok {
@@ -184,9 +185,19 @@ func (a *Agent) contextMessages() ([]*schema.Message, error) {
 	}
 
 	msgs := a.store.Context()
+
+	// Inject session context as first user message (after system prompt)
+	if a.workspace != nil {
+		sc := &SessionContext{WorkspaceRoot: a.workspace.Root().Abs()}
+		sessionMsg := schema.UserMessage(sc.Render())
+		msgs = append([]*schema.Message{sessionMsg}, msgs...)
+	}
+
+	// Prepend system prompt
 	if sp != "" {
 		msgs = append([]*schema.Message{schema.SystemMessage(sp)}, msgs...)
 	}
+
 	return msgs, nil
 }
 
