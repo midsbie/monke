@@ -137,6 +137,9 @@ posframe."
 This suppresses automatic posframe display for that session until
 explicitly toggled again.")
 
+(defvar monke-posframe--last-active-session-id nil
+  "Session id for the most recently focused posframe, if any.")
+
 (defun monke-posframe--available-p ()
   "Return non-nil if posframe is available and enabled."
   (and monke-posframe-enabled
@@ -244,6 +247,9 @@ remains active."
     (when cleanup
       (remhash id monke-posframe--session-origins)
       (remhash id monke-posframe--session-user-hidden))
+    (when (and handled
+               (equal monke-posframe--last-active-session-id id))
+      (setq monke-posframe--last-active-session-id nil))
     handled))
 
 (defun monke-posframe-show-session (session)
@@ -299,6 +305,7 @@ it is visible."
           (when-let ((posframe-window (get-buffer-window buffer t)))
             (select-frame-set-input-focus (window-frame posframe-window))
             (select-window posframe-window))
+          (setq monke-posframe--last-active-session-id (oref session id))
           frame))
     ;; Fallback to standard UI when posframe is unavailable, disabled,
     ;; or when the user has explicitly hidden the posframe for this
@@ -359,6 +366,23 @@ underlying session."
   (monke-posframe-hide-session session))
 
 (setq monke-session-hide-view-function #'monke-posframe-hide-view)
+
+;; When Emacs regains focus (e.g. after ALT-TAB back from another
+;; application), restore input focus to the most recently active
+;; Monke posframe, if it is still visible.  This keeps the panel
+;; feeling \"modal\" while it is up, without affecting initial
+;; activation or explicit hides.
+(defun monke-posframe--focus-in ()
+  "Restore focus to the last active Monke posframe, if any."
+  (when monke-posframe--last-active-session-id
+    (let* ((id monke-posframe--last-active-session-id)
+           (frame (and id (gethash id monke-posframe--session-frames))))
+      (when (and frame (frame-live-p frame)
+                 (not (eq (selected-frame) frame)))
+        (select-frame-set-input-focus frame)))))
+
+(when (boundp 'focus-in-hook)
+  (add-hook 'focus-in-hook #'monke-posframe--focus-in))
 
 ;; If loaded after monke.el, install ourselves as the default display
 ;; function for sessions.  This is best-effort: if posframe is disabled
