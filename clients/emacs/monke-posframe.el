@@ -95,6 +95,36 @@ the core modes depending on posframe.")
 ;; obscure the echo area or minibuffer.
 (add-hook 'minibuffer-setup-hook #'monke-posframe-hide-all)
 
+;; When the current buffer changes away from any Monke-managed source
+;; or transcript buffer, hide active posframes so that panels do not
+;; linger while working elsewhere.
+(defun monke-posframe--buffer-in-posframe-context-p (buffer)
+  "Return non-nil if BUFFER is associated with an active posframe.
+
+This is the case when BUFFER is either the transcript buffer or
+the origin buffer for a session that currently has a visible
+posframe."
+  (let ((found nil))
+    (maphash
+     (lambda (id _frame)
+       (when-let ((session (monke-session--get id)))
+         (let ((transcript (oref session buffer))
+               (origin (and (slot-exists-p session 'origin-buffer)
+                            (oref session origin-buffer))))
+           (when (or (eq buffer transcript)
+                     (eq buffer origin))
+             (setq found t)))))
+     monke-posframe--session-frames)
+    found))
+
+(defun monke-posframe--buffer-list-update ()
+  "Hide posframes when current buffer leaves their context."
+  (let ((buf (current-buffer)))
+    (unless (monke-posframe--buffer-in-posframe-context-p buf)
+      (monke-posframe-hide-all))))
+
+(add-hook 'buffer-list-update-hook #'monke-posframe--buffer-list-update)
+
 (defvar monke-posframe--session-frames (make-hash-table :test 'equal)
   "Map session ids to active posframe frame references, if any.")
 
