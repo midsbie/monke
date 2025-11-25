@@ -578,7 +578,11 @@ Routes update to appropriate session and handler."
          (text (plist-get content :text))
          (turn (oref session active-turn)))
 
-    (when (stringp text)
+    ;; Some providers may send many empty chunks (TEXT == \"\").
+    ;; Treat those as no-ops to avoid rendering spurious empty
+    ;; Assistant blocks or repeatedly re-rendering unchanged text.
+    (when (and (stringp text)
+               (> (length text) 0))
       (let* ((prev (oref turn accumulated-text))
              (new  (concat prev text)))
         ;; Accumulate full assistant text for this turn.

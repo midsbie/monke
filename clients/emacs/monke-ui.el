@@ -207,7 +207,14 @@ sees the whole content."
 
         ;; Add properties for later updates
         (put-text-property start (point) 'monke-tool-id tool-id)
-        (put-text-property start (point) 'monke-tool-call tool-call))
+        (put-text-property start (point) 'monke-tool-call tool-call)
+        ;; Prevent tool properties from \"leaking\" onto following text:
+        ;; the last character in the tool block is marked rear-nonsticky
+        ;; so that subsequent insertions (e.g. assistant messages) do not
+        ;; inherit `monke-tool-id' and get accidentally deleted when
+        ;; updating the tool call.
+        (when (> (point) start)
+          (put-text-property (1- (point)) (point) 'rear-nonsticky t)))
       (insert "\n")
       ;; A tool call visually separates assistant messages: any new
       ;; assistant text after this will start a fresh message below.
@@ -253,7 +260,11 @@ sees the whole content."
               ;; Restore marker
               (set-marker marker start)
               (put-text-property start (point) 'monke-tool-id (oref tool-call id))
-              (put-text-property start (point) 'monke-tool-call tool-call))))))))
+              (put-text-property start (point) 'monke-tool-call tool-call)
+              ;; As in `monke-ui-render-tool-call', prevent tool
+              ;; properties from extending onto subsequent insertions.
+              (when (> (point) start)
+                (put-text-property (1- (point)) (point) 'rear-nonsticky t)))))))))
 
 (defun monke-ui-render-turn-end (buffer stop-reason)
   "Render turn end marker in BUFFER with STOP-REASON."
