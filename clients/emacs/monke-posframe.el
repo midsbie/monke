@@ -56,6 +56,40 @@ and `monke-posframe-max-lines'."
   :type 'integer
   :group 'monke)
 
+(defcustom monke-posframe-border-width 1
+  "Border width for Monke posframe child frames."
+  :type 'integer
+  :group 'monke)
+
+;;; Faces
+
+(defface monke-posframe-background
+  '((t :inherit default))
+  "Face used for the posframe background."
+  :group 'monke)
+
+(defface monke-posframe-border
+  '((t :inherit mode-line-inactive))
+  "Face used for the posframe border."
+  :group 'monke)
+
+;;; Minor mode for source/transcript buffers
+
+(defvar monke-posframe-source-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-p") #'monke-posframe-toggle)
+    map)
+  "Keymap for `monke-posframe-source-mode'.
+
+This minor mode is enabled in Monke-managed buffers (source and
+transcript) so that `monke-posframe-toggle' is available without
+the core modes depending on posframe.")
+
+(define-minor-mode monke-posframe-source-mode
+  "Minor mode enabling posframe toggle keys in Monke-managed buffers."
+  :lighter ""
+  :keymap monke-posframe-source-mode-map)
+
 (defvar monke-posframe--session-frames (make-hash-table :test 'equal)
   "Map session ids to active posframe frame references, if any.")
 
@@ -89,7 +123,8 @@ buffer-associated sessions).  Falls back to the selected window."
 Returns a cons (WIDTH . HEIGHT) where WIDTH is the window's body
 width and HEIGHT is a clamped number of lines based on
 `monke-posframe-height-ratio'."
-  (let* ((width (max 20 (window-body-width window)))
+  (let* ((inset 4)
+         (width (max 40 (- (window-body-width window) inset)))
          (h (floor (* monke-posframe-height-ratio
                       (max 1 (window-body-height window)))))
          (height (min monke-posframe-max-lines
@@ -183,9 +218,14 @@ it is visible."
                           (oref session origin-buffer))))
         ;; Remember origin window so we can restore focus when hiding.
         (puthash (oref session id) anchor-window monke-posframe--session-origins)
+        ;; Ensure the toggle keybinding is available in both the origin
+        ;; buffer and the transcript buffer.
+        (with-current-buffer buffer
+          (monke-posframe-source-mode 1))
         ;; Ensure the origin buffer hides the posframe when it is killed.
         (when (buffer-live-p origin)
           (with-current-buffer origin
+            (monke-posframe-source-mode 1)
             (unless (memq #'monke-posframe--origin-buffer-kill-hook kill-buffer-hook)
               (add-hook 'kill-buffer-hook
                         #'monke-posframe--origin-buffer-kill-hook
@@ -194,10 +234,12 @@ it is visible."
                       buffer
                       :position (window-point anchor-window)
                       :poshandler #'posframe-poshandler-window-bottom-center
-                      :background-color (face-background 'default nil t)
+                      :background-color (or (face-background 'monke-posframe-background nil t)
+                                            (face-background 'default nil t))
+                      :border-width monke-posframe-border-width
+                      :border-color (face-foreground 'monke-posframe-border nil t)
                       :respect-header-line t
                       :respect-mode-line t
-                      :internal-border-width 1
                       :width width
                       :height height
                       :accept-focus t)))
