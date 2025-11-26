@@ -12,6 +12,9 @@
 (require 'cl-lib)
 (require 'project nil t)
 
+(defvar monke-dev--env-loaded nil
+  "Non-nil if the .env file has been loaded into the environment.")
+
 (defun monke-dev--root ()
   "Return the Monke repository root directory.
 
@@ -52,6 +55,22 @@ This is intended for development.  It:
          (emacs-dir (expand-file-name "clients/emacs" root))
          (features '(jsonrpc-ndjson monke-connection monke-session
                      monke-ui monke-posframe monke)))
+    (unless monke-dev--env-loaded
+      (let ((env-file (expand-file-name ".env" root)))
+        (when (file-exists-p env-file)
+          (with-temp-buffer
+            (message "Loading .env from %s" (expand-file-name ".env" root))
+            (insert-file-contents-literally
+             (expand-file-name ".env" root))
+            (while (not (eobp))
+              (let ((line (string-trim (buffer-substring-no-properties
+                                        (line-beginning-position)
+                                        (line-end-position)))))
+                (when (string-match "^\\([^=]+\\)=\\(.*\\)$" line)
+                  (message "Setting env var %s" (match-string 1 line))
+                  (setenv (match-string 1 line) (match-string 2 line))))
+              (forward-line 1))
+            (setq monke-dev--env-loaded t)))))
     ;; Stop server if available.
     (when (fboundp 'monke-stop-server)
       (ignore-errors (monke-stop-server)))
