@@ -40,22 +40,37 @@
 ;;; Notification handling
 
 (defun monke-connection--receive-advice (orig-fun conn msg)
-  "Advice for jsonrpc-connection-receive to handle notifications.
+  "Advice for jsonrpc-connection-receive to handle notifications and requests.
 ORIG-FUN is the original function, CONN is the connection, MSG is the message."
-  (when (monke-connection-p conn)
-    (let ((method (plist-get msg :method))
-          (id (plist-get msg :id)))
-      ;; Notifications have method but no id
-      (when (and method (not id))
-        (let ((params (plist-get msg :params))
-              (handler (cdr (assoc method monke-connection--notification-handlers))))
-          (when handler
-            (condition-case err
-                (funcall handler conn params)
-              (error
-               (message "Error handling notification %s: %s" method (error-message-string err)))))))))
-  ;; Always call original function
-  (funcall orig-fun conn msg))
+  (let ((handled nil))
+    (when (monke-connection-p conn)
+      (let ((method (plist-get msg :method))
+            (id (plist-get msg :id)))
+        (cond
+         ;; Notifications have method but no id
+         ((and method (not id))
+          (let ((params (plist-get msg :params))
+                (handler (cdr (assoc method monke-connection--notification-handlers))))
+            (when handler
+              (condition-case err
+                  (funcall handler conn params)
+                (error
+                 (message "Error handling notification %s: %s"
+                          method (error-message-string err)))))))
+         ;; ACP permission requests: session/request_permission
+         ((and method id (string= method "session/request_permission"))
+          (setq handled t)
+          (require 'monke-auth)
+          (let* ((params (plist-get msg :params))
+                 (session-id (plist-get params :sessionId))
+                 (tool-call (plist-get params :toolCall))
+                 (options (plist-get params :options))
+                 (meta (plist-get params :_meta))
+                 (session (and session-id (monke-session--get session-id)))
+                 (result (monke-auth-handle-request session tool-call options meta)))
+            (jsonrpc-connection-send conn :id id :result result))))))
+    (unless handled
+      (funcall orig-fun conn msg))))
 
 (defun monke-connection-register-notification-handler (method handler)
   "Register HANDLER function for METHOD notification.

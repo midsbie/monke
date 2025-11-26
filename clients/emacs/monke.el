@@ -33,6 +33,7 @@
 (require 'monke-connection)
 (require 'monke-session)
 (require 'monke-ui)
+(require 'monke-auth)
 (require 'cl-lib)
 
 ;;; Configuration

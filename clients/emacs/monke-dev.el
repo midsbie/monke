@@ -53,8 +53,8 @@ This is intended for development.  It:
   (interactive)
   (let* ((root (monke-dev--root))
          (emacs-dir (expand-file-name "clients/emacs" root))
-         (features '(jsonrpc-ndjson monke-connection monke-session
-                     monke-ui monke-posframe monke)))
+         (features '(jsonrpc-ndjson monke-connection monke-auth monke-session
+                                    monke-ui monke-posframe monke)))
     (unless monke-dev--env-loaded
       (let ((env-file (expand-file-name ".env" root)))
         (when (file-exists-p env-file)
