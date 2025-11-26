@@ -1,30 +1,43 @@
 package agent
 
 import (
-	"strings"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
+	"github.com/midsbie/monke/internal/workspace"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestSessionContextRender(t *testing.T) {
-	sc := &SessionContext{WorkspaceRoot: "/home/user/project"}
-	result := sc.Render()
+func TestNewSessionContext(t *testing.T) {
+	// Create temp directory for workspace
+	tmpDir, err := os.MkdirTemp("", "session-test-*")
+	require.NoError(t, err)
+	defer os.RemoveAll(tmpDir)
 
-	assert.Contains(t, result, "<session_context>")
-	assert.Contains(t, result, "</session_context>")
-	assert.Contains(t, result, "/home/user/project")
-	assert.Contains(t, result, "Workspace root:")
+	ws, err := workspace.New(tmpDir)
+	require.NoError(t, err)
 
-	// Verify XML structure
-	assert.True(t, strings.HasPrefix(result, "<session_context>"))
-	assert.True(t, strings.HasSuffix(result, "</session_context>"))
+	sc := NewSessionContext(ws)
+
+	// Should have correct workspace root
+	assert.Equal(t, filepath.Clean(tmpDir), sc.WorkspaceRoot)
+
+	// Should have runtime OS and Arch
+	assert.Equal(t, runtime.GOOS, sc.OS)
+	assert.Equal(t, runtime.GOARCH, sc.Arch)
 }
 
-func TestSessionContextRenderFormat(t *testing.T) {
-	sc := &SessionContext{WorkspaceRoot: "/test/workspace"}
+func TestSessionContextRender(t *testing.T) {
+	sc := &SessionContext{
+		WorkspaceRoot: "/test/workspace",
+		OS:            "darwin",
+		Arch:          "arm64",
+	}
 	result := sc.Render()
 
-	expected := "<session_context>\n- Workspace root: /test/workspace\n</session_context>"
+	expected := "<session_context>\n- OS: darwin\n- Arch: arm64\n- Workspace root: /test/workspace\n</session_context>"
 	assert.Equal(t, expected, result)
 }

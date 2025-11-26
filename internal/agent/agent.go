@@ -188,7 +188,7 @@ func (a *Agent) contextMessages() ([]*schema.Message, error) {
 
 	// Inject session context as first user message (after system prompt)
 	if a.workspace != nil {
-		sc := &SessionContext{WorkspaceRoot: a.workspace.Root().Abs()}
+		sc := NewSessionContext(a.workspace)
 		sessionMsg := schema.UserMessage(sc.Render())
 		msgs = append([]*schema.Message{sessionMsg}, msgs...)
 	}
