@@ -87,8 +87,7 @@ SESSION should be a monke-session object."
 (defun monke-ui-clear-buffer (buffer)
   "Clear contents of BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t))
+    (monke-ui--with-layout-unprotected
       (erase-buffer)
       (setq monke-ui--assistant-start nil
             monke-ui--assistant-end nil
@@ -105,8 +104,7 @@ SESSION should be a monke-session object."
 
 (defun monke-ui--insert-input-area ()
   "Insert the input separator and initialise the input area."
-  (let ((inhibit-read-only t)
-        (monke-ui--inhibit-protection t))
+  (monke-ui--with-layout-unprotected
     ;; Ensure we start on a fresh line, then create a visual gap
     ;; line that separates transcript from the input block.
     (unless (bolp)
@@ -150,8 +148,7 @@ When no input area exists yet, return nil."
 
 (defun monke-ui--insert-header (session)
   "Insert header information for SESSION."
-  (let ((inhibit-read-only t)
-        (monke-ui--inhibit-protection t))
+  (monke-ui--with-layout-unprotected
     (insert (propertize (format "Session: %s  Kind: %s\n"
                                 (oref session id)
                                 (oref session kind))
@@ -180,8 +177,7 @@ When no input area exists yet, return nil."
 (defun monke-ui-render-user-message (buffer text)
   "Render user message TEXT to BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t))
+    (monke-ui--with-layout-unprotected
       (let* ((insert-pos (monke-ui--ensure-input-area))
              (at-end (= (point) (point-max))))
         (goto-char insert-pos)
@@ -210,9 +206,8 @@ When no input area exists yet, return nil."
 Re-renders the entire message so that context-sensitive formatting
 sees the whole content."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t)
-          (at-end (= (point) (point-max))))
+    (monke-ui--with-layout-unprotected
+      (let ((at-end (= (point) (point-max))))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
 
@@ -245,9 +240,8 @@ sees the whole content."
 (defun monke-ui-render-assistant-chunk (buffer text)
   "Render assistant text chunk TEXT to BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t)
-          (at-end (= (point) (point-max))))
+    (monke-ui--with-layout-unprotected
+      (let ((at-end (= (point) (point-max))))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
 
@@ -272,10 +266,9 @@ sees the whole content."
 (defun monke-ui-render-tool-call (buffer tool-call)
   "Render new tool call TOOL-CALL to BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t)
-          (tool-id (oref tool-call id))
-          (name (oref tool-call name)))
+    (monke-ui--with-layout-unprotected
+      (let ((tool-id (oref tool-call id))
+            (name (oref tool-call name)))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       (insert "\n")
@@ -311,9 +304,8 @@ sees the whole content."
 (defun monke-ui-update-tool-call (buffer tool-call)
   "Update existing tool call TOOL-CALL display in BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t)
-          (marker (oref tool-call buffer-marker)))
+    (monke-ui--with-layout-unprotected
+      (let ((marker (oref tool-call buffer-marker)))
       (when (and marker (marker-position marker))
         (save-excursion
           (goto-char marker)
@@ -360,8 +352,7 @@ sees the whole content."
 (defun monke-ui-render-turn-end (buffer stop-reason)
   "Render turn end marker in BUFFER with STOP-REASON."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t))
+    (monke-ui--with-layout-unprotected
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       ;; Remove assistant-active property
@@ -381,8 +372,7 @@ sees the whole content."
 (defun monke-ui-render-error (buffer error-message)
   "Render error ERROR-MESSAGE in BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t))
+    (monke-ui--with-layout-unprotected
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       (insert "\n")
@@ -405,8 +395,7 @@ require custom formatting (such as the session header inserted by
 `monke-ui-render-turn-end'); those sites format multiple lines and
 separators explicitly and should remain tailored."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t))
+    (monke-ui--with-layout-unprotected
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       (insert (propertize (concat message "\n")
@@ -458,6 +447,17 @@ Returns TEXT with any font-lock (face) properties applied."
 (defvar-local monke-ui--inhibit-protection nil
   "Internal flag to temporarily disable layout write protection.")
 
+(defmacro monke-ui--with-layout-unprotected (&rest body)
+  "Execute BODY with transcript/layout write protection disabled.
+
+This temporarily disables the before-change guard and read-only
+properties so that core UI code can safely mutate the header and
+transcript regions while keeping them protected from user edits."
+  (declare (indent 0) (debug t))
+  `(let ((inhibit-read-only t)
+         (monke-ui--inhibit-protection t))
+     ,@body))
+
 (defun monke-ui--before-change (beg _end)
   "Prevent edits outside the editable input area in session buffers.
 
@@ -487,8 +487,7 @@ buffer."
   "Clear the editable input area."
   (interactive)
   (when-let ((bounds (monke-ui--input-bounds)))
-    (let ((inhibit-read-only t)
-          (monke-ui--inhibit-protection t))
+    (monke-ui--with-layout-unprotected
       (delete-region (car bounds) (cdr bounds)))))
 
 (defun monke-ui-newline-or-goto-input ()
