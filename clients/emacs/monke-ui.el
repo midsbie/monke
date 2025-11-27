@@ -87,39 +87,71 @@ SESSION should be a monke-session object."
 (defun monke-ui-clear-buffer (buffer)
   "Clear contents of BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t))
+    (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t))
       (erase-buffer)
       (setq monke-ui--assistant-start nil
             monke-ui--assistant-end nil
-            monke-ui--input-start nil)
+            monke-ui--input-start nil
+            monke-ui--input-anchor nil)
       (when (boundp 'monke-ui--session)
         (monke-ui--insert-header monke-ui--session)))))
+
+(defvar-local monke-ui--input-anchor nil
+  "Marker for the start of the input block (separator and label).")
 
 (defvar-local monke-ui--input-start nil
   "Marker for the start of the editable input area.")
 
 (defun monke-ui--insert-input-area ()
   "Insert the input separator and initialise the input area."
-  (let ((inhibit-read-only t))
-    (insert (propertize (make-string 80 ?─)
-                        'face 'monke-separator-face
-                        'read-only t))
-    (insert "\n")
-    (insert (propertize "Input:\n"
-                        'face 'monke-system-face
-                        'read-only t))
-    (setq monke-ui--input-start (point-marker))))
+  (let ((inhibit-read-only t)
+        (monke-ui--inhibit-protection t))
+    ;; Ensure we start on a fresh line, then create a visual gap
+    ;; line that separates transcript from the input block.
+    (unless (bolp)
+      (insert "\n"))
+    (let ((anchor (point)))
+      (insert "\n")
+      (setq monke-ui--input-anchor (copy-marker anchor t)))
+    (let ((block-start (point)))
+      (insert (propertize (make-string 80 ?─)
+                          'face 'monke-separator-face
+                          'read-only t))
+      (insert "\n")
+      (let ((start (point)))
+        (insert (propertize "Input:\n"
+                            'face 'monke-system-face
+                            'read-only t))
+        ;; Prevent the `read-only' property on the input label from
+        ;; extending into the editable input area.
+        (put-text-property (1- (point)) (point) 'rear-nonsticky t))
+      ;; After inserting the input block, set marker for the first
+      ;; editable character in the input area.
+      (setq monke-ui--input-start (point-marker)))))
 
 (defun monke-ui--ensure-input-area ()
-  "Ensure the current buffer has an input area and return its start position."
-  (unless monke-ui--input-start
+  "Ensure the current buffer has an input area and return the transcript insertion point.
+
+The returned position is where transcript text (user/assistant
+messages, tool output, system banners, etc.) should be inserted so
+that it appears above the input block."
+  (unless (and monke-ui--input-anchor monke-ui--input-start)
     (goto-char (point-max))
     (monke-ui--insert-input-area))
-  (marker-position monke-ui--input-start))
+  (marker-position monke-ui--input-anchor))
+
+(defun monke-ui--input-bounds ()
+  "Return a cons cell (START . END) for the editable input area.
+
+When no input area exists yet, return nil."
+  (when monke-ui--input-start
+    (cons monke-ui--input-start (point-max))))
 
 (defun monke-ui--insert-header (session)
   "Insert header information for SESSION."
-  (let ((inhibit-read-only t))
+  (let ((inhibit-read-only t)
+        (monke-ui--inhibit-protection t))
     (insert (propertize (format "Session: %s  Kind: %s\n"
                                 (oref session id)
                                 (oref session kind))
@@ -148,7 +180,8 @@ SESSION should be a monke-session object."
 (defun monke-ui-render-user-message (buffer text)
   "Render user message TEXT to BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t))
+    (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t))
       (let* ((insert-pos (monke-ui--ensure-input-area))
              (at-end (= (point) (point-max))))
         (goto-char insert-pos)
@@ -178,6 +211,7 @@ Re-renders the entire message so that context-sensitive formatting
 sees the whole content."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t)
           (at-end (= (point) (point-max))))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
@@ -212,6 +246,7 @@ sees the whole content."
   "Render assistant text chunk TEXT to BUFFER."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t)
           (at-end (= (point) (point-max))))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
@@ -238,6 +273,7 @@ sees the whole content."
   "Render new tool call TOOL-CALL to BUFFER."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t)
           (tool-id (oref tool-call id))
           (name (oref tool-call name)))
       (let ((insert-pos (monke-ui--ensure-input-area)))
@@ -276,6 +312,7 @@ sees the whole content."
   "Update existing tool call TOOL-CALL display in BUFFER."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t)
           (marker (oref tool-call buffer-marker)))
       (when (and marker (marker-position marker))
         (save-excursion
@@ -323,7 +360,8 @@ sees the whole content."
 (defun monke-ui-render-turn-end (buffer stop-reason)
   "Render turn end marker in BUFFER with STOP-REASON."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t))
+    (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       ;; Remove assistant-active property
@@ -343,7 +381,8 @@ sees the whole content."
 (defun monke-ui-render-error (buffer error-message)
   "Render error ERROR-MESSAGE in BUFFER."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t))
+    (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       (insert "\n")
@@ -366,7 +405,8 @@ require custom formatting (such as the session header inserted by
 `monke-ui-render-turn-end'); those sites format multiple lines and
 separators explicitly and should remain tailored."
   (with-current-buffer buffer
-    (let ((inhibit-read-only t))
+    (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t))
       (let ((insert-pos (monke-ui--ensure-input-area)))
         (goto-char insert-pos))
       (insert (propertize (concat message "\n")
@@ -415,6 +455,22 @@ Returns TEXT with any font-lock (face) properties applied."
 (defvar-local monke-ui--session nil
   "The monke-session associated with this buffer.")
 
+(defvar-local monke-ui--inhibit-protection nil
+  "Internal flag to temporarily disable layout write protection.")
+
+(defun monke-ui--before-change (beg _end)
+  "Prevent edits outside the editable input area in session buffers.
+
+When `monke-ui--input-start' is non-nil, only allow user edits at
+or after that position.  Internal rendering code should bind
+`monke-ui--inhibit-protection' to non-nil while modifying the
+buffer."
+  (when (and (derived-mode-p 'monke-session-mode)
+             (not monke-ui--inhibit-protection)
+             monke-ui--input-start)
+    (when (< beg monke-ui--input-start)
+      (signal 'text-read-only nil))))
+
 (defun monke-ui-goto-input ()
   "Move point to the end of the editable input area."
   (interactive)
@@ -424,15 +480,16 @@ Returns TEXT with any font-lock (face) properties applied."
 
 (defun monke-ui-input-text ()
   "Return the current contents of the input area as a string."
-  (when monke-ui--input-start
-    (buffer-substring-no-properties monke-ui--input-start (point-max))))
+  (when-let ((bounds (monke-ui--input-bounds)))
+    (buffer-substring-no-properties (car bounds) (cdr bounds))))
 
 (defun monke-ui-clear-input ()
   "Clear the editable input area."
   (interactive)
-  (when monke-ui--input-start
-    (let ((inhibit-read-only t))
-      (delete-region monke-ui--input-start (point-max)))))
+  (when-let ((bounds (monke-ui--input-bounds)))
+    (let ((inhibit-read-only t)
+          (monke-ui--inhibit-protection t))
+      (delete-region (car bounds) (cdr bounds)))))
 
 (defun monke-ui-newline-or-goto-input ()
   "Insert a newline in the input area, or jump there from transcript."
@@ -453,13 +510,14 @@ Returns TEXT with any font-lock (face) properties applied."
     map)
   "Keymap for `monke-session-mode'.")
 
-(define-derived-mode monke-session-mode special-mode "Monke"
+(define-derived-mode monke-session-mode text-mode "Monke"
   "Major mode for Monke session buffers.
 
 \\{monke-session-mode-map}"
   (setq-local buffer-read-only nil)
   (setq-local truncate-lines nil)
-  (setq-local word-wrap t))
+  (setq-local word-wrap t)
+  (add-hook 'before-change-functions #'monke-ui--before-change nil t))
 
 (defvar monke-session-hide-view-function nil
   "Optional function used by `monke-ui-quit' to hide the current view.
