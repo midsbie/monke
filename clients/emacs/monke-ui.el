@@ -90,9 +90,32 @@ SESSION should be a monke-session object."
     (let ((inhibit-read-only t))
       (erase-buffer)
       (setq monke-ui--assistant-start nil
-            monke-ui--assistant-end nil)
+            monke-ui--assistant-end nil
+            monke-ui--input-start nil)
       (when (boundp 'monke-ui--session)
         (monke-ui--insert-header monke-ui--session)))))
+
+(defvar-local monke-ui--input-start nil
+  "Marker for the start of the editable input area.")
+
+(defun monke-ui--insert-input-area ()
+  "Insert the input separator and initialise the input area."
+  (let ((inhibit-read-only t))
+    (insert (propertize (make-string 80 ?─)
+                        'face 'monke-separator-face
+                        'read-only t))
+    (insert "\n")
+    (insert (propertize "Input:\n"
+                        'face 'monke-system-face
+                        'read-only t))
+    (setq monke-ui--input-start (point-marker))))
+
+(defun monke-ui--ensure-input-area ()
+  "Ensure the current buffer has an input area and return its start position."
+  (unless monke-ui--input-start
+    (goto-char (point-max))
+    (monke-ui--insert-input-area))
+  (marker-position monke-ui--input-start))
 
 (defun monke-ui--insert-header (session)
   "Insert header information for SESSION."
@@ -100,19 +123,25 @@ SESSION should be a monke-session object."
     (insert (propertize (format "Session: %s  Kind: %s\n"
                                 (oref session id)
                                 (oref session kind))
-                        'face 'monke-system-face))
+                        'face 'monke-system-face
+                        'read-only t))
     (insert (propertize (format "Project: %s\n"
                                 (oref session project-root))
-                        'face 'monke-system-face))
+                        'face 'monke-system-face
+                        'read-only t))
     (insert (propertize (format "File: %s\n"
                                 (or (oref session file-path) "-"))
-                        'face 'monke-system-face))
+                        'face 'monke-system-face
+                        'read-only t))
     (insert (propertize (format "Working Directory: %s\n"
                                 (oref session cwd))
-                        'face 'monke-system-face))
+                        'face 'monke-system-face
+                        'read-only t))
     (insert (propertize (make-string 80 ?─)
-                        'face 'monke-separator-face))
-    (insert "\n\n")))
+                        'face 'monke-separator-face
+                        'read-only t))
+    (insert "\n\n")
+    (monke-ui--insert-input-area)))
 
 ;;; Rendering functions
 
@@ -120,10 +149,21 @@ SESSION should be a monke-session object."
   "Render user message TEXT to BUFFER."
   (with-current-buffer buffer
     (let ((inhibit-read-only t))
-      (goto-char (point-max))
-      (insert (propertize "\n▶ User:\n" 'face 'monke-user-face))
-      (insert (monke-ui--render-markdown (string-trim text)))
-      (insert "\n\n"))))
+      (let* ((insert-pos (monke-ui--ensure-input-area))
+             (at-end (= (point) (point-max))))
+        (goto-char insert-pos)
+        (let ((start (point)))
+          (insert (propertize "\n▶ User:\n"
+                              'face 'monke-user-face
+                              'read-only t))
+          (insert (propertize (monke-ui--render-markdown (string-trim text))
+                              'read-only t))
+          (insert "\n\n")
+          (add-text-properties start (point) '(read-only t)))
+        (when at-end
+          (goto-char (point-max))
+          (when-let ((window (get-buffer-window buffer)))
+            (set-window-point window (point-max))))))))
 
 ;; Internal state tracking for the current assistant message region.
 (defvar-local monke-ui--assistant-start nil
@@ -139,11 +179,14 @@ sees the whole content."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
           (at-end (= (point) (point-max))))
-      (goto-char (point-max))
+      (let ((insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos))
 
       ;; Insert header if this is the first assistant chunk in this turn.
       (unless monke-ui--assistant-start
-        (insert (propertize "◀ Assistant:\n" 'face 'monke-assistant-face))
+        (insert (propertize "◀ Assistant:\n"
+                            'face 'monke-assistant-face
+                            'read-only t))
         (setq monke-ui--assistant-start (point))
         (setq monke-ui--assistant-end (point)))
 
@@ -154,7 +197,8 @@ sees the whole content."
 
       ;; Insert the fully accumulated assistant text.
       (let ((start (point)))
-        (insert (monke-ui--render-markdown full-text))
+        (insert (propertize (monke-ui--render-markdown full-text)
+                            'read-only t))
         (setq monke-ui--assistant-end (point))
         (put-text-property start monke-ui--assistant-end 'monke-assistant-active t))
 
@@ -169,16 +213,19 @@ sees the whole content."
   (with-current-buffer buffer
     (let ((inhibit-read-only t)
           (at-end (= (point) (point-max))))
-      (goto-char (point-max))
+      (let ((insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos))
 
       ;; Insert "Assistant:" header if this is the first chunk
       (unless (get-text-property (1- (point-max)) 'monke-assistant-active)
-        (insert (propertize "◀ Assistant:\n" 'face 'monke-assistant-face))
+        (insert (propertize "◀ Assistant:\n"
+                            'face 'monke-assistant-face
+                            'read-only t))
         (put-text-property (- (point) 14) (point) 'monke-assistant-active t))
 
       ;; Insert the text chunk
       (let ((start (point)))
-        (insert (propertize text 'face 'monke-assistant-face))
+        (insert (propertize text 'face 'monke-assistant-face 'read-only t))
         (put-text-property start (point) 'monke-assistant-active t))
 
       ;; Auto-scroll if at end
@@ -193,12 +240,16 @@ sees the whole content."
     (let ((inhibit-read-only t)
           (tool-id (oref tool-call id))
           (name (oref tool-call name)))
-      (goto-char (point-max))
+      (let ((insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos))
       (insert "\n")
       (let ((start (point)))
         (insert (propertize (format "  [TOOL] %s" (or name "Unknown"))
-                            'face 'monke-tool-face))
-        (insert (propertize " ● running...\n" 'face 'monke-system-face))
+                            'face 'monke-tool-face
+                            'read-only t))
+        (insert (propertize " ● running...\n"
+                            'face 'monke-system-face
+                            'read-only t))
 
         ;; Store marker for this tool call
         (let ((marker (make-marker)))
@@ -240,7 +291,8 @@ sees the whole content."
                   (output (oref tool-call output)))
 
               (insert (propertize (format "  [TOOL] %s" name)
-                                  'face 'monke-tool-face))
+                                  'face 'monke-tool-face
+                                  'read-only t))
               (insert (propertize
                        (format " %s\n"
                                (pcase status
@@ -250,12 +302,14 @@ sees the whole content."
                        'face (pcase status
                                ('completed 'monke-tool-success-face)
                                ('failed 'monke-tool-failure-face)
-                               (_ 'monke-system-face))))
+                               (_ 'monke-system-face))
+                       'read-only t))
 
               ;; Show output if available
               (when (and output (> (length output) 0))
                 (insert (propertize (monke-ui--format-tool-output output)
-                                    'face 'monke-system-face)))
+                                    'face 'monke-system-face
+                                    'read-only t)))
 
               ;; Restore marker
               (set-marker marker start)
@@ -270,7 +324,8 @@ sees the whole content."
   "Render turn end marker in BUFFER with STOP-REASON."
   (with-current-buffer buffer
     (let ((inhibit-read-only t))
-      (goto-char (point-max))
+      (let ((insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos))
       ;; Remove assistant-active property
       (remove-text-properties (point-min) (point-max) '(monke-assistant-active))
       ;; Reset assistant message tracking for next turn
@@ -278,19 +333,23 @@ sees the whole content."
             monke-ui--assistant-end nil)
       (insert "\n")
       (insert (propertize (format "Turn completed: %s\n" stop-reason)
-                          'face 'monke-system-face))
+                          'face 'monke-system-face
+                          'read-only t))
       (insert (propertize (make-string 80 ?─)
-                          'face 'monke-separator-face))
+                          'face 'monke-separator-face
+                          'read-only t))
       (insert "\n"))))
 
 (defun monke-ui-render-error (buffer error-message)
   "Render error ERROR-MESSAGE in BUFFER."
   (with-current-buffer buffer
     (let ((inhibit-read-only t))
-      (goto-char (point-max))
+      (let ((insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos))
       (insert "\n")
       (insert (propertize (format "ERROR: %s\n" error-message)
-                          'face 'error))
+                          'face 'error
+                          'read-only t))
       (insert "\n"))))
 
 (defun monke-ui-render-system-message (buffer message)
@@ -308,9 +367,11 @@ require custom formatting (such as the session header inserted by
 separators explicitly and should remain tailored."
   (with-current-buffer buffer
     (let ((inhibit-read-only t))
-      (goto-char (point-max))
+      (let ((insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos))
       (insert (propertize (concat message "\n")
-                          'face 'monke-system-face))
+                          'face 'monke-system-face
+                          'read-only t))
       (insert "\n"))))
 
 ;;; Formatting helpers
@@ -354,12 +415,41 @@ Returns TEXT with any font-lock (face) properties applied."
 (defvar-local monke-ui--session nil
   "The monke-session associated with this buffer.")
 
+(defun monke-ui-goto-input ()
+  "Move point to the end of the editable input area."
+  (interactive)
+  (when (derived-mode-p 'monke-session-mode)
+    (let ((pos (monke-ui--ensure-input-area)))
+      (goto-char (max pos (point-max))))))
+
+(defun monke-ui-input-text ()
+  "Return the current contents of the input area as a string."
+  (when monke-ui--input-start
+    (buffer-substring-no-properties monke-ui--input-start (point-max))))
+
+(defun monke-ui-clear-input ()
+  "Clear the editable input area."
+  (interactive)
+  (when monke-ui--input-start
+    (let ((inhibit-read-only t))
+      (delete-region monke-ui--input-start (point-max)))))
+
+(defun monke-ui-newline-or-goto-input ()
+  "Insert a newline in the input area, or jump there from transcript."
+  (interactive)
+  (if (and monke-ui--input-start
+           (>= (point) monke-ui--input-start))
+      (newline)
+    (monke-ui-goto-input)))
+
 (defvar monke-session-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "q") 'monke-ui-quit)
-    (define-key map (kbd "g") 'monke-ui-refresh)
+    (define-key map (kbd "C-c C-c") 'monke-turn-send)
     (define-key map (kbd "C-c C-k") 'monke-cancel-turn)
     (define-key map (kbd "C-c C-l") 'monke-clear-session)
+    (define-key map (kbd "C-c C-q") 'monke-ui-quit)
+    (define-key map (kbd "C-c C-j") 'monke-ui-goto-input)
+    (define-key map (kbd "RET") 'monke-ui-newline-or-goto-input)
     map)
   "Keymap for `monke-session-mode'.")
 
@@ -367,7 +457,7 @@ Returns TEXT with any font-lock (face) properties applied."
   "Major mode for Monke session buffers.
 
 \\{monke-session-mode-map}"
-  (setq-local buffer-read-only t)
+  (setq-local buffer-read-only nil)
   (setq-local truncate-lines nil)
   (setq-local word-wrap t))
 

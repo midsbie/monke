@@ -13,19 +13,32 @@
 ;; Provides an interface to interact with AI agents over ACP.
 ;;
 ;; Usage:
-;;   M-x monke-start-server    - Start the monke daemon
-;;   M-x monke-prompt          - Send a prompt in the current context
-;;                               * In a session transcript buffer: continue that
-;;                                 session with a follow-up prompt.
-;;                               * In a file-visiting buffer: use the
-;;                                 buffer-associated session for that file,
-;;                                 creating it on first use.
-;;                               * In other buffers: use the project-global
-;;                                 session for the current project.
-;;   M-x monke-prompt-buffer   - Explicitly send a prompt for the current file
-;;   M-x monke-prompt-project  - Explicitly send a prompt for the current project
-;;   M-x monke-close-session   - Close the session for the current context
-;;   M-x monke-stop-server     - Stop the daemon and close all sessions
+;;   M-x monke-start-server
+;;   Start the Monke daemon.
+;;
+;;   M-x monke-stop-server
+;;   Stop the daemon and close all sessions.
+;;
+;;   M-x monke-session-open
+;;   Open or reuse a session for the current context and focus the
+;;   input area. In a session buffer, move point to the input. In a
+;;   file-visiting buffer, use the buffer-associated session, creating
+;;   it on first use. In other buffers, use the project-global session.
+;;
+;;   M-x monke-session-open-buffer
+;;   Open the buffer-associated session for the current file and focus
+;;   the input area.
+;;
+;;   M-x monke-session-open-project
+;;   Open the project-global session for the current project and focus
+;;   the input area.
+;;
+;;   M-x monke-close-session
+;;   Close the session for the current context.
+;;
+;;   M-x monke-insert-region-into-input
+;;   Insert the active region as editable markdown into the session
+;;   input area.
 
 ;;; Code:
 
@@ -102,39 +115,16 @@ backends such as posframe.")
   (when buffer-file-name
     (expand-file-name buffer-file-name)))
 
-(defun monke--current-relative-file-path ()
-  "Return file path for current buffer, relative to project root.
-Returns nil if the buffer is not visiting a file or no project
-root can be determined."
-  (let ((file (monke--current-file-path)))
-    (when file
-      (let ((root (monke--current-project-root)))
-        (when root
-          (file-relative-name file root))))))
-
-(defun monke--build-contextual-prompt (user-text &optional include-file include-region)
-  "Build a prompt string from USER-TEXT plus optional context.
-
-If INCLUDE-FILE is non-nil, it should be a relative file path and
-will be mentioned at the top.  If INCLUDE-REGION is non-nil, it
-should be the selected region text to embed as a snippet before
-USER-TEXT."
-  (let* ((parts (list))
-         (file include-file)
-         (region include-region))
-    (when file
-      (push (format "File: %s" file) parts)
-      (push "" parts))
-    (when (and region (> (length region) 0))
-      (push "Selected text:" parts)
-      (push "" parts)
-      (push "```" parts)
-      (push region parts)
-      (push "```" parts)
-      (push "" parts))
-    (when (and user-text (> (length user-text) 0))
-      (push user-text parts))
-    (mapconcat #'identity (nreverse parts) "\n")))
+(defun monke--ensure-session-visible (session)
+  "Ensure SESSION's transcript is visible and return its buffer."
+  (let ((buffer (monke-ui-get-or-create-buffer session)))
+    ;; Only (re)display the session if we are not already inside its
+    ;; transcript buffer.  Calling the display function (which may use
+    ;; posframe) while already focused on a posframe-backed session can
+    ;; confuse the underlying frame parenting logic and is unnecessary.
+    (unless (eq (current-buffer) buffer)
+      (funcall monke-session-display-function session))
+    buffer))
 
 (defun monke--session-for-current-context ()
   "Return the monke-session associated with the current context, or nil.
@@ -160,13 +150,11 @@ project. As a last resort, return `monke--active-session'."
 
 (defun monke--send-prompt (session text)
   "Render TEXT and start a turn in SESSION."
-  (let ((buffer (monke-ui-get-or-create-buffer session)))
-    ;; Only (re)display the session if we are not already inside its
-    ;; transcript buffer.  Calling the display function (which may use
-    ;; posframe) while already focused on a posframe-backed session can
-    ;; confuse the underlying frame parenting logic and is unnecessary.
-    (unless (eq (current-buffer) buffer)
-      (funcall monke-session-display-function session))
+  (when (oref session closed)
+    (user-error "Session is closed"))
+  (when (oref session active-turn)
+    (user-error "Turn already active in session"))
+  (let ((buffer (monke--ensure-session-visible session)))
     (monke-ui-render-user-message buffer text)
     (monke-session-start-turn
      session
@@ -175,6 +163,27 @@ project. As a last resort, return `monke--active-session'."
        (message "Turn completed: %s" stop-reason)))
     (setq monke--active-session session)
     (message "Prompt sent...")))
+
+(defun monke--build-region-snippet (project-root file-path beg end text)
+  "Build a markdown snippet for region TEXT from FILE-PATH.
+PROJECT-ROOT is used to compute a relative path.  BEG and END are
+the region bounds in the source buffer."
+  (let* ((rel-path (if (and project-root file-path)
+                       (file-relative-name file-path project-root)
+                     (or file-path "")))
+         (start-line (line-number-at-pos beg))
+         (end-line (line-number-at-pos end))
+         (line-label (if (= start-line end-line)
+                         (format "line %d" start-line)
+                       (format "lines %d-%d" start-line end-line)))
+         (ext (file-name-extension rel-path))
+         (lang (or ext "")))
+    (concat
+     (format "File: %s (%s)\n\n" rel-path line-label)
+     (format "```%s\n" lang)
+     text
+     "\n```"
+     "\n\n")))
 
 ;;; Public API - Server lifecycle
 
@@ -290,32 +299,32 @@ and shows its transcript buffer in the same window layout."
               (when (window-live-p win)
                 (set-window-buffer win new-buffer)))
           (funcall monke-session-display-function new-session))
-        (message "Session restarted: %s" (oref new-session id))))))
+    (message "Session restarted: %s" (oref new-session id))))))
 
 ;;; Public API - Turn execution
 
 ;;;###autoload
-(defun monke-prompt-project (text)
-  "Send TEXT to the project-global session for the current project.
-Creates a session automatically if needed."
-  (interactive "sPrompt: ")
+(defun monke-session-open-project ()
+  "Open or create the project-global session for the current project.
+Display its transcript buffer and move point to the input area."
+  (interactive)
   (monke--require-connection)
   (let* ((project-root (monke--current-project-root))
          (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd))
-         (rel-file (monke--current-relative-file-path))
-         (region-text (when (use-region-p)
-                        (buffer-substring-no-properties
-                         (region-beginning) (region-end))))
-         (prompt (monke--build-contextual-prompt text rel-file region-text)))
-    (monke--send-prompt session prompt)))
+                   monke--connection project-root cwd)))
+    (setq monke--active-session session)
+    (let ((buffer (monke--ensure-session-visible session)))
+      (with-current-buffer buffer
+        (monke-ui-goto-input)))))
 
 ;;;###autoload
-(defun monke-prompt-buffer (text)
-  "Send TEXT to the buffer-associated session for the current file.
-Signals an error if the current buffer is not visiting a file."
-  (interactive "sPrompt: ")
+(defun monke-session-open-buffer ()
+  "Open or create the buffer-associated session for the current file.
+
+Signals an error if the current buffer is not visiting a file.
+Display its transcript buffer and move point to the input area."
+  (interactive)
   (monke--require-connection)
   (let* ((file (monke--current-file-path)))
     (unless file
@@ -324,29 +333,81 @@ Signals an error if the current buffer is not visiting a file."
            (cwd project-root)
            (session (monke-session-ensure-buffer-session
                      monke--connection project-root file cwd (current-buffer)))
-           (rel-file (monke--current-relative-file-path))
-           (region-text (when (use-region-p)
-                          (buffer-substring-no-properties
-                           (region-beginning) (region-end))))
-           (prompt (monke--build-contextual-prompt text rel-file region-text)))
+           (buffer (monke--ensure-session-visible session)))
       ;; Ensure the source buffer participates in project lifetime tracking.
       (monke-session-register-managed-buffer session (current-buffer))
-      (monke--send-prompt session prompt))))
+      (with-current-buffer buffer
+        (monke-ui-goto-input)))))
 
 ;;;###autoload
-(defun monke-prompt (text)
-  "Send TEXT to the agent and start a turn.
-In a session transcript buffer, this targets that session.  In
-file-visiting buffers, this targets the buffer-associated
-session; otherwise it targets the project-global session."
-  (interactive "sPrompt: ")
+(defun monke-session-open ()
+  "Open or create a session for the current context and focus its input.
+
+In a session transcript buffer, move point to the input area.
+In a file-visiting buffer, open the buffer-associated session for
+the current file.  In all other buffers, open the project-global
+session for the current project."
+  (interactive)
   (monke--require-connection)
   (if-let ((session (monke-ui-get-session-from-buffer (current-buffer))))
-      ;; In a transcript buffer, always send follow-ups to the same session.
-      (monke--send-prompt session text)
+      (let ((buffer (monke--ensure-session-visible session)))
+        (with-current-buffer buffer
+          (monke-ui-goto-input)))
     (if (monke--current-file-path)
-        (monke-prompt-buffer text)
-      (monke-prompt-project text))))
+        (monke-session-open-buffer)
+      (monke-session-open-project))))
+
+;;;###autoload
+(defun monke-insert-region-into-input (beg end)
+  "Insert the active region into the current context's session input area.
+
+When called from a file-visiting buffer, ensure a buffer-associated
+session exists for that file, display its transcript, and insert the
+region as a markdown snippet at the end of the input area so that it
+can be edited before sending.  When there is no active region or the
+current buffer is not visiting a file, signal an error."
+  (interactive "r")
+  (unless (use-region-p)
+    (user-error "No active region"))
+  (monke--require-connection)
+  (let* ((file (monke--current-file-path)))
+    (unless file
+      (user-error "Current buffer is not visiting a file"))
+    (let* ((project-root (monke--current-project-root))
+           (cwd project-root)
+           (region-text (buffer-substring-no-properties beg end))
+           (session (monke-session-ensure-buffer-session
+                     monke--connection project-root file cwd (current-buffer)))
+           (buffer (monke--ensure-session-visible session))
+           (snippet (monke--build-region-snippet
+                     project-root file beg end region-text)))
+      ;; Ensure the source buffer participates in project lifetime tracking.
+      (monke-session-register-managed-buffer session (current-buffer))
+      (setq monke--active-session session)
+      (with-current-buffer buffer
+        (monke-ui-goto-input)
+        (insert snippet)))))
+
+;;;###autoload
+(defun monke-turn-send ()
+  "Send the current input area as a new turn in the active session.
+
+This command is intended to be used from a Monke session buffer,
+where it reads the editable input area at the bottom of the
+transcript, appends it as a user message, and starts a new turn."
+  (interactive)
+  (let* ((buffer (current-buffer))
+         (session (monke-ui-get-session-from-buffer buffer)))
+    (unless session
+      (user-error "Not in a Monke session buffer"))
+    (monke--require-connection)
+    (let* ((raw-text (monke-ui-input-text))
+           (text (and raw-text (string-trim raw-text))))
+      (when (or (null text) (string-empty-p text))
+        (user-error "Prompt is empty"))
+      (monke--send-prompt session text)
+      (with-current-buffer buffer
+        (monke-ui-clear-input)))))
 
 ;;;###autoload
 (defun monke-cancel-turn ()
