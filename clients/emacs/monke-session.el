@@ -48,6 +48,34 @@ implementation.")
 
 Functions are called with one argument SESSION.")
 
+;;; ACP helpers
+
+(defun monke-acp--concat-text-content (content-blocks)
+  "Return concatenated text from ACP ToolCallContent CONTENT-BLOCKS.
+
+CONTENT-BLOCKS is the `:content' field from a ToolCall or
+ToolCallUpdate plist, typically a vector of plists as returned by
+`json-parse-string'.  Returns the concatenated text, or nil when no
+usable text blocks are present.
+
+This helper is intentionally scoped to ToolCallContent.  Assistant
+streaming chunks use a simpler `ContentBlock' shape
+  { :type \"text\", :text STRING }
+and are handled separately in `monke-session--handle-assistant-chunk'."
+  (let* ((blocks (cond
+                  ((vectorp content-blocks) (append content-blocks nil))
+                  ((listp content-blocks) content-blocks)
+                  (t nil)))
+         (output ""))
+    (dolist (block blocks)
+      (when (and (string= (plist-get block :type) "content")
+                 (plist-get block :content))
+        (let* ((inner (plist-get block :content))
+               (text (plist-get inner :text)))
+          (when (stringp text)
+            (setq output (concat output text))))))
+    (and (> (length output) 0) output)))
+
 ;;; EIEIO Classes
 
 (defclass monke-tool-call ()
@@ -574,7 +602,11 @@ Routes update to appropriate session and handler."
 (defun monke-session--handle-assistant-chunk (session chunk meta)
   "Handle assistant message chunk in SESSION with CHUNK and META."
   (let* ((content (plist-get chunk :content))
-         ;; ACP text content block: { \"type\": \"text\", \"text\": STRING }
+         ;; ACP assistant chunks carry a single `ContentBlock' of the form:
+         ;;   { :type \"text\", :text STRING }
+         ;; This is distinct from ToolCallContent slices used for tool call
+         ;; start/update payloads, which are parsed by
+         ;; `monke-acp--concat-text-content'.
          (text (plist-get content :text))
          (turn (oref session active-turn)))
 
@@ -638,21 +670,9 @@ Routes update to appropriate session and handler."
         (oset tool-call title title))
 
       ;; Extract textual output from ToolCallContent blocks.
-      (when-let ((content-blocks (plist-get tool-update :content)))
-        (let ((output "")
-              ;; `json-parse-buffer` uses vectors for JSON arrays.
-              (blocks (if (vectorp content-blocks)
-                          (append content-blocks nil)
-                        content-blocks)))
-          (dolist (block blocks)
-            ;; We only care about \"content\" variants containing a text block.
-            (when (and (string= (plist-get block :type) "content")
-                       (plist-get block :content))
-              (let* ((inner (plist-get block :content))
-                     (text (plist-get inner :text)))
-                (when (stringp text)
-                  (setq output (concat output text))))))
-          (oset tool-call output output)))
+      (when-let* ((content-blocks (plist-get tool-update :content))
+                  (output (monke-acp--concat-text-content content-blocks)))
+        (oset tool-call output output))
 
       (oset tool-call end-time (current-time))
 

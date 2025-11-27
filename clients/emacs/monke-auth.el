@@ -26,6 +26,8 @@
 (require 'monke-session)
 (require 'monke-ui)
 
+(declare-function monke-acp--concat-text-content "monke-session")
+
 ;;; Customization
 
 (defcustom monke-auth-prompt-function #'monke-auth--prompt-minibuffer
@@ -107,20 +109,7 @@ value is a list of simplified plists, each containing at least
 The server encodes this as a `ToolCallContent' slice containing
 text content blocks.  We mirror the extraction logic used in the
 Go implementation, concatenating all text segments."
-  (let ((content-blocks (plist-get tool-call :content)))
-    (when content-blocks
-      (let* ((blocks (if (vectorp content-blocks)
-                         (append content-blocks nil)
-                       content-blocks))
-             (output ""))
-        (dolist (block blocks)
-          (when (and (string= (plist-get block :type) "content")
-                     (plist-get block :content))
-            (let* ((inner (plist-get block :content))
-                   (text (plist-get inner :text)))
-              (when (stringp text)
-                (setq output (concat output text))))))
-        (and (> (length output) 0) output)))))
+  (monke-acp--concat-text-content (plist-get tool-call :content)))
 
 (defun monke-auth--make-choice-pairs (options)
   "Build `completing-read' choices from OPTIONS.
