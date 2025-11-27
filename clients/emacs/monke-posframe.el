@@ -272,7 +272,10 @@ it is visible."
              (width (car size))
              (height (cdr size))
              (origin (and (slot-exists-p session 'origin-buffer)
-                          (oref session origin-buffer))))
+                          (oref session origin-buffer)))
+             ;; Mirror the origin frame's cursor style so the posframe
+             ;; uses the same cursor shape the user has configured.
+             (cursor (frame-parameter (window-frame anchor-window) 'cursor-type)))
         ;; Remember origin window so we can restore focus when hiding.
         (puthash (oref session id) anchor-window monke-posframe--session-origins)
         ;; Ensure the toggle keybinding is available in both the origin
@@ -295,6 +298,7 @@ it is visible."
                                             (face-background 'default nil t))
                       :border-width monke-posframe-border-width
                       :border-color (face-foreground 'monke-posframe-border nil t)
+                      :cursor cursor
                       :respect-header-line t
                       :respect-mode-line t
                       :width width
