@@ -194,8 +194,25 @@ This uses `monke-session-for-buffer' to resolve the session that is
 explicitly attached to the current buffer (session transcript buffer
 or buffer-associated source buffer).  Callers such as
 `monke-posframe-toggle' then restrict this to buffer-associated
-sessions only."
-  (monke-session-for-buffer (current-buffer)))
+sessions only.
+
+When no explicit buffer attachment exists, this falls back to
+resolving a buffer-associated session for the current file via the
+project/file session registry.  This covers cases where a
+buffer-associated session exists for a file but the buffer was
+recreated and has not yet been re-registered as Monke-managed."
+  (or (monke-session-for-buffer (current-buffer))
+      (when buffer-file-name
+        (let* ((project-root (monke-session--project-root-from-directory
+                              default-directory))
+               (file (expand-file-name buffer-file-name))
+               (session (and project-root
+                             (monke-session-get-buffer-session project-root file))))
+          (when (and session (not (oref session closed)))
+            ;; Attach this buffer for future lookups so that
+            ;; `monke-session-for-buffer' can find it directly.
+            (monke-session-register-managed-buffer session (current-buffer))
+            session)))))
 
 (defun monke-posframe--visible-p (session)
   "Return non-nil if SESSION currently has a visible posframe."
