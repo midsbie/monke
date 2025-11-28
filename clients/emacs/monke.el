@@ -345,13 +345,32 @@ the current file.  In all other buffers, open the project-global
 session for the current project."
   (interactive)
   (monke--require-connection)
-  (if-let ((session (monke-ui-get-session-from-buffer (current-buffer))))
-      (let ((buffer (monke--ensure-session-visible session)))
-        (with-current-buffer buffer
-          (monke-ui-goto-input)))
-    (if (monke--current-file-path)
-        (monke-session-open-buffer)
-      (monke-session-open-project))))
+  (let* ((buffer (current-buffer))
+         (transcript-session (monke-ui-get-session-from-buffer buffer))
+         (session (monke-session-for-buffer buffer))
+         (file (monke--current-file-path)))
+    (cond
+     ;; In a session transcript buffer, reuse that session and focus input.
+     (transcript-session
+      (let ((buf (monke--ensure-session-visible transcript-session)))
+        (with-current-buffer buf
+          (monke-ui-goto-input))))
+     ;; In a file-visiting buffer, prefer an existing buffer-associated
+     ;; session; otherwise create/ensure one explicitly.
+     (file
+      (if (and session (eq (oref session kind) 'buffer-associated))
+          (let ((buf (monke--ensure-session-visible session)))
+            (with-current-buffer buf
+              (monke-ui-goto-input)))
+        (monke-session-open-buffer)))
+     ;; In non-file buffers, reuse a project-global session when present,
+     ;; otherwise create one.
+     (session
+      (let ((buf (monke--ensure-session-visible session)))
+        (with-current-buffer buf
+          (monke-ui-goto-input))))
+     (t
+      (monke-session-open-project)))))
 
 ;;;###autoload
 (defun monke-insert-region-into-input (beg end)

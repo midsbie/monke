@@ -12,7 +12,7 @@ import (
 
 // ClientConnection is the adapter-layer connection that wraps the protocol-layer
 // client.ClientConnection and provides application-facing methods.
-// This establishes proper layering: UI → adapter → protocol.
+// This establishes proper layering: UI -> adapter -> protocol.
 type ClientConnection struct {
 	conn *client.ClientConnection
 }
@@ -34,7 +34,7 @@ func (c *ClientConnection) Close() error {
 }
 
 // NewSession creates a new session and returns the application-layer session.
-// This is where the adapter performs protocol→app translation.
+// This is where the adapter performs protocol to app translation.
 func (c *ClientConnection) NewSession(ctx context.Context, req acp.NewSessionRequest) (appclient.ClientSession, error) {
 	// Call protocol-layer NewSession (returns protocol Session)
 	protocolSession, err := c.conn.NewSession(ctx, req)
