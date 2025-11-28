@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2025
 
-;; Author: Monke Team
+;; Author: Miguel Guedes <miguel.a.guedes@gmail.com>
 ;; Keywords: tools, ai, agent
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "27.1") (jsonrpc "1.0.14"))
