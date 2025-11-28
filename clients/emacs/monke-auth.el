@@ -131,6 +131,15 @@ plists."
    when kind
    collect (cons display opt)))
 
+(defun monke-auth--ensure-session-buffer (session)
+  "Return SESSION's transcript buffer, creating it if needed.
+
+This helper centralizes buffer resolution for authorization banners
+without making any display decisions."
+  (when session
+    (or (oref session buffer)
+        (monke-ui-get-or-create-buffer session))))
+
 (defun monke-auth--render-request-banner (session tool-call options)
   "Render an inline authorization banner for SESSION.
 
@@ -140,8 +149,7 @@ normalized permission options."
     (let* ((label (monke-auth--tool-label tool-call))
            (text (or (monke-auth--extract-permission-text tool-call)
                      "This tool requires your permission before it can run."))
-           (buffer (or (oref session buffer)
-                       (monke-ui-get-or-create-buffer session))))
+           (buffer (monke-auth--ensure-session-buffer session)))
       (monke-ui-show-buffer buffer)
       (monke-ui-render-system-message
        buffer
@@ -158,8 +166,7 @@ normalized permission options."
 (defun monke-auth--render-decision-banner (session option)
   "Render an inline banner for chosen OPTION in SESSION."
   (when (and session option)
-    (let* ((buffer (or (oref session buffer)
-                       (monke-ui-get-or-create-buffer session)))
+    (let* ((buffer (monke-auth--ensure-session-buffer session))
            (name (plist-get option :name))
            (kind (monke-auth--kind-symbol (plist-get option :kind)))
            (desc (monke-auth--kind-description kind)))

@@ -76,6 +76,18 @@ and are handled separately in `monke-session--handle-assistant-chunk'."
             (setq output (concat output text))))))
     (and (> (length output) 0) output)))
 
+;;; Buffer helpers
+
+(defmacro monke-with-session-buffer (session buffer &rest body)
+  "Bind BUFFER to SESSION's transcript buffer and run BODY if live.
+
+This helper is intended for internal update handlers that should
+only operate when a transcript buffer already exists, without
+creating or displaying one."
+  (declare (indent 2) (debug (form symbolp body)))
+  `(when-let ((,buffer (oref ,session buffer)))
+     ,@body))
+
 ;;; EIEIO Classes
 
 (defclass monke-tool-call ()
@@ -560,7 +572,7 @@ Returns the monke-turn object."
 
     ;; Notify UI
     (require 'monke-ui)
-    (when-let ((buffer (oref session buffer)))
+    (monke-with-session-buffer session buffer
       ;; If the server provided detailed error information in the response
       ;; metadata, render it explicitly in the transcript so that users can
       ;; see the cause (e.g. invalid API key) instead of a bare stop reason.
@@ -582,7 +594,7 @@ Returns the monke-turn object."
 
     ;; Notify UI
     (require 'monke-ui)
-    (when-let ((buffer (oref session buffer)))
+    (monke-with-session-buffer session buffer
       (monke-ui-render-error buffer (format "Turn failed: %s" msg)))))
 
 ;;; Session update handling
@@ -633,10 +645,10 @@ Routes update to appropriate session and handler."
         ;; Accumulate full assistant text for this turn.
         (oset turn accumulated-text new)
         ;; Re-render the entire assistant message so markdown and other
-        ;; context-sensitive formatting see the full text.
-        (require 'monke-ui)
-        (when-let ((buffer (oref session buffer)))
-          (monke-ui-render-assistant-message buffer new))))))
+    ;; context-sensitive formatting see the full text.
+    (require 'monke-ui)
+    (monke-with-session-buffer session buffer
+      (monke-ui-render-assistant-message buffer new))))))
 
 (defun monke-session--handle-tool-call (session tool-call-update)
   "Handle new tool call in SESSION with TOOL-CALL-UPDATE."
@@ -654,7 +666,7 @@ Routes update to appropriate session and handler."
 
     ;; Render to buffer
     (require 'monke-ui)
-    (when-let ((buffer (oref session buffer)))
+    (monke-with-session-buffer session buffer
       (monke-ui-render-tool-call buffer tool-call))
 
     ;; Tool calls mark the end of the current assistant message segment.
@@ -691,7 +703,7 @@ Routes update to appropriate session and handler."
 
       ;; Update buffer
       (require 'monke-ui)
-      (when-let ((buffer (oref session buffer)))
+      (monke-with-session-buffer session buffer
         (monke-ui-update-tool-call buffer tool-call)))))
 
 ;;; Request builders

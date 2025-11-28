@@ -98,6 +98,17 @@ Called with one argument SESSION.  This can be overridden (for
 example by `monke-posframe.el') to provide alternative display
 backends such as posframe.")
 
+(defmacro monke-with-visible-session-buffer (session &rest body)
+  "Ensure SESSION's transcript is visible and run BODY there.
+
+This helper centralizes the pattern of resolving a session's
+transcript buffer, displaying it via `monke-session-display-function'
+when appropriate, and then evaluating BODY with that buffer current."
+  (declare (indent 1) (debug t))
+  `(let ((buffer (monke--ensure-session-visible ,session)))
+     (with-current-buffer buffer
+       ,@body)))
+
 ;;; Internal helpers
 
 (defun monke--require-connection ()
@@ -137,11 +148,10 @@ area, registering the current buffer as the session's source buffer."
   (let* ((project-root (monke--current-project-root))
          (cwd project-root)
          (session (monke-session-ensure-buffer-session
-                   monke--connection project-root file cwd (current-buffer)))
-         (buffer (monke--ensure-session-visible session)))
+                   monke--connection project-root file cwd (current-buffer))))
     ;; Ensure the source buffer participates in project lifetime tracking.
     (monke-session-register-managed-buffer session (current-buffer))
-    (with-current-buffer buffer
+    (monke-with-visible-session-buffer session
       (monke-ui-goto-input))))
 
 (defun monke--session-for-current-context ()
@@ -320,9 +330,8 @@ Display its transcript buffer and move point to the input area."
          (session (monke-session-ensure-project-session
                    monke--connection project-root cwd)))
     (setq monke--active-session session)
-    (let ((buffer (monke--ensure-session-visible session)))
-      (with-current-buffer buffer
-        (monke-ui-goto-input)))))
+    (monke-with-visible-session-buffer session
+      (monke-ui-goto-input))))
 
 ;;;###autoload
 (defun monke-session-open ()
@@ -343,9 +352,8 @@ buffers, signal an error and suggest using
      ;; In a buffer already attached to a session (transcript or
      ;; buffer-associated source buffer), reuse that session and focus input.
      (session
-      (let ((buf (monke--ensure-session-visible session)))
-        (with-current-buffer buf
-          (monke-ui-goto-input))))
+      (monke-with-visible-session-buffer session
+        (monke-ui-goto-input)))
      ;; In a file-visiting buffer without an attached session, ensure a
      ;; buffer-associated session for that file.
      (file
@@ -376,13 +384,12 @@ current buffer is not visiting a file, signal an error."
            (region-text (buffer-substring-no-properties beg end))
            (session (monke-session-ensure-buffer-session
                      monke--connection project-root file cwd (current-buffer)))
-           (buffer (monke--ensure-session-visible session))
            (snippet (monke--build-region-snippet
                      project-root file beg end region-text)))
       ;; Ensure the source buffer participates in project lifetime tracking.
       (monke-session-register-managed-buffer session (current-buffer))
       (setq monke--active-session session)
-      (with-current-buffer buffer
+      (monke-with-visible-session-buffer session
         (monke-ui-goto-input)
         (insert snippet)))))
 
