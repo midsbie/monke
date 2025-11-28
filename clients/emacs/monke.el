@@ -21,13 +21,10 @@
 ;;
 ;;   M-x monke-session-open
 ;;   Open or reuse a session for the current context and focus the
-;;   input area. In a session buffer, move point to the input. In a
-;;   file-visiting buffer, use the buffer-associated session, creating
-;;   it on first use. In other buffers, use the project-global session.
-;;
-;;   M-x monke-session-open-buffer
-;;   Open the buffer-associated session for the current file and focus
-;;   the input area.
+;;   input area. In a session buffer or buffer-associated source
+;;   buffer, move point to the input for that session. In a
+;;   file-visiting buffer without an attached session, create a
+;;   buffer-associated session for that file on first use.
 ;;
 ;;   M-x monke-session-open-project
 ;;   Open the project-global session for the current project and focus
@@ -127,6 +124,25 @@ backends such as posframe.")
     (unless (eq (current-buffer) buffer)
       (funcall monke-session-display-function session))
     buffer))
+
+(defun monke--open-buffer-session (file)
+  "Open or create the buffer-associated session for FILE.
+
+FILE should be the absolute path of the file to associate with the
+session for the current buffer.  Signals an error when FILE is nil.
+Display the session's transcript buffer and move point to the input
+area, registering the current buffer as the session's source buffer."
+  (unless file
+    (user-error "Current buffer is not visiting a file"))
+  (let* ((project-root (monke--current-project-root))
+         (cwd project-root)
+         (session (monke-session-ensure-buffer-session
+                   monke--connection project-root file cwd (current-buffer)))
+         (buffer (monke--ensure-session-visible session)))
+    ;; Ensure the source buffer participates in project lifetime tracking.
+    (monke-session-register-managed-buffer session (current-buffer))
+    (with-current-buffer buffer
+      (monke-ui-goto-input))))
 
 (defun monke--session-for-current-context ()
   "Return the monke-session attached to the current buffer, or nil.
@@ -309,27 +325,6 @@ Display its transcript buffer and move point to the input area."
         (monke-ui-goto-input)))))
 
 ;;;###autoload
-(defun monke-session-open-buffer ()
-  "Open or create the buffer-associated session for the current file.
-
-Signals an error if the current buffer is not visiting a file.
-Display its transcript buffer and move point to the input area."
-  (interactive)
-  (monke--require-connection)
-  (let* ((file (monke--current-file-path)))
-    (unless file
-      (user-error "Current buffer is not visiting a file"))
-    (let* ((project-root (monke--current-project-root))
-           (cwd project-root)
-           (session (monke-session-ensure-buffer-session
-                     monke--connection project-root file cwd (current-buffer)))
-           (buffer (monke--ensure-session-visible session)))
-      ;; Ensure the source buffer participates in project lifetime tracking.
-      (monke-session-register-managed-buffer session (current-buffer))
-      (with-current-buffer buffer
-        (monke-ui-goto-input)))))
-
-;;;###autoload
 (defun monke-session-open ()
   "Open or create a session for the current context and focus its input.
 
@@ -354,7 +349,7 @@ buffers, signal an error and suggest using
      ;; In a file-visiting buffer without an attached session, ensure a
      ;; buffer-associated session for that file.
      (file
-      (monke-session-open-buffer))
+      (monke--open-buffer-session file))
      ;; In other buffers, require explicit use of the project-global
      ;; session entrypoint.
      (t
