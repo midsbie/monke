@@ -22,6 +22,8 @@
 ;; Forward declaration from monke-ui.el
 (defvar monke-session-hide-view-function)
 
+(declare-function monke-session-for-buffer "monke-session")
+
 ;; Posframe is an optional dependency.
 (declare-function posframe-show "posframe")
 ;; Poshandler symbol used for positioning; declared here to keep the
@@ -186,20 +188,14 @@ state for each session, as in `monke-posframe-hide-session'."
         (monke-posframe-hide-session session cleanup)))))
 
 (defun monke-posframe--session-for-current-context ()
-  "Return the buffer-associated session for the current context, if any.
+  "Return the session for the current buffer context, if any.
 
-Prefers the session associated with a transcript buffer.  In a
-file-visiting buffer, returns the buffer-associated session for
-that file, if one exists."
-  (or
-   ;; Transcript buffer: use its session directly.
-   (monke-ui-get-session-from-buffer (current-buffer))
-   ;; File-visiting buffer: resolve buffer-associated session for this file.
-   (when buffer-file-name
-     (let* ((project-root (monke-session--project-root-from-directory
-                           default-directory))
-            (file (expand-file-name buffer-file-name)))
-       (monke-session-get-buffer-session project-root file)))))
+This uses `monke-session-for-buffer' to resolve the session most
+naturally associated with the current buffer (transcript, buffer-
+associated, or project-global).  Callers such as
+`monke-posframe-toggle' can then further restrict this to
+buffer-associated sessions only."
+  (monke-session-for-buffer (current-buffer)))
 
 (defun monke-posframe--visible-p (session)
   "Return non-nil if SESSION currently has a visible posframe."

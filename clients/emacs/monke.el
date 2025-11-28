@@ -49,6 +49,8 @@
 (require 'monke-auth)
 (require 'cl-lib)
 
+(declare-function monke-session-for-buffer "monke-session")
+
 ;;; Configuration
 
 (defgroup monke nil
@@ -129,24 +131,18 @@ backends such as posframe.")
 (defun monke--session-for-current-context ()
   "Return the monke-session associated with the current context, or nil.
 
-If in a session transcript buffer, return that buffer's session.
-Otherwise, prefer a buffer-associated session for the current file
-if any, falling back to the project-global session for the current
-project. As a last resort, return `monke--active-session'."
-  (or
-   ;; If we're in a transcript buffer, use its session.
-   (monke-ui-get-session-from-buffer (current-buffer))
-   ;; Otherwise, prefer a buffer-associated session for this file.
-   (let* ((file (monke--current-file-path))
-          (root (and file (monke--current-project-root))))
-     (when (and root file)
-       (monke-session-get-buffer-session root file)))
-   ;; Fall back to project-global session.
-   (let ((root (monke--current-project-root)))
-     (when root
-       (monke-session-get-project-session root)))
-   ;; Last resort: most recently used session.
-   monke--active-session))
+If in a session transcript buffer or other buffer directly associated
+with a session, return that session.  Otherwise, prefer a
+buffer-associated session for the current file if any, falling back to
+the project-global session for the current project.  As a last resort,
+return `monke--active-session'.
+
+The mapping from buffers to sessions is implemented by
+`monke-session-for-buffer' so that UI extensions (such as posframe
+integration) can share the same heuristics."
+  (or (monke-session-for-buffer (current-buffer))
+      ;; Last resort: most recently used session.
+      monke--active-session))
 
 (defun monke--send-prompt (session text)
   "Render TEXT and start a turn in SESSION."
