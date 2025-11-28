@@ -48,6 +48,41 @@ implementation.")
 
 Functions are called with one argument SESSION.")
 
+(defvar monke-session-turn-completed-hook nil
+  "Hook run after a turn in a session completes successfully.
+
+Functions are called with (SESSION TURN STOP-REASON META), where
+META is the `_meta' field from the `session/prompt' response, or
+nil.")
+
+(defvar monke-session-turn-error-hook nil
+  "Hook run when a turn fails or is cancelled due to an error.
+
+Functions are called with (SESSION TURN MESSAGE ERR), where
+MESSAGE is a human-readable description and ERR is the original
+error object or string, when available.")
+
+(defvar monke-session-assistant-text-hook nil
+  "Hook run when assistant text is updated for an active turn.
+
+Functions are called with (SESSION TURN FULL-TEXT META), where
+FULL-TEXT is the accumulated assistant text for the turn and META
+is any associated `_meta' data, or nil.")
+
+(defvar monke-session-tool-call-hook nil
+  "Hook run when a new tool call is attached to an active turn.
+
+Functions are called with (SESSION TURN TOOL-CALL UPDATE), where
+TOOL-CALL is the `monke-tool-call' instance and UPDATE is the
+original ToolCallUpdate plist.")
+
+(defvar monke-session-tool-update-hook nil
+  "Hook run when a tool call is updated for an active turn.
+
+Functions are called with (SESSION TURN TOOL-CALL UPDATE), where
+TOOL-CALL is the `monke-tool-call' instance and UPDATE is the
+original ToolCallUpdate plist.")
+
 ;;; ACP helpers
 
 (defun monke-acp--concat-text-content (content-blocks)
@@ -75,18 +110,6 @@ and are handled separately in `monke-session--handle-assistant-chunk'."
           (when (stringp text)
             (setq output (concat output text))))))
     (and (> (length output) 0) output)))
-
-;;; Buffer helpers
-
-(defmacro monke-with-session-buffer (session buffer &rest body)
-  "Bind BUFFER to SESSION's transcript buffer and run BODY if live.
-
-This helper is intended for internal update handlers that should
-only operate when a transcript buffer already exists, without
-creating or displaying one."
-  (declare (indent 2) (debug (form symbolp body)))
-  `(when-let ((,buffer (oref ,session buffer)))
-     ,@body))
 
 ;;; EIEIO Classes
 
@@ -570,16 +593,9 @@ Returns the monke-turn object."
     (when-let ((callback (oref turn completion-callback)))
       (funcall callback stop-reason))
 
-    ;; Notify UI
-    (require 'monke-ui)
-    (monke-with-session-buffer session buffer
-      ;; If the server provided detailed error information in the response
-      ;; metadata, render it explicitly in the transcript so that users can
-      ;; see the cause (e.g. invalid API key) instead of a bare stop reason.
-      (when meta
-        (when-let ((msg (monke-session--format-meta-error meta)))
-          (monke-ui-render-error buffer msg)))
-      (monke-ui-render-turn-end buffer stop-reason))))
+    ;; Notify observers
+    (run-hook-with-args 'monke-session-turn-completed-hook
+                        session turn stop-reason meta)))
 
 (defun monke-turn--handle-error (turn err)
   "Handle error during TURN execution with ERR."
@@ -592,10 +608,9 @@ Returns the monke-turn object."
     (oset session active-turn nil)
     (message "Turn error: %s" msg)
 
-    ;; Notify UI
-    (require 'monke-ui)
-    (monke-with-session-buffer session buffer
-      (monke-ui-render-error buffer (format "Turn failed: %s" msg)))))
+    ;; Notify observers
+    (run-hook-with-args 'monke-session-turn-error-hook
+                        session turn msg err)))
 
 ;;; Session update handling
 
@@ -644,11 +659,9 @@ Routes update to appropriate session and handler."
              (new  (concat prev text)))
         ;; Accumulate full assistant text for this turn.
         (oset turn accumulated-text new)
-        ;; Re-render the entire assistant message so markdown and other
-    ;; context-sensitive formatting see the full text.
-    (require 'monke-ui)
-    (monke-with-session-buffer session buffer
-      (monke-ui-render-assistant-message buffer new))))))
+        ;; Notify observers with the updated assistant text.
+        (run-hook-with-args 'monke-session-assistant-text-hook
+                            session turn new meta)))))
 
 (defun monke-session--handle-tool-call (session tool-call-update)
   "Handle new tool call in SESSION with TOOL-CALL-UPDATE."
@@ -664,10 +677,9 @@ Routes update to appropriate session and handler."
     ;; Store tool call in turn
     (puthash tool-id tool-call (oref turn tool-calls))
 
-    ;; Render to buffer
-    (require 'monke-ui)
-    (monke-with-session-buffer session buffer
-      (monke-ui-render-tool-call buffer tool-call))
+    ;; Notify observers
+    (run-hook-with-args 'monke-session-tool-call-hook
+                        session turn tool-call tool-call-update)
 
     ;; Tool calls mark the end of the current assistant message segment.
     ;; Reset accumulated assistant text so that subsequent chunks form a
@@ -701,10 +713,9 @@ Routes update to appropriate session and handler."
 
       (oset tool-call end-time (current-time))
 
-      ;; Update buffer
-      (require 'monke-ui)
-      (monke-with-session-buffer session buffer
-        (monke-ui-update-tool-call buffer tool-call)))))
+      ;; Notify observers
+      (run-hook-with-args 'monke-session-tool-update-hook
+                          session turn tool-call tool-update))))
 
 ;;; Request builders
 

@@ -551,6 +551,52 @@ without closing the underlying session.  Otherwise, fall back to
   (when (and (boundp 'monke-ui--session) monke-ui--session)
     (message "Session buffer refreshed")))
 
+;;; Session event handlers
+
+(defun monke-ui--on-turn-completed (session turn stop-reason meta)
+  "Default UI handler for completed turns.
+
+SESSION is the `monke-session' instance.  TURN is the completed
+turn object.  STOP-REASON is a symbol describing why the turn
+stopped, and META is the `_meta' field from the response, or nil."
+  (when-let ((buffer (oref session buffer)))
+    ;; If the server provided detailed error information in the
+    ;; response metadata, render it explicitly so that users can see
+    ;; the cause (e.g. invalid API key) instead of only a stop reason.
+    (when meta
+      (when-let ((msg (monke-session--format-meta-error meta)))
+        (monke-ui-render-error buffer msg)))
+    (monke-ui-render-turn-end buffer stop-reason)))
+
+(defun monke-ui--on-turn-error (session _turn message _err)
+  "Default UI handler for turns that fail or are cancelled with an error."
+  (when-let ((buffer (oref session buffer)))
+    (monke-ui-render-error buffer (format "Turn failed: %s" message))))
+
+(defun monke-ui--on-assistant-text (session _turn full-text _meta)
+  "Default UI handler for assistant text updates.
+
+FULL-TEXT is the accumulated assistant text for the current turn."
+  (when-let ((buffer (oref session buffer)))
+    (monke-ui-render-assistant-message buffer full-text)))
+
+(defun monke-ui--on-tool-call (session _turn tool-call _update)
+  "Default UI handler for new tool calls."
+  (when-let ((buffer (oref session buffer)))
+    (monke-ui-render-tool-call buffer tool-call)))
+
+(defun monke-ui--on-tool-update (session _turn tool-call _update)
+  "Default UI handler for tool call updates."
+  (when-let ((buffer (oref session buffer)))
+    (monke-ui-update-tool-call buffer tool-call)))
+
+;; Register default handlers for session events.
+(add-hook 'monke-session-turn-completed-hook #'monke-ui--on-turn-completed)
+(add-hook 'monke-session-turn-error-hook #'monke-ui--on-turn-error)
+(add-hook 'monke-session-assistant-text-hook #'monke-ui--on-assistant-text)
+(add-hook 'monke-session-tool-call-hook #'monke-ui--on-tool-call)
+(add-hook 'monke-session-tool-update-hook #'monke-ui--on-tool-update)
+
 ;;; Display utilities
 
 (defun monke-ui-show-session (session)
