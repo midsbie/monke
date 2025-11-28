@@ -190,11 +190,11 @@ state for each session, as in `monke-posframe-hide-session'."
 (defun monke-posframe--session-for-current-context ()
   "Return the session for the current buffer context, if any.
 
-This uses `monke-session-for-buffer' to resolve the session most
-naturally associated with the current buffer (transcript, buffer-
-associated, or project-global).  Callers such as
-`monke-posframe-toggle' can then further restrict this to
-buffer-associated sessions only."
+This uses `monke-session-for-buffer' to resolve the session that is
+explicitly attached to the current buffer (session transcript buffer
+or buffer-associated source buffer).  Callers such as
+`monke-posframe-toggle' then restrict this to buffer-associated
+sessions only."
   (monke-session-for-buffer (current-buffer)))
 
 (defun monke-posframe--visible-p (session)
@@ -320,6 +320,8 @@ When a buffer-associated session exists for the current context,
 show its transcript in a posframe if hidden, or hide the posframe
 and restore focus to the origin window if visible."
   (interactive)
+  (when (monke-ui-get-session-from-buffer (current-buffer))
+    (user-error "Posframe UI is not available in Monke session buffers"))
   (unless monke-posframe-enabled
     (user-error "Posframe support is disabled; set `monke-posframe-enabled' to non-nil"))
   (unless (require 'posframe nil t)

@@ -129,20 +129,14 @@ backends such as posframe.")
     buffer))
 
 (defun monke--session-for-current-context ()
-  "Return the monke-session associated with the current context, or nil.
+  "Return the monke-session attached to the current buffer, or nil.
 
-If in a session transcript buffer or other buffer directly associated
-with a session, return that session.  Otherwise, prefer a
-buffer-associated session for the current file if any, falling back to
-the project-global session for the current project.  As a last resort,
-return `monke--active-session'.
-
-The mapping from buffers to sessions is implemented by
-`monke-session-for-buffer' so that UI extensions (such as posframe
-integration) can share the same heuristics."
-  (or (monke-session-for-buffer (current-buffer))
-      ;; Last resort: most recently used session.
-      monke--active-session))
+This is a thin wrapper around `monke-session-for-buffer' and reflects
+only explicit buffer→session attachments (session transcript buffers
+and buffer-associated source buffers).  Project-global sessions are
+reachable via their own transcript buffers, not implicitly via other
+buffers."
+  (monke-session-for-buffer (current-buffer)))
 
 (defun monke--send-prompt (session text)
   "Render TEXT and start a turn in SESSION."
@@ -339,38 +333,32 @@ Display its transcript buffer and move point to the input area."
 (defun monke-session-open ()
   "Open or create a session for the current context and focus its input.
 
-In a session transcript buffer, move point to the input area.
-In a file-visiting buffer, open the buffer-associated session for
-the current file.  In all other buffers, open the project-global
-session for the current project."
+In a session transcript buffer or buffer-associated source buffer,
+move point to the input area for that buffer's session.  In a
+file-visiting buffer without an attached session, open the
+buffer-associated session for the current file.  In all other
+buffers, signal an error and suggest using
+`monke-session-open-project' to work with a project-global session."
   (interactive)
   (monke--require-connection)
   (let* ((buffer (current-buffer))
-         (transcript-session (monke-ui-get-session-from-buffer buffer))
          (session (monke-session-for-buffer buffer))
          (file (monke--current-file-path)))
     (cond
-     ;; In a session transcript buffer, reuse that session and focus input.
-     (transcript-session
-      (let ((buf (monke--ensure-session-visible transcript-session)))
-        (with-current-buffer buf
-          (monke-ui-goto-input))))
-     ;; In a file-visiting buffer, prefer an existing buffer-associated
-     ;; session; otherwise create/ensure one explicitly.
-     (file
-      (if (and session (eq (oref session kind) 'buffer-associated))
-          (let ((buf (monke--ensure-session-visible session)))
-            (with-current-buffer buf
-              (monke-ui-goto-input)))
-        (monke-session-open-buffer)))
-     ;; In non-file buffers, reuse a project-global session when present,
-     ;; otherwise create one.
+     ;; In a buffer already attached to a session (transcript or
+     ;; buffer-associated source buffer), reuse that session and focus input.
      (session
       (let ((buf (monke--ensure-session-visible session)))
         (with-current-buffer buf
           (monke-ui-goto-input))))
+     ;; In a file-visiting buffer without an attached session, ensure a
+     ;; buffer-associated session for that file.
+     (file
+      (monke-session-open-buffer))
+     ;; In other buffers, require explicit use of the project-global
+     ;; session entrypoint.
      (t
-      (monke-session-open-project)))))
+      (user-error "No Monke session for this buffer; use `monke-session-open-project' for a project-global session")))))
 
 ;;;###autoload
 (defun monke-insert-region-into-input (beg end)

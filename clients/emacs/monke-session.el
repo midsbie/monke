@@ -384,28 +384,17 @@ that project."
            monke-session--buffer-sessions))
 
 (defun monke-session-for-buffer (buffer)
-  "Return the session most naturally associated with BUFFER, or nil.
+  "Return the session explicitly associated with BUFFER, or nil.
 
-This prefers a buffer's own session when present (used for session
-transcripts and buffer-associated source buffers).  When no buffer-local
-session is recorded, resolve to a buffer-associated session for the
-buffer's file when available, falling back to the project-global session
-for the buffer's project."
+This helper reflects the buffer→session attachment maintained by
+`monke-session-register-managed-buffer'.  It returns the session
+for session transcript buffers and buffer-associated source buffers,
+and nil for buffers that are not part of any Monke session."
   (with-current-buffer buffer
-    (or
-     ;; Transcript or buffer-associated buffer with an explicit session.
-     (and (boundp 'monke-session--buffer-session)
-          monke-session--buffer-session)
-     ;; Resolve via project/file to session mapping, including
-     ;; project-global fallback.
-     (let* ((project-root (monke-session--project-root-from-directory
-                           default-directory))
-            (file (and buffer-file-name
-                       (expand-file-name buffer-file-name))))
-       (or (and project-root file
-                (monke-session-get-buffer-session project-root file))
-           (and project-root
-                (monke-session-get-project-session project-root)))))))
+    (and (boundp 'monke-session--buffer-session)
+         (eieio-object-p monke-session--buffer-session)
+         (object-of-class-p monke-session--buffer-session 'monke-session)
+         monke-session--buffer-session)))
 
 (defun monke-session-ensure-project-session (conn project-root cwd)
   "Ensure there is a project-global session for PROJECT-ROOT on CONN.
