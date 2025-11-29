@@ -42,7 +42,6 @@ func NewRouter(d Deps) *Router {
 	r.alias("reset", "clear")
 	r.register("workspace", Workspace)
 	r.alias("ws", "workspace")
-	r.register("stats", NotImplemented("Stats not yet implemented in client mode."))
 	return r
 }
 
