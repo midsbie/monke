@@ -116,6 +116,16 @@ when appropriate, and then evaluating BODY with that buffer current."
   (unless monke--connection
     (user-error "No active connection. Use `monke-start-server' first")))
 
+(defmacro monke--with-connection (&rest body)
+  "Run BODY only when there is an active ACP connection.
+
+If there is no active connection, display a helpful status message
+instead of signaling an error."
+  (declare (indent 0) (debug t))
+  `(if monke--connection
+       (progn ,@body)
+     (message "No active connection. Use `monke-start-server' first")))
+
 (defun monke--current-project-root ()
   "Return canonical project root for the current buffer."
   (monke-session--project-root-from-directory default-directory))
@@ -434,10 +444,7 @@ transcript, appends it as a user message, and starts a new turn."
 (defun monke-status ()
   "Display the current connection and session status."
   (interactive)
-  (cond
-   ((not monke--connection)
-    (message "Not connected"))
-   (t
+  (monke--with-connection
     (let* ((proto (monke-connection-protocol-version monke--connection))
            (session (monke--session-for-current-context)))
       (if (not session)
@@ -447,14 +454,13 @@ transcript, appends it as a user message, and starts a new turn."
                  (oref session id)
                  (oref session kind)
                  (oref session project-root)
-                 (or (oref session file-path) "-")))))))
+                 (or (oref session file-path) "-"))))))
 
 ;;;###autoload
 (defun monke-show-capabilities ()
   "Display server capabilities."
   (interactive)
-  (if (not monke--connection)
-      (message "Not connected")
+  (monke--with-connection
     (let ((caps (monke-connection-capabilities monke--connection)))
       (if caps
           (message "Agent capabilities: %S" caps)
@@ -472,8 +478,7 @@ transcript, appends it as a user message, and starts a new turn."
 (defun monke-check-process ()
   "Check if the monke daemon process is running."
   (interactive)
-  (if (not monke--connection)
-      (message "No connection")
+  (monke--with-connection
     (let ((proc (jsonrpc--process monke--connection)))
       (if (process-live-p proc)
           (message "Process is running (PID: %s, status: %s)"
