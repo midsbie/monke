@@ -19,8 +19,9 @@ import (
 )
 
 type monkeOptions struct {
-	logPath     string // set by --log
-	logColorize bool   // set by --log-colorize
+	logPath       string // set by --log
+	logColorize   bool   // set by --log-colorize
+	workspacePath string // set by --workspace/-w
 
 	agentMaxRounds int
 	agentTimeout   int
@@ -86,6 +87,7 @@ func run(ctx context.Context, app *App) error {
 	rootCmd.PersistentFlags().IntVar(&options.agentTimeout, "agent-timeout", int((30 * time.Minute).Seconds()), "Agent timeout in seconds")
 	rootCmd.PersistentFlags().StringVar(&options.modelName, "model", "", "Name of the model to use (overrides config default)")
 	rootCmd.PersistentFlags().StringVar(&options.configPath, "config", "", "Path to config file (default: $CWD/.monke.yaml)")
+	rootCmd.PersistentFlags().StringVarP(&options.workspacePath, "workspace", "w", "", "Workspace root directory (defaults to CWD)")
 
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -132,7 +134,12 @@ func runPreCommand(cmd *cobra.Command, args []string) (err error) {
 		return fmt.Errorf("failed to set up logger: %w", err)
 	}
 
-	ws, err = workspace.NewFromCWD()
+	ws, err = func() (*workspace.Workspace, error) {
+		if options.workspacePath != "" {
+			return workspace.New(options.workspacePath)
+		}
+		return workspace.NewFromCWD()
+	}()
 	if err != nil {
 		return fmt.Errorf("failed to initialize workspace: %w", err)
 	}
