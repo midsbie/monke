@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"time"
 
 	cmdconf "github.com/midsbie/monke/cmd/monke/internal/config"
 	"github.com/midsbie/monke/cmd/monke/internal/sessionruntime"
@@ -15,7 +14,6 @@ import (
 	"github.com/midsbie/monke/internal/prompts"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/workspace"
-	"github.com/spf13/cobra"
 )
 
 type monkeOptions struct {
@@ -56,63 +54,11 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	rootCmd := &cobra.Command{
-		Use:               "monke",
-		Short:             "A code agent that helps with programming tasks",
-		Long:              "Monke is a code agent that assists with programming queries",
-		SilenceUsage:      true,
-		SilenceErrors:     true,
-		PersistentPreRunE: runPreCommand,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			rt, err := sessionruntime.NewRuntime(
-				ctx,
-				ws,
-				newDaemon,
-				newClientConnection,
-			)
-			if err != nil {
-				return fmt.Errorf("Failed to initialize session runtime: %w", err)
-			}
-
-			tm := transcript.NewTranscriptModel()
-			sb := NewSessionBus()
-			app := NewApp(rt, ws, tm, sb)
-			return app.Run(ctx)
-		},
-	}
-
-	rootCmd.PersistentFlags().StringVar(&options.logPath, "log", "", "Path to log file; omit to disable logging")
-	rootCmd.PersistentFlags().BoolVar(&options.logColorize, "log-colorize", false, "Colorize log output")
-	rootCmd.PersistentFlags().IntVar(&options.agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
-	rootCmd.PersistentFlags().IntVar(&options.agentTimeout, "agent-timeout", int((30 * time.Minute).Seconds()), "Agent timeout in seconds")
-	rootCmd.PersistentFlags().StringVar(&options.modelName, "model", "", "Name of the model to use (overrides config default)")
-	rootCmd.PersistentFlags().StringVar(&options.configPath, "config", "", "Path to config file (default: $CWD/.monke.yaml)")
-	rootCmd.PersistentFlags().StringVarP(&options.workspacePath, "workspace", "w", "", "Workspace root directory (defaults to CWD)")
-
-	rootCmd.AddCommand(&cobra.Command{
-		Use:   "version",
-		Short: "Print version information",
-		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("monke version %s (commit %s)\n", version, commit)
-		},
-	})
-
-	rootCmd.AddCommand(&cobra.Command{
-		Use:   "daemon",
-		Short: "Run as ACP stdio server",
-		Long:  "Start monke in daemon mode, accepting ACP protocol over stdin/stdout for external clients",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDaemon(ctx)
-		},
-	})
-
-	rootCmd.AddCommand(configCmd)
-
 	defer closeLogger()
-	return rootCmd.Execute()
+	return parseCommand(ctx)
 }
 
-func runPreCommand(cmd *cobra.Command, args []string) (err error) {
+func runPreCommand() (err error) {
 	logFile, err = func() (*os.File, error) {
 		if options.logPath == "" {
 			return nil, nil
@@ -169,6 +115,23 @@ func runPreCommand(cmd *cobra.Command, args []string) (err error) {
 
 	slog.Info("Starting monke", "version", version, "commit", commit)
 	return nil
+}
+
+func runTUI(ctx context.Context) error {
+	rt, err := sessionruntime.NewRuntime(
+		ctx,
+		ws,
+		newDaemon,
+		newClientConnection,
+	)
+	if err != nil {
+		return fmt.Errorf("Failed to initialize session runtime: %w", err)
+	}
+
+	tm := transcript.NewTranscriptModel()
+	sb := NewSessionBus()
+	app := NewApp(rt, ws, tm, sb)
+	return app.Run(ctx)
 }
 
 func closeLogger() {

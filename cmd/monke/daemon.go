@@ -92,7 +92,7 @@ func createDaemon(ctx context.Context, in io.Reader, out io.Writer) (*daemon, er
 	return d, nil
 }
 
-func runDaemon(parent context.Context) error {
+func runDaemonMode(parent context.Context) error {
 	d, err := createDaemon(parent, os.Stdin, os.Stdout)
 	if err != nil {
 		return err
