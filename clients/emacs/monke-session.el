@@ -278,43 +278,60 @@ Uses `project-current' when available, otherwise falls back to DIR."
       (puthash key state monke-session--project-state))
     state))
 
+(defun monke-session--project-update-list (project-root slot fn &optional create)
+  "Update SLOT list in PROJECT-ROOT state with FN.
+
+FN is called with the current list value (or nil) and must return
+the new list value.  When CREATE is non-nil, ensure project state
+exists; otherwise, when there is no existing state, return nil
+without creating one."
+  (let* ((state (if create
+                    (monke-session--project-state project-root)
+                  (let* ((key (monke-session--project-key project-root)))
+                    (gethash key monke-session--project-state)))))
+    (when state
+      (let* ((key (monke-session--project-key project-root))
+             (lst (plist-get state slot))
+             (new (funcall fn lst)))
+        (puthash key (plist-put state slot new) monke-session--project-state)
+        new))))
+
 (defun monke-session--project-add-session (project-root session)
   "Record SESSION as belonging to PROJECT-ROOT."
-  (let* ((key (monke-session--project-key project-root))
-         (state (monke-session--project-state key))
-         (sessions (plist-get state :sessions)))
-    (unless (memq session sessions)
-      (setq sessions (cons session sessions))
-      (puthash key (plist-put state :sessions sessions) monke-session--project-state))))
+  (monke-session--project-update-list
+   project-root :sessions
+   (lambda (sessions)
+     (if (memq session sessions)
+         sessions
+       (cons session sessions)))
+   t))
 
 (defun monke-session--project-remove-session (project-root session)
   "Remove SESSION from PROJECT-ROOT state, if present."
-  (let* ((key (monke-session--project-key project-root))
-         (state (gethash key monke-session--project-state)))
-    (when state
-      (let* ((sessions (plist-get state :sessions))
-             (new-sessions (delq session sessions)))
-        (puthash key (plist-put state :sessions new-sessions) monke-session--project-state)))))
+  (monke-session--project-update-list
+   project-root :sessions
+   (lambda (sessions)
+     (delq session sessions))
+   nil))
 
 (defun monke-session--project-add-buffer (project-root buffer)
   "Record BUFFER as Monke-managed for PROJECT-ROOT."
-  (let* ((key (monke-session--project-key project-root))
-         (state (monke-session--project-state key))
-         (buffers (plist-get state :buffers)))
-    (unless (memq buffer buffers)
-      (setq buffers (cons buffer buffers))
-      (puthash key (plist-put state :buffers buffers) monke-session--project-state))))
+  (monke-session--project-update-list
+   project-root :buffers
+   (lambda (buffers)
+     (if (memq buffer buffers)
+         buffers
+       (cons buffer buffers)))
+   t))
 
 (defun monke-session--project-remove-buffer (project-root buffer)
   "Remove BUFFER from Monke-managed buffers for PROJECT-ROOT.
 Returns the remaining list of buffers."
-  (let* ((key (monke-session--project-key project-root))
-         (state (gethash key monke-session--project-state)))
-    (when state
-      (let* ((buffers (plist-get state :buffers))
-             (new-buffers (delq buffer buffers)))
-        (puthash key (plist-put state :buffers new-buffers) monke-session--project-state)
-        new-buffers))))
+  (monke-session--project-update-list
+   project-root :buffers
+   (lambda (buffers)
+     (delq buffer buffers))
+   nil))
 
 (defun monke-session--close-all-sessions-for-project (project-root)
   "Close all sessions associated with PROJECT-ROOT."
