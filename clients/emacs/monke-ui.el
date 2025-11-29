@@ -218,63 +218,65 @@ When no input area exists yet, return nil."
    (insert (propertize "\n\n" 'read-only t))
    (monke-ui--insert-input-area)))
 
+;;; Rendering helpers
+
+(defmacro monke-ui--with-transcript-insertion (buffer &rest body)
+  "Execute BODY while inserting transcript content into BUFFER.
+
+Ensures the input area exists, inserts content above it, and
+auto-scrolls when point was at the end of BUFFER."
+  (declare (indent 1) (debug t))
+  `(with-current-buffer ,buffer
+     (monke-ui--with-layout-unprotected
+      (let ((at-end (= (point) (point-max)))
+            (insert-pos (monke-ui--ensure-input-area)))
+        (goto-char insert-pos)
+        ,@body
+        (when at-end
+          (goto-char (point-max))
+          (when-let ((win (get-buffer-window ,buffer)))
+            (set-window-point win (point-max))))))))
+
 ;;; Rendering functions
 
 (defun monke-ui-render-user-message (buffer text)
   "Render user message TEXT to BUFFER."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let* ((insert-pos (monke-ui--ensure-input-area))
-            (at-end (= (point) (point-max))))
-       (goto-char insert-pos)
-       (let ((start (point)))
-         (insert (propertize "\n▶ User:\n"
-                             'face 'monke-user-face
-                             'read-only t))
-         (insert (propertize (monke-ui--render-markdown (string-trim text))
-                             'read-only t))
-         (insert (propertize "\n\n" 'read-only t))
-         (add-text-properties start (point) '(read-only t)))
-       (when at-end
-         (goto-char (point-max))
-         (when-let ((window (get-buffer-window buffer)))
-           (set-window-point window (point-max))))))))
+  (monke-ui--with-transcript-insertion
+   buffer
+   (let ((start (point)))
+     (insert (propertize "\n▶ User:\n"
+                         'face 'monke-user-face
+                         'read-only t))
+     (insert (propertize (monke-ui--render-markdown (string-trim text))
+                         'read-only t))
+     (insert (propertize "\n\n" 'read-only t))
+     (add-text-properties start (point) '(read-only t)))))
 
 (defun monke-ui-render-assistant-message (buffer full-text)
   "Render FULL-TEXT as the current assistant message in BUFFER.
 Re-renders the entire message so that context-sensitive formatting
 sees the whole content."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let ((at-end (= (point) (point-max))))
-       (let ((insert-pos (monke-ui--ensure-input-area)))
-         (goto-char insert-pos))
+  (monke-ui--with-transcript-insertion
+   buffer
+   ;; Insert header if this is the first assistant chunk in this turn.
+   (unless monke-ui--assistant-start
+     (insert (propertize "◀ Assistant:\n"
+                         'face 'monke-assistant-face
+                         'read-only t))
+     (setq monke-ui--assistant-start (point)
+           monke-ui--assistant-end   (point)))
 
-       ;; Insert header if this is the first assistant chunk in this turn.
-       (unless monke-ui--assistant-start
-         (insert (propertize "◀ Assistant:\n"
-                             'face 'monke-assistant-face
-                             'read-only t))
-         (setq monke-ui--assistant-start (point)
-               monke-ui--assistant-end   (point)))
+   ;; Delete previous assistant message content, if any.
+   (when (and monke-ui--assistant-start monke-ui--assistant-end)
+     (delete-region monke-ui--assistant-start monke-ui--assistant-end)
+     (goto-char monke-ui--assistant-start))
 
-       ;; Delete previous assistant message content, if any.
-       (when (and monke-ui--assistant-start monke-ui--assistant-end)
-         (delete-region monke-ui--assistant-start monke-ui--assistant-end)
-         (goto-char monke-ui--assistant-start))
-
-       ;; Insert the fully accumulated assistant text.
-       (let ((start (point)))
-         (insert (propertize (monke-ui--render-markdown full-text)
-                             'read-only t))
-         (setq monke-ui--assistant-end (point))
-         (put-text-property start monke-ui--assistant-end 'monke-assistant-active t))
-
-       ;; Auto-scroll if we were at end.
-       (when at-end
-         (goto-char (point-max))
-         (when-let ((window (get-buffer-window buffer)))
-           (set-window-point window (point-max))))))))
+   ;; Insert the fully accumulated assistant text.
+   (let ((start (point)))
+     (insert (propertize (monke-ui--render-markdown full-text)
+                         'read-only t))
+     (setq monke-ui--assistant-end (point))
+     (put-text-property start monke-ui--assistant-end 'monke-assistant-active t))))
 
 (defun monke-ui--tool-display-name (tool-call)
   "Return display name for TOOL-CALL."
@@ -339,17 +341,15 @@ rear-nonsticky boundary on the inserted block."
 
 (defun monke-ui-render-tool-call (buffer tool-call)
   "Render new tool call TOOL-CALL to BUFFER."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let ((insert-pos (monke-ui--ensure-input-area)))
-       (goto-char insert-pos))
-     (insert (propertize "\n" 'read-only t))
-     (monke-ui--insert-tool-call-block tool-call nil nil)
-     (insert (propertize "\n" 'read-only t))
-     ;; A tool call visually separates assistant messages: any new
-     ;; assistant text after this will start a fresh message below.
-     (setq monke-ui--assistant-start nil
-           monke-ui--assistant-end nil))))
+  (monke-ui--with-transcript-insertion
+   buffer
+   (insert (propertize "\n" 'read-only t))
+   (monke-ui--insert-tool-call-block tool-call nil nil)
+   (insert (propertize "\n" 'read-only t))
+   ;; A tool call visually separates assistant messages: any new
+   ;; assistant text after this will start a fresh message below.
+   (setq monke-ui--assistant-start nil
+         monke-ui--assistant-end nil)))
 
 (defun monke-ui-update-tool-call (buffer tool-call)
   "Update existing tool call TOOL-CALL display in BUFFER."
@@ -371,33 +371,28 @@ rear-nonsticky boundary on the inserted block."
 
 (defun monke-ui-render-turn-end (buffer stop-reason)
   "Render turn end marker in BUFFER with STOP-REASON."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let ((insert-pos (monke-ui--ensure-input-area)))
-       (goto-char insert-pos))
-     ;; Remove assistant-active property
-     (remove-text-properties (point-min) (point-max) '(monke-assistant-active))
-     ;; Reset assistant message tracking for next turn
-     (setq monke-ui--assistant-start nil
-           monke-ui--assistant-end   nil)
-     (monke-ui--insert-system-banner
-      (list (format "Turn completed: %s" stop-reason))
-      :face 'monke-system-face
-      :leading-blank t
-      :separator-after t
-      :trailing-blank t))))
+  (monke-ui--with-transcript-insertion
+   buffer
+   ;; Remove assistant-active property
+   (remove-text-properties (point-min) (point-max) '(monke-assistant-active))
+   ;; Reset assistant message tracking for next turn
+   (setq monke-ui--assistant-start nil
+         monke-ui--assistant-end   nil)
+   (monke-ui--insert-system-banner
+    (list (format "Turn completed: %s" stop-reason))
+    :face 'monke-system-face
+    :leading-blank t
+    :separator-after t
+    :trailing-blank t)))
 
 (defun monke-ui-render-error (buffer error-message)
   "Render error ERROR-MESSAGE in BUFFER."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let ((insert-pos (monke-ui--ensure-input-area)))
-       (goto-char insert-pos))
-     (monke-ui--insert-system-banner
-      (list (format "ERROR: %s" error-message))
-      :face 'error
-      :leading-blank t
-      :trailing-blank t))))
+  (monke-ui--with-transcript-insertion buffer
+                                       (monke-ui--insert-system-banner
+                                        (list (format "ERROR: %s" error-message))
+                                        :face 'error
+                                        :leading-blank t
+                                        :trailing-blank t)))
 
 (defun monke-ui-render-system-message (buffer message)
   "Render a short system MESSAGE in BUFFER.
@@ -412,14 +407,12 @@ require custom formatting (such as the session header inserted by
 `monke-ui--insert-header' or the turn-end marker in
 `monke-ui-render-turn-end'); those sites format multiple lines and
 separators explicitly and should remain tailored."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let ((insert-pos (monke-ui--ensure-input-area)))
-       (goto-char insert-pos))
-     (monke-ui--insert-system-banner
-      (split-string message "\n")
-      :face 'monke-system-face
-      :trailing-blank t))))
+  (monke-ui--with-transcript-insertion
+   buffer
+   (monke-ui--insert-system-banner
+    (split-string message "\n")
+    :face 'monke-system-face
+    :trailing-blank t)))
 
 (cl-defun monke-ui--insert-system-banner (lines &key (face 'monke-system-face) separator-after leading-blank trailing-blank)
   "Insert a system-style banner using LINES at point.
