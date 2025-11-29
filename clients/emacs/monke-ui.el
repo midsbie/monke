@@ -138,14 +138,14 @@ SESSION should be a monke-session object."
    ;; Ensure we start on a fresh line, then create a visual gap
    ;; line that separates transcript from the input block.
    (unless (bolp)
-     (insert "\n"))
+     (insert (propertize "\n" 'read-only t)))
    (let ((anchor (point)))
-     (insert "\n")
+     (insert (propertize "\n" 'read-only t))
      (setq monke-ui--input-anchor (copy-marker anchor t)))
    (insert (propertize (make-string 80 ?─)
                        'face 'monke-separator-face
                        'read-only t))
-   (insert "\n")
+   (insert (propertize "\n" 'read-only t))
    (insert (propertize "Input:\n"
                        'face 'monke-system-face
                        'read-only t))
@@ -197,7 +197,7 @@ When no input area exists yet, return nil."
    (insert (propertize (make-string 80 ?─)
                        'face 'monke-separator-face
                        'read-only t))
-   (insert "\n\n")
+   (insert (propertize "\n\n" 'read-only t))
    (monke-ui--insert-input-area)))
 
 ;;; Rendering functions
@@ -215,7 +215,7 @@ When no input area exists yet, return nil."
                              'read-only t))
          (insert (propertize (monke-ui--render-markdown (string-trim text))
                              'read-only t))
-         (insert "\n\n")
+         (insert (propertize "\n\n" 'read-only t))
          (add-text-properties start (point) '(read-only t)))
        (when at-end
          (goto-char (point-max))
@@ -292,7 +292,7 @@ sees the whole content."
            (name (oref tool-call name)))
        (let ((insert-pos (monke-ui--ensure-input-area)))
          (goto-char insert-pos))
-       (insert "\n")
+       (insert (propertize "\n" 'read-only t))
        (let ((start (point)))
          (insert (propertize (format "  [TOOL] %s" (or name "Unknown"))
                              'face 'monke-tool-face
@@ -316,7 +316,7 @@ sees the whole content."
          ;; updating the tool call.
          (when (> (point) start)
            (put-text-property (1- (point)) (point) 'rear-nonsticky t)))
-       (insert "\n")
+       (insert (propertize "\n" 'read-only t))
        ;; A tool call visually separates assistant messages: any new
        ;; assistant text after this will start a fresh message below.
        (setq monke-ui--assistant-start nil
@@ -431,7 +431,7 @@ line before the banner.  When SEPARATOR-AFTER is non-nil, append
 a separator line after LINES.  When TRAILING-BLANK is non-nil,
 insert a blank line after the banner."
   (when leading-blank
-    (insert "\n"))
+    (insert (propertize "\n" 'read-only t)))
   (dolist (line lines)
     (insert (propertize (concat line "\n")
                         'face face
@@ -440,9 +440,9 @@ insert a blank line after the banner."
     (insert (propertize (make-string 80 ?─)
                         'face 'monke-separator-face
                         'read-only t))
-    (insert "\n"))
+    (insert (propertize "\n" 'read-only t)))
   (when trailing-blank
-    (insert "\n")))
+    (insert (propertize "\n" 'read-only t))))
 
 ;;; Formatting helpers
 
