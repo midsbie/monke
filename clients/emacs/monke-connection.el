@@ -149,7 +149,7 @@ Returns the connection object."
 (defun monke-connection--initialize (conn)
   "Send initialize request and verify protocol version for CONN."
   (unless conn
-    (error "No active connection"))
+    (error "monke-connection--initialize: nil conn"))
 
   (message "Initializing connection...")
   (let* ((response (jsonrpc-request conn 'initialize nil))

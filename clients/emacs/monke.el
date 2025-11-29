@@ -111,10 +111,14 @@ when appropriate, and then evaluating BODY with that buffer current."
 
 ;;; Internal helpers
 
+(defconst monke--no-connection-message
+  "No active connection. Use `monke-start-server' first"
+  "Standard user-facing message for missing ACP connection.")
+
 (defun monke--require-connection ()
   "Ensure there is an active ACP connection."
   (unless monke--connection
-    (user-error "No active connection. Use `monke-start-server' first")))
+    (user-error "%s" monke--no-connection-message)))
 
 (defmacro monke--with-connection (&rest body)
   "Run BODY only when there is an active ACP connection.
@@ -124,7 +128,7 @@ instead of signaling an error."
   (declare (indent 0) (debug t))
   `(if monke--connection
        (progn ,@body)
-     (message "No active connection. Use `monke-start-server' first")))
+     (message "%s" monke--no-connection-message)))
 
 (defun monke--current-project-root ()
   "Return canonical project root for the current buffer."
@@ -228,16 +232,16 @@ the region bounds in the source buffer."
 (defun monke-stop-server ()
   "Stop the monke daemon and close connection."
   (interactive)
-  (unless monke--connection
-    (user-error "No active connection"))
-  ;; Close all known sessions.
-  (maphash (lambda (_id session)
-             (ignore-errors
-               (monke-session-close session)))
-           monke-session--registry)
-  (monke-connection-stop monke--connection)
-  (setq monke--connection nil)
-  (message "Monke server stopped"))
+  (if (not monke--connection)
+      (message "No active connection to stop")
+    ;; Close all known sessions.
+    (maphash (lambda (_id session)
+               (ignore-errors
+                 (monke-session-close session)))
+             monke-session--registry)
+    (monke-connection-stop monke--connection)
+    (setq monke--connection nil)
+    (message "Monke server stopped")))
 
 ;;;###autoload
 (defun monke-restart-server ()
