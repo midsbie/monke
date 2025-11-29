@@ -102,22 +102,29 @@ transcript regions while keeping them protected from user edits."
 ;;; Buffer management
 
 (defun monke-ui-get-or-create-buffer (session)
-  "Get or create display buffer for SESSION.
-SESSION should be a monke-session object."
-  (let* ((session-id (oref session id))
-         (base-name (format "*monke-session-%s*" session-id))
-         (buffer (get-buffer base-name)))
-    ;; Never reuse a buffer that is already associated with another session.
-    (when buffer
-      (with-current-buffer buffer
-        (when (and (boundp 'monke-ui--session)
-                   monke-ui--session
-                   (not (eq monke-ui--session session)))
-          (setq buffer (generate-new-buffer base-name)))))
+  "Return SESSION's transcript buffer, creating it if needed.
+
+Ensures the buffer runs `monke-session-mode', is associated with
+SESSION, has its header inserted when empty, and is registered as
+a Monke-managed buffer for project lifetime tracking."
+  (let* ((existing (and session (oref session buffer)))
+         (buffer (and (buffer-live-p existing) existing)))
     (unless buffer
-      (setq buffer (get-buffer-create base-name))
-      (with-current-buffer buffer
-        (monke-session-mode)))
+      (let* ((session-id (oref session id))
+             (base-name (format "*monke-session-%s*" session-id))
+             (candidate (get-buffer base-name)))
+        ;; Never reuse a buffer that is already associated with another session.
+        (when candidate
+          (with-current-buffer candidate
+            (when (and (boundp 'monke-ui--session)
+                       monke-ui--session
+                       (not (eq monke-ui--session session)))
+              (setq candidate (generate-new-buffer base-name)))))
+        (setq buffer candidate)
+        (unless buffer
+          (setq buffer (get-buffer-create base-name))
+          (with-current-buffer buffer
+            (monke-session-mode)))))
     (with-current-buffer buffer
       (setq-local monke-ui--session session)
       (when (= (point-min) (point-max))
@@ -656,8 +663,7 @@ FULL-TEXT is the accumulated assistant text for the current turn."
 
 (defun monke-ui-show-session (session)
   "Display the transcript buffer for SESSION in a window."
-  (let ((buffer (or (oref session buffer)
-                    (monke-ui-get-or-create-buffer session))))
+  (let ((buffer (monke-ui-get-or-create-buffer session)))
     (monke-ui-show-buffer buffer)))
 
 (defun monke-ui-show-buffer (buffer)

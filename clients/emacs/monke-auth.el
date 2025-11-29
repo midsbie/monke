@@ -144,8 +144,7 @@ plists."
 This helper centralizes buffer resolution for authorization banners
 without making any display decisions."
   (when session
-    (or (oref session buffer)
-        (monke-ui-get-or-create-buffer session))))
+    (monke-ui-get-or-create-buffer session)))
 
 (defun monke-auth--render-request-banner (session tool-call options)
   "Render an inline authorization banner for SESSION.
