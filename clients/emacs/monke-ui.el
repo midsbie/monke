@@ -482,6 +482,41 @@ Returns TEXT with any font-lock (face) properties applied."
 
 ;;; Major mode
 
+(defun monke-ui--in-input-area-p ()
+  "Return non-nil when point is in the editable input area."
+  (and monke-ui--input-start
+       (>= (point) monke-ui--input-start)))
+
+(defun monke-session-self-insert (n)
+  "Insert the typed character in the input area.
+
+When point is outside the editable input area, move it there
+before inserting so that transcript content remains immutable."
+  (interactive "p")
+  (when (derived-mode-p 'monke-session-mode)
+    (unless (monke-ui--in-input-area-p)
+      (monke-ui-goto-input)))
+  (self-insert-command n))
+
+(defun monke-session-yank (arg)
+  "Yank into the input area.
+
+When point is outside the editable input area, move it there
+before yanking so that transcript content remains immutable."
+  (interactive "P")
+  (when (derived-mode-p 'monke-session-mode)
+    (unless (monke-ui--in-input-area-p)
+      (monke-ui-goto-input)))
+  (yank arg))
+
+(defun monke-session-yank-pop (arg)
+  "Cycle yanked text inside the input area."
+  (interactive "p")
+  (when (derived-mode-p 'monke-session-mode)
+    (unless (monke-ui--in-input-area-p)
+      (user-error "Yank-pop is only available in the input area")))
+  (yank-pop arg))
+
 (defun monke-ui-goto-input ()
   "Move point to the end of the editable input area."
   (interactive)
@@ -517,6 +552,9 @@ Returns TEXT with any font-lock (face) properties applied."
     (define-key map (kbd "C-c C-q") 'monke-ui-quit)
     (define-key map (kbd "C-c C-j") 'monke-ui-goto-input)
     (define-key map (kbd "RET") 'monke-ui-newline-or-goto-input)
+    (define-key map [remap self-insert-command] #'monke-session-self-insert)
+    (define-key map [remap yank] #'monke-session-yank)
+    (define-key map [remap yank-pop] #'monke-session-yank-pop)
     map)
   "Keymap for `monke-session-mode'.")
 
