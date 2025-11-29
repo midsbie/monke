@@ -229,6 +229,19 @@ recreated and has not yet been re-registered as Monke-managed."
       (select-window origin)
       t)))
 
+(defun monke-posframe--hide-and-remember (session)
+  "Mark SESSION as explicitly user-hidden and hide its posframe.
+
+This records the user-hidden state, hides the posframe for
+SESSION, and restores focus to its origin window, if still live."
+  (let ((id (oref session id)))
+    ;; User explicitly hid the panel: remember this so that subsequent
+    ;; automatic displays fall back to the standard window-based UI
+    ;; until toggled again.
+    (puthash id t monke-posframe--session-user-hidden)
+    (when (monke-posframe-hide-session session)
+      (monke-posframe--restore-origin-focus session))))
+
 (defun monke-posframe--origin-buffer-kill-hook ()
   "Hide any posframe associated with this buffer's Monke session.
 
@@ -362,27 +375,11 @@ and restore focus to the origin window if visible."
       (cond
        ;; In a session buffer, only allow hiding an already-visible posframe.
        ((and buffer-session visible)
-        (let ((origin (gethash id monke-posframe--session-origins)))
-          ;; User explicitly hid the panel: remember this so that
-          ;; subsequent automatic displays fall back to the standard
-          ;; window-based UI until toggled again.
-          (puthash id t monke-posframe--session-user-hidden)
-          (when (monke-posframe-hide-session session)
-            (when (window-live-p origin)
-              (select-frame-set-input-focus (window-frame origin))
-              (select-window origin)))))
+        (monke-posframe--hide-and-remember session))
        (buffer-session
         (user-error "Posframe UI can only be shown from the source buffer"))
        (visible
-        (let ((origin (gethash id monke-posframe--session-origins)))
-          ;; User explicitly hid the panel: remember this so that
-          ;; subsequent automatic displays fall back to the standard
-          ;; window-based UI until toggled again.
-          (puthash id t monke-posframe--session-user-hidden)
-          (when (monke-posframe-hide-session session)
-            (when (window-live-p origin)
-              (select-frame-set-input-focus (window-frame origin))
-              (select-window origin)))))
+        (monke-posframe--hide-and-remember session))
        (t
         ;; User explicitly wants the panel visible again; clear the
         ;; user-hidden flag and show the posframe.
