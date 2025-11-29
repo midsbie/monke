@@ -150,13 +150,14 @@ instead of signaling an error."
       (funcall monke-session-display-function session))
     buffer))
 
-(defun monke--open-buffer-session (file)
-  "Open or create the buffer-associated session for FILE.
+(defun monke--ensure-buffer-session-for-file (file &optional make-active)
+  "Ensure a buffer-associated session for FILE in the current buffer.
 
-FILE should be the absolute path of the file to associate with the
-session for the current buffer.  Signals an error when FILE is nil.
-Display the session's transcript buffer and move point to the input
-area, registering the current buffer as the session's source buffer."
+When FILE is nil, signal a user-facing error.  Registers the
+current buffer as a managed buffer for the session's project.  When
+optional MAKE-ACTIVE is non-nil, also record the session as
+`monke--active-session'.  Return the ensured `monke-session'
+instance."
   (unless file
     (user-error "Current buffer is not visiting a file"))
   (let* ((project-root (monke--current-project-root))
@@ -165,8 +166,20 @@ area, registering the current buffer as the session's source buffer."
                    monke--connection project-root file cwd (current-buffer))))
     ;; Ensure the source buffer participates in project lifetime tracking.
     (monke-session-register-managed-buffer session (current-buffer))
+    (when make-active
+      (setq monke--active-session session))
+    session))
+
+(defun monke--open-buffer-session (file)
+  "Open or create the buffer-associated session for FILE.
+
+FILE should be the absolute path of the file to associate with the
+session for the current buffer.  Signals an error when FILE is nil.
+Display the session's transcript buffer and move point to the input
+area, registering the current buffer as the session's source buffer."
+  (let ((session (monke--ensure-buffer-session-for-file file)))
     (monke-with-visible-session-buffer session
-      (monke-ui-goto-input))))
+                                       (monke-ui-goto-input))))
 
 (defun monke--session-for-current-context ()
   "Return the monke-session attached to the current buffer, or nil.
@@ -329,7 +342,7 @@ and shows its transcript buffer in the same window layout."
               (when (window-live-p win)
                 (set-window-buffer win new-buffer)))
           (funcall monke-session-display-function new-session))
-    (message "Session restarted: %s" (oref new-session id))))))
+        (message "Session restarted: %s" (oref new-session id))))))
 
 ;;; Public API - Turn execution
 
@@ -345,7 +358,7 @@ Display its transcript buffer and move point to the input area."
                    monke--connection project-root cwd)))
     (setq monke--active-session session)
     (monke-with-visible-session-buffer session
-      (monke-ui-goto-input))))
+                                       (monke-ui-goto-input))))
 
 ;;;###autoload
 (defun monke-session-open ()
@@ -367,7 +380,7 @@ buffers, signal an error and suggest using
      ;; buffer-associated source buffer), reuse that session and focus input.
      (session
       (monke-with-visible-session-buffer session
-        (monke-ui-goto-input)))
+                                         (monke-ui-goto-input)))
      ;; In a file-visiting buffer without an attached session, ensure a
      ;; buffer-associated session for that file.
      (file
@@ -390,22 +403,15 @@ current buffer is not visiting a file, signal an error."
   (unless (use-region-p)
     (user-error "No active region"))
   (monke--require-connection)
-  (let* ((file (monke--current-file-path)))
-    (unless file
-      (user-error "Current buffer is not visiting a file"))
-    (let* ((project-root (monke--current-project-root))
-           (cwd project-root)
-           (region-text (buffer-substring-no-properties beg end))
-           (session (monke-session-ensure-buffer-session
-                     monke--connection project-root file cwd (current-buffer)))
-           (snippet (monke--build-region-snippet
-                     project-root file beg end region-text)))
-      ;; Ensure the source buffer participates in project lifetime tracking.
-      (monke-session-register-managed-buffer session (current-buffer))
-      (setq monke--active-session session)
-      (monke-with-visible-session-buffer session
-        (monke-ui-goto-input)
-        (insert snippet)))))
+  (let* ((file (monke--current-file-path))
+         (session (monke--ensure-buffer-session-for-file file t))
+         (project-root (monke--current-project-root))
+         (region-text (buffer-substring-no-properties beg end))
+         (snippet (monke--build-region-snippet
+                   project-root file beg end region-text)))
+    (monke-with-visible-session-buffer session
+                                       (monke-ui-goto-input)
+                                       (insert snippet))))
 
 ;;;###autoload
 (defun monke-turn-send ()
@@ -449,26 +455,26 @@ transcript, appends it as a user message, and starts a new turn."
   "Display the current connection and session status."
   (interactive)
   (monke--with-connection
-    (let* ((proto (monke-connection-protocol-version monke--connection))
-           (session (monke--session-for-current-context)))
-      (if (not session)
-          (message "Connected (protocol v%s), no session in current context" proto)
-        (message "Connected (protocol v%s), session: %s (kind: %s, project: %s, file: %s)"
-                 proto
-                 (oref session id)
-                 (oref session kind)
-                 (oref session project-root)
-                 (or (oref session file-path) "-"))))))
+   (let* ((proto (monke-connection-protocol-version monke--connection))
+          (session (monke--session-for-current-context)))
+     (if (not session)
+         (message "Connected (protocol v%s), no session in current context" proto)
+       (message "Connected (protocol v%s), session: %s (kind: %s, project: %s, file: %s)"
+                proto
+                (oref session id)
+                (oref session kind)
+                (oref session project-root)
+                (or (oref session file-path) "-"))))))
 
 ;;;###autoload
 (defun monke-show-capabilities ()
   "Display server capabilities."
   (interactive)
   (monke--with-connection
-    (let ((caps (monke-connection-capabilities monke--connection)))
-      (if caps
-          (message "Agent capabilities: %S" caps)
-        (message "No capabilities reported")))))
+   (let ((caps (monke-connection-capabilities monke--connection)))
+     (if caps
+         (message "Agent capabilities: %S" caps)
+       (message "No capabilities reported")))))
 
 ;;; Diagnostics
 
@@ -483,13 +489,13 @@ transcript, appends it as a user message, and starts a new turn."
   "Check if the monke daemon process is running."
   (interactive)
   (monke--with-connection
-    (let ((proc (jsonrpc--process monke--connection)))
-      (if (process-live-p proc)
-          (message "Process is running (PID: %s, status: %s)"
-                   (process-id proc)
-                   (process-status proc))
-        (message "Process is NOT running (status: %s)"
-                 (process-status proc))))))
+   (let ((proc (jsonrpc--process monke--connection)))
+     (if (process-live-p proc)
+         (message "Process is running (PID: %s, status: %s)"
+                  (process-id proc)
+                  (process-status proc))
+       (message "Process is NOT running (status: %s)"
+                (process-status proc))))))
 
 (provide 'monke)
 ;;; monke.el ends here
