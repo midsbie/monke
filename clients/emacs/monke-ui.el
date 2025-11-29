@@ -482,19 +482,6 @@ Returns TEXT with any font-lock (face) properties applied."
 
 ;;; Major mode
 
-(defun monke-ui--before-change (beg _end)
-  "Prevent edits outside the editable input area in session buffers.
-
-When `monke-ui--input-start' is non-nil, only allow user edits at
-or after that position.  Internal rendering code should bind
-`monke-ui--inhibit-protection' to non-nil while modifying the
-buffer."
-  (when (and (derived-mode-p 'monke-session-mode)
-             (not monke-ui--inhibit-protection)
-             monke-ui--input-start)
-    (when (< beg monke-ui--input-start)
-      (signal 'text-read-only nil))))
-
 (defun monke-ui-goto-input ()
   "Move point to the end of the editable input area."
   (interactive)
@@ -539,8 +526,7 @@ buffer."
 \\{monke-session-mode-map}"
   (setq-local buffer-read-only nil)
   (setq-local truncate-lines nil)
-  (setq-local word-wrap t)
-  (add-hook 'before-change-functions #'monke-ui--before-change nil t))
+  (setq-local word-wrap t))
 
 (defvar monke-session-hide-view-function nil
   "Optional function used by `monke-ui-quit' to hide the current view.
