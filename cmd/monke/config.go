@@ -4,15 +4,30 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/midsbie/monke/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
 func runConfigInit(_ context.Context, _ []string) error {
-	path := config.PathInDir(".")
+	// Use workspace path if specified, otherwise current directory
+	dir := "."
+	if options.workspacePath != "" {
+		dir = options.workspacePath
+	}
+
+	// Convert to absolute path for clear messaging
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("failed to resolve directory path: %w", err)
+	}
+
+	path := config.PathInDir(dir)
+	absPath := filepath.Join(absDir, config.ConfigFileName)
+
 	if _, err := os.Stat(path); err == nil {
-		fmt.Printf("Configuration file already exists at %s. Overwrite? (y/N) ", path)
+		fmt.Printf("Configuration file already exists: %s\nOverwrite? (y/N) ", absPath)
 		var response string
 		fmt.Scanln(&response)
 		if response != "y" && response != "Y" {
@@ -72,6 +87,6 @@ func runConfigInit(_ context.Context, _ []string) error {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 
-	fmt.Printf("Configuration file created at %s\n", path)
+	fmt.Printf("Configuration file created: %s\n", absPath)
 	return nil
 }
