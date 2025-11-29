@@ -2,75 +2,88 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
-	"io"
 	"os"
-	"time"
+
+	"github.com/alecthomas/kong"
 )
 
 // commandFunc is the signature for command handlers
 type commandFunc func(ctx context.Context) error
 
-// parseCommand parses os.Args and routes to the appropriate command handler
-func parseCommand(ctx context.Context) error {
-	if len(os.Args) < 2 {
-		return runDefault(ctx)
-	}
+// cliConfig describes the Monke CLI shape for Kong.
+type cliConfig struct {
+	LogPath        string `name:"log" help:"Path to log file; omit to disable logging."`
+	LogColorize    bool   `name:"log-colorize" help:"Colorize log output."`
+	AgentMaxRounds int    `name:"agent-max-rounds" help:"Maximum number of agent rounds." default:"50"`
+	AgentTimeout   int    `name:"agent-timeout" help:"Agent timeout in seconds." default:"1800"`
+	ModelName      string `name:"model" help:"Name of the model to use (overrides config default)."`
+	ConfigPath     string `name:"config" help:"Path to config file (default: $CWD/.monke.yaml)."`
+	WorkspacePath  string `name:"workspace" short:"w" help:"Workspace root directory (defaults to CWD)."`
 
-	subcommand := os.Args[1]
+	// Commands
+	TUI struct{} `cmd:"" help:"Run interactive TUI (default)."`
 
-	// Handle help flags before anything else
-	if subcommand == "-h" || subcommand == "--help" {
-		printUsage(os.Stdout)
-		return nil
-	}
+	Daemon struct{} `cmd:"" help:"Run as ACP stdio server."`
 
-	// Route to subcommand
-	switch subcommand {
-	case "version":
-		return runVersion(ctx)
-	case "daemon":
-		return runDaemon(ctx, os.Args[2:])
-	case "config":
-		return runConfig(ctx, os.Args[2:])
-	default:
-		// If it starts with "-", treat as flag for default command
-		if len(subcommand) > 0 && subcommand[0] == '-' {
-			return runDefault(ctx)
-		}
-		// Unknown subcommand
-		return fmt.Errorf("unknown command %q\nRun 'monke --help' for usage.", subcommand)
-	}
+	Config struct {
+		Init struct{} `cmd:"" help:"Create a new configuration file."`
+	} `cmd:"" help:"Manage configuration."`
+
+	Version struct{} `cmd:"" help:"Print version information."`
 }
 
-// parseGlobalFlags parses global flags that apply to all commands
-func parseGlobalFlags(fs *flag.FlagSet, args []string) error {
-	fs.StringVar(&options.logPath, "log", "", "Path to log file; omit to disable logging")
-	fs.BoolVar(&options.logColorize, "log-colorize", false, "Colorize log output")
-	fs.IntVar(&options.agentMaxRounds, "agent-max-rounds", 50, "Maximum number of agent rounds")
-	fs.IntVar(&options.agentTimeout, "agent-timeout", int((30 * time.Minute).Seconds()), "Agent timeout in seconds")
-	fs.StringVar(&options.modelName, "model", "", "Name of the model to use (overrides config default)")
-	fs.StringVar(&options.configPath, "config", "", "Path to config file (default: $CWD/.monke.yaml)")
-	fs.StringVar(&options.workspacePath, "workspace", "", "Workspace root directory (defaults to CWD)")
-	fs.StringVar(&options.workspacePath, "w", "", "Workspace root directory (shorthand)")
+// parseCommand parses os.Args and routes to the appropriate command handler
+func parseCommand(ctx context.Context) error {
+	var cli cliConfig
 
-	return fs.Parse(args)
+	parser, err := kong.New(&cli,
+		kong.Name("monke"),
+		kong.Description("Monke is a code agent that assists with programming queries."),
+	)
+	if err != nil {
+		return err
+	}
+
+	kctx, err := parser.Parse(os.Args[1:])
+	if err != nil {
+		return err
+	}
+
+	// Propagate parsed globals into the existing options struct used by
+	// runPreCommand and the rest of the application.
+	options.logPath = cli.LogPath
+	options.logColorize = cli.LogColorize
+	options.agentMaxRounds = cli.AgentMaxRounds
+	options.agentTimeout = cli.AgentTimeout
+	options.modelName = cli.ModelName
+	options.configPath = cli.ConfigPath
+	options.workspacePath = cli.WorkspacePath
+
+	switch kctx.Command() {
+	case "version":
+		// Version does not need pre-command setup.
+		return runVersion(ctx)
+	case "daemon":
+		if err := runPreCommand(); err != nil {
+			return err
+		}
+		return runDaemonMode(ctx)
+	case "config init":
+		// Config init uses options.workspacePath; no additional setup.
+		return runConfigInit(ctx, nil)
+	default:
+		// Default command: run the TUI. This covers both the bare
+		// `monke` invocation and `monke` with only global flags.
+		if err := runPreCommand(); err != nil {
+			return err
+		}
+		return runTUI(ctx)
+	}
 }
 
 // runDefault runs the default command (TUI)
 func runDefault(ctx context.Context) error {
-	fs := flag.NewFlagSet("monke", flag.ContinueOnError)
-	fs.Usage = func() { printUsage(fs.Output()) }
-
-	if err := parseGlobalFlags(fs, os.Args[1:]); err != nil {
-		if err == flag.ErrHelp {
-			return nil
-		}
-		return err
-	}
-
-	// Run pre-command setup
 	if err := runPreCommand(); err != nil {
 		return err
 	}
@@ -83,100 +96,4 @@ func runVersion(ctx context.Context) error {
 	// Version command doesn't need global flags or pre-command setup
 	fmt.Printf("monke version %s (commit %s)\n", version, commit)
 	return nil
-}
-
-// runDaemon runs the daemon mode with args
-func runDaemon(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
-	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: monke daemon [flags]\n\n")
-		fmt.Fprintf(fs.Output(), "Run as ACP stdio server.\n")
-		fmt.Fprintf(fs.Output(), "Start monke in daemon mode, accepting ACP protocol over stdin/stdout for external clients.\n\n")
-		fmt.Fprintf(fs.Output(), "Global Flags:\n")
-		printGlobalFlags(fs.Output())
-	}
-
-	if err := parseGlobalFlags(fs, args); err != nil {
-		if err == flag.ErrHelp {
-			return nil
-		}
-		return err
-	}
-
-	if err := runPreCommand(); err != nil {
-		return err
-	}
-
-	return runDaemonMode(ctx)
-}
-
-// runConfig handles the config subcommand
-func runConfig(ctx context.Context, args []string) error {
-	// Parse global flags first
-	fs := flag.NewFlagSet("config", flag.ContinueOnError)
-	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: monke config <subcommand> [flags]\n\n")
-		fmt.Fprintf(fs.Output(), "Manage configuration.\n\n")
-		fmt.Fprintf(fs.Output(), "Available subcommands:\n")
-		fmt.Fprintf(fs.Output(), "  init    Create a new configuration file\n\n")
-		fmt.Fprintf(fs.Output(), "Global Flags:\n")
-		printGlobalFlags(fs.Output())
-	}
-
-	if err := parseGlobalFlags(fs, args); err != nil {
-		if err == flag.ErrHelp {
-			return nil
-		}
-		return err
-	}
-
-	// Get remaining args after flag parsing
-	remainingArgs := fs.Args()
-
-	if len(remainingArgs) == 0 {
-		fmt.Fprintf(os.Stderr, "Error: config subcommand required\n\n")
-		fmt.Fprintf(os.Stderr, "Usage: monke config <subcommand> [flags]\n\n")
-		fmt.Fprintf(os.Stderr, "Available subcommands:\n")
-		fmt.Fprintf(os.Stderr, "  init    Create a new configuration file\n")
-		return fmt.Errorf("config subcommand required")
-	}
-
-	subcommand := remainingArgs[0]
-	subcommandArgs := []string{}
-	if len(remainingArgs) > 1 {
-		subcommandArgs = remainingArgs[1:]
-	}
-
-	switch subcommand {
-	case "init":
-		return runConfigInit(ctx, subcommandArgs)
-	default:
-		return fmt.Errorf("unknown config subcommand %q\nRun 'monke config --help' for usage.", subcommand)
-	}
-}
-
-// printUsage prints the main usage information
-func printUsage(w io.Writer) {
-	fmt.Fprintf(w, "Monke is a code agent that assists with programming queries\n\n")
-	fmt.Fprintf(w, "Usage:\n")
-	fmt.Fprintf(w, "  monke [flags]\n")
-	fmt.Fprintf(w, "  monke [command]\n\n")
-	fmt.Fprintf(w, "Available Commands:\n")
-	fmt.Fprintf(w, "  config      Manage configuration\n")
-	fmt.Fprintf(w, "  daemon      Run as ACP stdio server\n")
-	fmt.Fprintf(w, "  version     Print version information\n\n")
-	fmt.Fprintf(w, "Flags:\n")
-	printGlobalFlags(w)
-	fmt.Fprintf(w, "\nUse \"monke [command] --help\" for more information about a command.\n")
-}
-
-// printGlobalFlags prints the global flags
-func printGlobalFlags(w io.Writer) {
-	fmt.Fprintf(w, "      --agent-max-rounds int   Maximum number of agent rounds (default 50)\n")
-	fmt.Fprintf(w, "      --agent-timeout int      Agent timeout in seconds (default 1800)\n")
-	fmt.Fprintf(w, "      --config string          Path to config file (default: $CWD/.monke.yaml)\n")
-	fmt.Fprintf(w, "      --log string             Path to log file; omit to disable logging\n")
-	fmt.Fprintf(w, "      --log-colorize           Colorize log output\n")
-	fmt.Fprintf(w, "      --model string           Name of the model to use (overrides config default)\n")
-	fmt.Fprintf(w, "  -w, --workspace string       Workspace root directory (defaults to CWD)\n")
 }

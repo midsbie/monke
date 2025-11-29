@@ -3,6 +3,7 @@ module github.com/midsbie/monke
 go 1.24.6
 
 require (
+	github.com/alecthomas/kong v1.13.0
 	github.com/atotto/clipboard v0.1.4
 	github.com/charmbracelet/bubbles v0.21.0
 	github.com/charmbracelet/bubbletea v1.3.10
