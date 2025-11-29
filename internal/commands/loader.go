@@ -3,11 +3,15 @@ package commands
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 
-	"github.com/midsbie/monke/internal/workspace"
 	"gopkg.in/yaml.v3"
+
+	"github.com/midsbie/monke/internal/config"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 // CustomCommand represents a user-defined command loaded from .monke/commands/
@@ -24,22 +28,99 @@ type frontMatter struct {
 	Aliases     []string `yaml:"aliases"`
 }
 
-// LoadCustomCommands loads all custom commands from .monke/commands/ in the workspace.
-// Returns empty slice if directory doesn't exist or on error.
+// userCommandsDirOverride is used in tests to override the global commands directory.
+var userCommandsDirOverride string
+
+// LoadCustomCommands loads all custom commands from the workspace (.monke/commands/)
+// and from the user config directory (~/.config/monke/commands).
+// Workspace commands take precedence over global ones. Conflicts are resolved
+// at the command name and alias level with warnings logged for any skips.
 func LoadCustomCommands(ws *workspace.Workspace) ([]CustomCommand, error) {
 	if ws == nil {
 		return nil, nil
 	}
 
-	// Look for .monke/commands/ directory in workspace root
+	seenNames := make(map[string]string)
+	seenAliases := make(map[string]string)
+
+	workspaceCommands := loadWorkspaceCommands(ws, seenNames, seenAliases)
+	globalCommands := loadGlobalCommands(seenNames, seenAliases)
+
+	all := append(workspaceCommands, globalCommands...)
+	return all, nil
+}
+
+// loadWorkspaceCommands loads commands from the workspace .monke/commands directory
+// and records their names and aliases as coming from the workspace.
+func loadWorkspaceCommands(ws *workspace.Workspace, seenNames, seenAliases map[string]string) []CustomCommand {
 	commandsPath, err := ws.JoinRel(".monke", "commands")
 	if err != nil {
-		return nil, nil // Invalid path, skip
+		return nil // Invalid path, skip
 	}
 
-	entries, err := os.ReadDir(commandsPath.Abs())
+	cmds := loadCustomCommandsFromDir(commandsPath.Abs())
+	for _, cmd := range cmds {
+		seenNames[cmd.Name] = "workspace:" + cmd.Name
+		for _, alias := range cmd.Aliases {
+			seenAliases[alias] = "workspace:" + cmd.Name
+		}
+	}
+	return cmds
+}
+
+// loadGlobalCommands loads commands from the global user config directory and
+// applies granular conflict resolution against the provided seenNames/seenAliases maps.
+func loadGlobalCommands(seenNames, seenAliases map[string]string) []CustomCommand {
+	dir, err := userCommandsDir()
 	if err != nil {
-		return nil, nil // Directory doesn't exist, skip
+		slog.Warn("Failed to determine user commands directory; skipping global custom commands", "error", err)
+		return nil
+	}
+
+	raw := loadCustomCommandsFromDir(dir)
+	if len(raw) == 0 {
+		return nil
+	}
+
+	var result []CustomCommand
+	for _, cmd := range raw {
+		// Name conflict: skip entire global command
+		if source, exists := seenNames[cmd.Name]; exists {
+			slog.Warn("Skipping global custom command due to name conflict",
+				"command", cmd.Name,
+				"conflicts_with", source)
+			continue
+		}
+
+		// Alias conflicts: skip only conflicting aliases
+		validAliases := make([]string, 0, len(cmd.Aliases))
+		for _, alias := range cmd.Aliases {
+			if source, exists := seenAliases[alias]; exists {
+				slog.Warn("Skipping alias for global custom command due to conflict",
+					"command", cmd.Name,
+					"alias", alias,
+					"conflicts_with", source)
+				continue
+			}
+			validAliases = append(validAliases, alias)
+			seenAliases[alias] = "global:" + cmd.Name
+		}
+
+		cmd.Aliases = validAliases
+		result = append(result, cmd)
+		seenNames[cmd.Name] = "global:" + cmd.Name
+	}
+
+	return result
+}
+
+// loadCustomCommandsFromDir scans a directory for markdown command files and
+// returns parsed CustomCommand entries. It returns an empty slice if the
+// directory does not exist or cannot be read.
+func loadCustomCommandsFromDir(dir string) []CustomCommand {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil // Directory doesn't exist or is unreadable; skip
 	}
 
 	var commands []CustomCommand
@@ -55,13 +136,9 @@ func LoadCustomCommands(ws *workspace.Workspace) ([]CustomCommand, error) {
 
 		// Command name is filename without .md extension
 		name := strings.TrimSuffix(entry.Name(), ".md")
+		filePath := filepath.Join(dir, entry.Name())
 
-		filePath, err := commandsPath.Join(entry.Name())
-		if err != nil {
-			continue
-		}
-
-		cmd, err := parseCommandFile(name, filePath.Abs())
+		cmd, err := parseCommandFile(name, filePath)
 		if err != nil {
 			continue // Skip malformed files
 		}
@@ -69,7 +146,21 @@ func LoadCustomCommands(ws *workspace.Workspace) ([]CustomCommand, error) {
 		commands = append(commands, cmd)
 	}
 
-	return commands, nil
+	return commands
+}
+
+// userCommandsDir returns the platform-specific user commands directory path.
+// By default, this is $XDG_CONFIG_HOME/monke/commands or the OS equivalent.
+func userCommandsDir() (string, error) {
+	if userCommandsDirOverride != "" {
+		return userCommandsDirOverride, nil
+	}
+
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("get user config dir: %w", err)
+	}
+	return filepath.Join(configDir, config.ConfigDirName, "commands"), nil
 }
 
 // parseCommandFile parses a single command markdown file with YAML front matter.

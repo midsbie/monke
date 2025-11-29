@@ -10,6 +10,11 @@ import (
 
 func TestLoadCustomCommands(t *testing.T) {
 	tmpDir := t.TempDir()
+
+	// Ensure global commands do not affect this workspace-only test
+	userCommandsDirOverride = filepath.Join(tmpDir, "no-global-commands")
+	defer func() { userCommandsDirOverride = "" }()
+
 	ws, err := workspace.New(tmpDir)
 	if err != nil {
 		t.Fatalf("failed to create workspace: %v", err)
@@ -66,8 +71,226 @@ Please generate a conventional commit message for the current changes.`
 	}
 }
 
+func TestLoadCustomCommands_GlobalOnly(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Workspace with no .monke/commands directory
+	ws, err := workspace.New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create workspace: %v", err)
+	}
+
+	// Global commands directory override
+	globalDir := filepath.Join(tmpDir, "global-commands")
+	if err := os.MkdirAll(globalDir, 0o755); err != nil {
+		t.Fatalf("failed to create global commands directory: %v", err)
+	}
+
+	userCommandsDirOverride = globalDir
+	defer func() { userCommandsDirOverride = "" }()
+
+	// Create a global command file
+	cmdFile := filepath.Join(globalDir, "review.md")
+	cmdContent := `---
+description: Global review command
+aliases: [r]
+---
+Please review the current changes.`
+
+	if err := os.WriteFile(cmdFile, []byte(cmdContent), 0o644); err != nil {
+		t.Fatalf("failed to write global command file: %v", err)
+	}
+
+	commands, err := LoadCustomCommands(ws)
+	if err != nil {
+		t.Fatalf("LoadCustomCommands failed: %v", err)
+	}
+
+	if len(commands) != 1 {
+		t.Fatalf("expected 1 command, got %d", len(commands))
+	}
+
+	cmd := commands[0]
+	if cmd.Name != "review" {
+		t.Errorf("expected name 'review', got %q", cmd.Name)
+	}
+	if cmd.Description != "Global review command" {
+		t.Errorf("expected description 'Global review command', got %q", cmd.Description)
+	}
+	if len(cmd.Aliases) != 1 || cmd.Aliases[0] != "r" {
+		t.Errorf("expected aliases [r], got %v", cmd.Aliases)
+	}
+}
+
+func TestLoadCustomCommands_WorkspaceOverridesGlobalByName(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	ws, err := workspace.New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create workspace: %v", err)
+	}
+
+	// Workspace command
+	workspaceDir := filepath.Join(tmpDir, ".monke", "commands")
+	if err := os.MkdirAll(workspaceDir, 0o755); err != nil {
+		t.Fatalf("failed to create workspace commands directory: %v", err)
+	}
+
+	workspaceCmdFile := filepath.Join(workspaceDir, "commit.md")
+	workspaceContent := `---
+description: Workspace commit
+aliases: [c, ci]
+---
+Workspace commit prompt.`
+	if err := os.WriteFile(workspaceCmdFile, []byte(workspaceContent), 0o644); err != nil {
+		t.Fatalf("failed to write workspace command file: %v", err)
+	}
+
+	// Global command with same name
+	globalDir := filepath.Join(tmpDir, "global-commands")
+	if err := os.MkdirAll(globalDir, 0o755); err != nil {
+		t.Fatalf("failed to create global commands directory: %v", err)
+	}
+
+	userCommandsDirOverride = globalDir
+	defer func() { userCommandsDirOverride = "" }()
+
+	globalCmdFile := filepath.Join(globalDir, "commit.md")
+	globalContent := `---
+description: Global commit
+aliases: [gc]
+---
+Global commit prompt.`
+	if err := os.WriteFile(globalCmdFile, []byte(globalContent), 0o644); err != nil {
+		t.Fatalf("failed to write global command file: %v", err)
+	}
+
+	commands, err := LoadCustomCommands(ws)
+	if err != nil {
+		t.Fatalf("LoadCustomCommands failed: %v", err)
+	}
+
+	if len(commands) != 1 {
+		t.Fatalf("expected 1 command (workspace should override global by name), got %d", len(commands))
+	}
+
+	cmd := commands[0]
+	if cmd.Name != "commit" {
+		t.Errorf("expected name 'commit', got %q", cmd.Name)
+	}
+	if cmd.Description != "Workspace commit" {
+		t.Errorf("expected description 'Workspace commit', got %q", cmd.Description)
+	}
+	if len(cmd.Aliases) != 2 || cmd.Aliases[0] != "c" || cmd.Aliases[1] != "ci" {
+		t.Errorf("expected workspace aliases [c, ci], got %v", cmd.Aliases)
+	}
+}
+
+func TestLoadCustomCommands_GlobalAliasConflictSkipsAliasOnly(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	ws, err := workspace.New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create workspace: %v", err)
+	}
+
+	// Workspace command with aliases [c, ci]
+	workspaceDir := filepath.Join(tmpDir, ".monke", "commands")
+	if err := os.MkdirAll(workspaceDir, 0o755); err != nil {
+		t.Fatalf("failed to create workspace commands directory: %v", err)
+	}
+
+	workspaceCmdFile := filepath.Join(workspaceDir, "commit.md")
+	workspaceContent := `---
+description: Workspace commit
+aliases: [c, ci]
+---
+Workspace commit prompt.`
+	if err := os.WriteFile(workspaceCmdFile, []byte(workspaceContent), 0o644); err != nil {
+		t.Fatalf("failed to write workspace command file: %v", err)
+	}
+
+	// Global command with partially conflicting aliases [c, r]
+	globalDir := filepath.Join(tmpDir, "global-commands")
+	if err := os.MkdirAll(globalDir, 0o755); err != nil {
+		t.Fatalf("failed to create global commands directory: %v", err)
+	}
+
+	userCommandsDirOverride = globalDir
+	defer func() { userCommandsDirOverride = "" }()
+
+	globalCmdFile := filepath.Join(globalDir, "review.md")
+	globalContent := `---
+description: Global review
+aliases: [c, r]
+---
+Global review prompt.`
+	if err := os.WriteFile(globalCmdFile, []byte(globalContent), 0o644); err != nil {
+		t.Fatalf("failed to write global command file: %v", err)
+	}
+
+	commands, err := LoadCustomCommands(ws)
+	if err != nil {
+		t.Fatalf("LoadCustomCommands failed: %v", err)
+	}
+
+	if len(commands) != 2 {
+		t.Fatalf("expected 2 commands (workspace + global), got %d", len(commands))
+	}
+
+	var workspaceCmd, globalCmd *CustomCommand
+	for i := range commands {
+		cmd := &commands[i]
+		switch cmd.Name {
+		case "commit":
+			workspaceCmd = cmd
+		case "review":
+			globalCmd = cmd
+		}
+	}
+
+	if workspaceCmd == nil || globalCmd == nil {
+		t.Fatalf("expected both 'commit' and 'review' commands, got %v", commands)
+	}
+
+	if len(workspaceCmd.Aliases) != 2 || workspaceCmd.Aliases[0] != "c" || workspaceCmd.Aliases[1] != "ci" {
+		t.Errorf("expected workspace aliases [c, ci], got %v", workspaceCmd.Aliases)
+	}
+
+	if len(globalCmd.Aliases) != 1 || globalCmd.Aliases[0] != "r" {
+		t.Errorf("expected global aliases [r] after conflict filtering, got %v", globalCmd.Aliases)
+	}
+}
+
+func TestLoadCustomCommands_NoGlobalDirNoError(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	ws, err := workspace.New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create workspace: %v", err)
+	}
+
+	// Override global commands dir to a non-existent path
+	userCommandsDirOverride = filepath.Join(tmpDir, "does-not-exist")
+	defer func() { userCommandsDirOverride = "" }()
+
+	commands, err := LoadCustomCommands(ws)
+	if err != nil {
+		t.Fatalf("LoadCustomCommands should not error when global directory doesn't exist: %v", err)
+	}
+
+	if len(commands) != 0 {
+		t.Errorf("expected 0 commands when both workspace and global directories don't exist, got %d", len(commands))
+	}
+}
+
 func TestLoadCustomCommandsNoDirectory(t *testing.T) {
 	tmpDir := t.TempDir()
+
+	// Ensure global commands do not affect this workspace-only test
+	userCommandsDirOverride = filepath.Join(tmpDir, "no-global-commands")
+	defer func() { userCommandsDirOverride = "" }()
+
 	ws, err := workspace.New(tmpDir)
 	if err != nil {
 		t.Fatalf("failed to create workspace: %v", err)
@@ -97,6 +320,11 @@ func TestLoadCustomCommandsNilWorkspace(t *testing.T) {
 
 func TestLoadCustomCommandsIgnoresNonMarkdown(t *testing.T) {
 	tmpDir := t.TempDir()
+
+	// Ensure global commands do not affect this workspace-only test
+	userCommandsDirOverride = filepath.Join(tmpDir, "no-global-commands")
+	defer func() { userCommandsDirOverride = "" }()
+
 	ws, err := workspace.New(tmpDir)
 	if err != nil {
 		t.Fatalf("failed to create workspace: %v", err)
