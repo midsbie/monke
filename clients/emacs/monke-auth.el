@@ -77,23 +77,30 @@ value is a list of simplified plists, each containing at least
                       :optionId option-id)
                 normalized))))))
 
+(defconst monke-auth--permission-kinds
+  '((allow-once "allow_once" "allow once for this call")
+    (allow-always "allow_always" "allow and remember for future calls")
+    (reject-once "reject_once" "deny this call")
+    (reject-always "reject_always" "deny and remember for future calls"))
+  "Permission kinds supported by Monke authorization.
+
+Each entry is of the form (SYMBOL STRING DESCRIPTION).  SYMBOL is
+an internal identifier, STRING is the wire-level `:kind' value,
+and DESCRIPTION is a short user-facing explanation.")
+
 (defun monke-auth--kind-symbol (kind)
-  "Return an internal symbol for permission KIND string."
-  (pcase kind
-    ("allow_once" 'allow-once)
-    ("allow_always" 'allow-always)
-    ("reject_once" 'reject-once)
-    ("reject_always" 'reject-always)
-    (_ nil)))
+  "Return an internal symbol for permission KIND string.
+
+KIND is the wire-level `:kind' string from the server."
+  (cl-some (lambda (entry)
+             (when (string= kind (nth 1 entry))
+               (car entry)))
+           monke-auth--permission-kinds))
 
 (defun monke-auth--kind-description (kind-symbol)
   "Return a human-readable description for KIND-SYMBOL."
-  (pcase kind-symbol
-    ('allow-once "allow once for this call")
-    ('allow-always "allow and remember for future calls")
-    ('reject-once "deny this call")
-    ('reject-always "deny and remember for future calls")
-    (_ "permission option")))
+  (or (nth 2 (assq kind-symbol monke-auth--permission-kinds))
+      "permission option"))
 
 (defun monke-auth--tool-label (tool-call)
   "Return a short label describing TOOL-CALL."
