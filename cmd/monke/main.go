@@ -44,10 +44,7 @@ func main() {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 
-	tm := transcript.NewTranscriptModel()
-	sb := NewSessionBus()
-	app := NewApp(tm, sb)
-	if err := run(ctx, app); err != nil {
+	if err := run(ctx); err != nil {
 		if errors.Is(err, ErrQuit) || errors.Is(err, ErrTerminated) {
 			fmt.Println("Goodbye!")
 			return
@@ -58,7 +55,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, app *App) error {
+func run(ctx context.Context) error {
 	rootCmd := &cobra.Command{
 		Use:               "monke",
 		Short:             "A code agent that helps with programming tasks",
@@ -77,7 +74,10 @@ func run(ctx context.Context, app *App) error {
 				return fmt.Errorf("Failed to initialize session runtime: %w", err)
 			}
 
-			return app.Run(ctx, rt)
+			tm := transcript.NewTranscriptModel()
+			sb := NewSessionBus()
+			app := NewApp(rt, ws, tm, sb)
+			return app.Run(ctx)
 		},
 	}
 

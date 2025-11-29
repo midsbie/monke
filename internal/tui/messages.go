@@ -22,7 +22,7 @@ type (
 	EndTurnMsg    struct{}
 
 	// Turn duration tracking
-	TickDurationMsg struct{}
+	TickDurationMsg    struct{}
 	SetTurnDurationMsg struct {
 		Duration time.Duration
 		Active   bool

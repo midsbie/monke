@@ -85,21 +85,23 @@ type App struct {
 
 	mu             sync.RWMutex
 	sessionRuntime SessionRuntime
+	workspace      *workspace.Workspace
 }
 
-func NewApp(tm TranscriptModel, sb SessionBusReaderWriter) *App {
+func NewApp(rt SessionRuntime, ws *workspace.Workspace, tm TranscriptModel, sb SessionBusReaderWriter) *App {
 	return &App{
-		transcript: tm,
-		sessionBus: sb,
+		sessionRuntime: rt,
+		workspace:      ws,
+		transcript:     tm,
+		sessionBus:     sb,
 	}
 }
 
-func (app *App) Run(parent context.Context, rt SessionRuntime) (err error) {
+func (app *App) Run(parent context.Context) (err error) {
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 
 	app.cancel = cancel
-	app.sessionRuntime = rt
 	defer app.sessionRuntime.Close()
 
 	history := tui.NewMemoryHistory()
@@ -113,10 +115,12 @@ func (app *App) Run(parent context.Context, rt SessionRuntime) (err error) {
 	}
 
 	deps := commands.Deps{
-		Prompts: promptLoader,
-		Bus:     app.sessionBus,
-		OnQuit:  app.handleQuit,
-		OnClear: func(ctx context.Context) error { return app.handleClear(ctx, ui) },
+		Prompts:           promptLoader,
+		Bus:               app.sessionBus,
+		Workspace:         app.workspace,
+		OnQuit:            app.handleQuit,
+		OnClear:           func(ctx context.Context) error { return app.handleClear(ctx, ui) },
+		OnWorkspaceChange: func(ctx context.Context, path string) error { return app.handleWorkspaceChange(ctx, ui, path) },
 	}
 	router := commands.NewRouter(deps)
 	go app.processIntents(ctx, ui, router)
@@ -246,6 +250,36 @@ func (app *App) quit() {
 }
 
 func (app *App) handleClear(ctx context.Context, ui *tui.AppUI) error {
+	return app.newSession(ctx, ui)
+}
+
+func (app *App) handleWorkspaceChange(ctx context.Context, ui *tui.AppUI, newPath string) error {
+	// Create new workspace
+	newWs, err := workspace.New(newPath)
+	if err != nil {
+		return fmt.Errorf("failed to create workspace: %w", err)
+	}
+
+	// Create new sessionruntime with the new workspace
+	newRt, err := sessionruntime.NewRuntime(ctx, newWs, newDaemon, newClientConnection)
+	if err != nil {
+		return fmt.Errorf("failed to create session runtime: %w", err)
+	}
+
+	// Close old sessionruntime
+	app.mu.Lock()
+	oldRt := app.sessionRuntime
+	app.sessionRuntime = newRt
+	app.workspace = newWs
+	app.mu.Unlock()
+
+	if oldRt != nil {
+		oldRt.Close()
+	}
+
+	slog.Info("Workspace changed", "workspace.root", newWs.Root().Abs())
+
+	// Start new session
 	return app.newSession(ctx, ui)
 }
 

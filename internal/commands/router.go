@@ -7,16 +7,19 @@ import (
 
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/prompts"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 // Publisher is a minimal event publisher dependency for commands.
 type Publisher interface{ Publish(ev events.Event) error }
 
 type Deps struct {
-	Prompts *prompts.Loader
-	Bus     Publisher
-	OnQuit  func()
-	OnClear func(context.Context) error
+	Prompts           *prompts.Loader
+	Bus               Publisher
+	Workspace         *workspace.Workspace
+	OnQuit            func()
+	OnClear           func(context.Context) error
+	OnWorkspaceChange func(context.Context, string) error
 }
 
 type Handler func(ctx context.Context, args []string, d Deps) error
@@ -37,6 +40,8 @@ func NewRouter(d Deps) *Router {
 	r.register("clear", Clear)
 	r.alias("new", "clear")
 	r.alias("reset", "clear")
+	r.register("workspace", Workspace)
+	r.alias("ws", "workspace")
 	r.register("stats", NotImplemented("Stats not yet implemented in client mode."))
 	return r
 }
