@@ -281,6 +281,7 @@ it is visible."
            (not (gethash (oref session id) monke-posframe--session-user-hidden)))
       (let* ((anchor-window (monke-posframe--anchor-window session))
              (buffer (monke-ui-get-or-create-buffer session))
+             (buffer-point (with-current-buffer buffer (point)))
              (size (monke-posframe--size-from-window anchor-window))
              (width (car size))
              (height (cdr size))
@@ -320,6 +321,12 @@ it is visible."
           (puthash (oref session id) frame monke-posframe--session-frames)
           ;; Select the posframe's window/frame so that input goes there.
           (when-let ((posframe-window (get-buffer-window buffer t)))
+            ;; Restore buffer point so that toggling the posframe
+            ;; preserves the user's position within the transcript.
+            (when (and (integerp buffer-point)
+                       (>= buffer-point (point-min)))
+              (with-selected-window posframe-window
+                (goto-char (min buffer-point (point-max)))))
             (select-frame-set-input-focus (window-frame posframe-window))
             (select-window posframe-window))
           (setq monke-posframe--last-active-session-id (oref session id))
