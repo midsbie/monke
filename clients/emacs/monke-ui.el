@@ -381,14 +381,12 @@ sees the whole content."
      ;; Reset assistant message tracking for next turn
      (setq monke-ui--assistant-start nil
            monke-ui--assistant-end   nil)
-     (insert "\n")
-     (insert (propertize (format "Turn completed: %s\n" stop-reason)
-                         'face 'monke-system-face
-                         'read-only t))
-     (insert (propertize (make-string 80 ?─)
-                         'face 'monke-separator-face
-                         'read-only t))
-     (insert "\n"))))
+     (monke-ui--insert-system-banner
+      (list (format "Turn completed: %s" stop-reason))
+      :face 'monke-system-face
+      :leading-blank t
+      :separator-after t
+      :trailing-blank t))))
 
 (defun monke-ui-render-error (buffer error-message)
   "Render error ERROR-MESSAGE in BUFFER."
@@ -396,11 +394,11 @@ sees the whole content."
     (monke-ui--with-layout-unprotected
      (let ((insert-pos (monke-ui--ensure-input-area)))
        (goto-char insert-pos))
-     (insert "\n")
-     (insert (propertize (format "ERROR: %s\n" error-message)
-                         'face 'error
-                         'read-only t))
-     (insert "\n"))))
+     (monke-ui--insert-system-banner
+      (list (format "ERROR: %s" error-message))
+      :face 'error
+      :leading-blank t
+      :trailing-blank t))))
 
 (defun monke-ui-render-system-message (buffer message)
   "Render a short system MESSAGE in BUFFER.
@@ -419,10 +417,32 @@ separators explicitly and should remain tailored."
     (monke-ui--with-layout-unprotected
      (let ((insert-pos (monke-ui--ensure-input-area)))
        (goto-char insert-pos))
-     (insert (propertize (concat message "\n")
-                         'face 'monke-system-face
-                         'read-only t))
-     (insert "\n"))))
+     (monke-ui--insert-system-banner
+      (split-string message "\n")
+      :face 'monke-system-face
+      :trailing-blank t))))
+
+(cl-defun monke-ui--insert-system-banner (lines &key (face 'monke-system-face) separator-after leading-blank trailing-blank)
+  "Insert a system-style banner using LINES at point.
+
+LINES is a list of strings; each string is inserted on its own
+line using FACE.  When LEADING-BLANK is non-nil, insert a blank
+line before the banner.  When SEPARATOR-AFTER is non-nil, append
+a separator line after LINES.  When TRAILING-BLANK is non-nil,
+insert a blank line after the banner."
+  (when leading-blank
+    (insert "\n"))
+  (dolist (line lines)
+    (insert (propertize (concat line "\n")
+                        'face face
+                        'read-only t)))
+  (when separator-after
+    (insert (propertize (make-string 80 ?─)
+                        'face 'monke-separator-face
+                        'read-only t))
+    (insert "\n"))
+  (when trailing-blank
+    (insert "\n")))
 
 ;;; Formatting helpers
 
