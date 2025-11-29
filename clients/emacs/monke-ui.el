@@ -8,12 +8,23 @@
 ;;; Commentary:
 
 ;; UI and display management for Monke sessions.
-;; Provides buffer creation, rendering, and formatting for session
-;; transcripts.  View-level behavior (such as how a session buffer is
-;; shown or hidden) is intentionally decoupled from session state via
-;; `monke-session-display-function' and `monke-session-hide-view-function'
-;; so that optional extensions (e.g. a posframe frontend) can integrate
-;; without the core UI code depending on them.
+;;
+;; Provides buffer creation, rendering, and formatting for session transcripts.
+;; View-level behavior (such as how a session buffer is shown or hidden) is
+;; intentionally decoupled from session state via
+;; `monke-session-display-function' and `monke-session-hide-view-function' so
+;; that optional extensions (e.g. a posframe frontend) can integrate without the
+;; core UI code depending on them.
+;;
+;; The current implementation intentionally models a lightweight, REPL-style
+;; transcript with a single editable input area at the bottom of each session
+;; buffer.  In the future, this module could evolve towards a more structured
+;; `widget.el'-driven UI similar to Emacs' Custom buffers, where sections,
+;; groups, and sub-groups are represented as first-class widgets (for example
+;; collapsible tool-call sections or grouped system messages).  Adopting a
+;; widget-based layout would enable richer interactions (folding, per-section
+;; actions, discoverable buttons) while keeping the underlying session model and
+;; public API decoupled from the specific presentation chosen here.
 
 ;;; Code:
 
