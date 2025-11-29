@@ -302,43 +302,80 @@ sees the whole content."
          (when-let ((window (get-buffer-window buffer)))
            (set-window-point window (point-max))))))))
 
+(defun monke-ui--tool-display-name (tool-call)
+  "Return display name for TOOL-CALL."
+  (or (oref tool-call title)
+      (oref tool-call name)
+      "Unknown"))
+
+(defun monke-ui--tool-status-label-and-face (status)
+  "Return cons of (label . face) for STATUS."
+  (pcase status
+    ('completed (cons "✓ completed" 'monke-tool-success-face))
+    ('failed    (cons "✗ failed" 'monke-tool-failure-face))
+    (_          (cons "● running..." 'monke-system-face))))
+
+(defun monke-ui--insert-tool-call-block (tool-call status output &optional marker)
+  "Insert TOOL-CALL block at point with STATUS and OUTPUT.
+
+STATUS is a symbol like `completed', `failed', or nil/other for
+running.  When OUTPUT is non-nil and non-empty, it is formatted
+via `monke-ui--format-tool-output' and inserted below the header.
+
+When MARKER is non-nil, reuse it for `buffer-marker'; otherwise,
+create a new marker and store it on TOOL-CALL.  In all cases,
+this function sets `monke-tool-id', `monke-tool-call', and a
+rear-nonsticky boundary on the inserted block."
+  (let* ((name (monke-ui--tool-display-name tool-call))
+         (tool-id (oref tool-call id))
+         (start (point))
+         (status-info (monke-ui--tool-status-label-and-face status))
+         (status-label (car status-info))
+         (status-face  (cdr status-info)))
+    (insert (propertize (format "  [TOOL] %s" name)
+                        'face 'monke-tool-face
+                        'read-only t))
+    (insert (propertize (format " %s\n" status-label)
+                        'face status-face
+                        'read-only t))
+
+    ;; Show output if available
+    (when (and output (> (length output) 0))
+      (insert (propertize (monke-ui--format-tool-output output)
+                          'face 'monke-system-face
+                          'read-only t)))
+
+    ;; Ensure we have a marker and attach it to this block
+    (unless marker
+      (setq marker (make-marker)))
+    (set-marker marker start)
+    (oset tool-call buffer-marker marker)
+
+    ;; Add properties for later updates
+    (put-text-property start (point) 'monke-tool-id tool-id)
+    (put-text-property start (point) 'monke-tool-call tool-call)
+    ;; Prevent tool properties from \"leaking\" onto following text:
+    ;; the last character in the tool block is marked rear-nonsticky
+    ;; so that subsequent insertions (e.g. assistant messages) do not
+    ;; inherit `monke-tool-id' and get accidentally deleted when
+    ;; updating the tool call.
+    (when (> (point) start)
+      (put-text-property (1- (point)) (point) 'rear-nonsticky t))
+    marker))
+
 (defun monke-ui-render-tool-call (buffer tool-call)
   "Render new tool call TOOL-CALL to BUFFER."
   (with-current-buffer buffer
     (monke-ui--with-layout-unprotected
-     (let ((tool-id (oref tool-call id))
-           (name (oref tool-call name)))
-       (let ((insert-pos (monke-ui--ensure-input-area)))
-         (goto-char insert-pos))
-       (insert (propertize "\n" 'read-only t))
-       (let ((start (point)))
-         (insert (propertize (format "  [TOOL] %s" (or name "Unknown"))
-                             'face 'monke-tool-face
-                             'read-only t))
-         (insert (propertize " ● running...\n"
-                             'face 'monke-system-face
-                             'read-only t))
-
-         ;; Store marker for this tool call
-         (let ((marker (make-marker)))
-           (set-marker marker start)
-           (oset tool-call buffer-marker marker))
-
-         ;; Add properties for later updates
-         (put-text-property start (point) 'monke-tool-id tool-id)
-         (put-text-property start (point) 'monke-tool-call tool-call)
-         ;; Prevent tool properties from \"leaking\" onto following text:
-         ;; the last character in the tool block is marked rear-nonsticky
-         ;; so that subsequent insertions (e.g. assistant messages) do not
-         ;; inherit `monke-tool-id' and get accidentally deleted when
-         ;; updating the tool call.
-         (when (> (point) start)
-           (put-text-property (1- (point)) (point) 'rear-nonsticky t)))
-       (insert (propertize "\n" 'read-only t))
-       ;; A tool call visually separates assistant messages: any new
-       ;; assistant text after this will start a fresh message below.
-       (setq monke-ui--assistant-start nil
-             monke-ui--assistant-end nil)))))
+     (let ((insert-pos (monke-ui--ensure-input-area)))
+       (goto-char insert-pos))
+     (insert (propertize "\n" 'read-only t))
+     (monke-ui--insert-tool-call-block tool-call nil nil)
+     (insert (propertize "\n" 'read-only t))
+     ;; A tool call visually separates assistant messages: any new
+     ;; assistant text after this will start a fresh message below.
+     (setq monke-ui--assistant-start nil
+           monke-ui--assistant-end nil))))
 
 (defun monke-ui-update-tool-call (buffer tool-call)
   "Update existing tool call TOOL-CALL display in BUFFER."
@@ -355,38 +392,8 @@ sees the whole content."
 
              ;; Render updated tool call
              (let ((status (oref tool-call status))
-                   (name (or (oref tool-call title) (oref tool-call name)))
                    (output (oref tool-call output)))
-
-               (insert (propertize (format "  [TOOL] %s" name)
-                                   'face 'monke-tool-face
-                                   'read-only t))
-               (insert (propertize
-                        (format " %s\n"
-                                (pcase status
-                                  ('completed "✓ completed")
-                                  ('failed "✗ failed")
-                                  (_ "● running...")))
-                        'face (pcase status
-                                ('completed 'monke-tool-success-face)
-                                ('failed 'monke-tool-failure-face)
-                                (_ 'monke-system-face))
-                        'read-only t))
-
-               ;; Show output if available
-               (when (and output (> (length output) 0))
-                 (insert (propertize (monke-ui--format-tool-output output)
-                                     'face 'monke-system-face
-                                     'read-only t)))
-
-               ;; Restore marker
-               (set-marker marker start)
-               (put-text-property start (point) 'monke-tool-id (oref tool-call id))
-               (put-text-property start (point) 'monke-tool-call tool-call)
-               ;; As in `monke-ui-render-tool-call', prevent tool
-               ;; properties from extending onto subsequent insertions.
-               (when (> (point) start)
-                 (put-text-property (1- (point)) (point) 'rear-nonsticky t))))))))))
+               (monke-ui--insert-tool-call-block tool-call status output marker)))))))))
 
 (defun monke-ui-render-turn-end (buffer stop-reason)
   "Render turn end marker in BUFFER with STOP-REASON."
