@@ -114,13 +114,18 @@ func (app *App) Run(parent context.Context) (err error) {
 		return err
 	}
 
+	// Load custom commands from workspace
+	customCommands, _ := commands.LoadCustomCommands(app.workspace)
+
 	deps := commands.Deps{
 		Prompts:           promptLoader,
 		Bus:               app.sessionBus,
 		Workspace:         app.workspace,
+		CustomCommands:    customCommands,
 		OnQuit:            app.handleQuit,
 		OnClear:           func(ctx context.Context) error { return app.handleClear(ctx, ui) },
 		OnWorkspaceChange: func(ctx context.Context, path string) error { return app.handleWorkspaceChange(ctx, ui, path) },
+		OnSubmitPrompt:    func(text string) { ui.SubmitPrompt(text) },
 	}
 	router := commands.NewRouter(deps)
 	go app.processIntents(ctx, ui, router)

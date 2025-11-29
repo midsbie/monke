@@ -17,9 +17,11 @@ type Deps struct {
 	Prompts           *prompts.Loader
 	Bus               Publisher
 	Workspace         *workspace.Workspace
+	CustomCommands    []CustomCommand
 	OnQuit            func()
 	OnClear           func(context.Context) error
 	OnWorkspaceChange func(context.Context, string) error
+	OnSubmitPrompt    func(string)
 }
 
 type Handler func(ctx context.Context, args []string, d Deps) error
@@ -42,6 +44,15 @@ func NewRouter(d Deps) *Router {
 	r.alias("reset", "clear")
 	r.register("workspace", Workspace)
 	r.alias("ws", "workspace")
+
+	// Register custom commands passed via Deps
+	for _, cmd := range d.CustomCommands {
+		r.register(cmd.Name, CustomCommandHandler(cmd))
+		for _, alias := range cmd.Aliases {
+			r.alias(alias, cmd.Name)
+		}
+	}
+
 	return r
 }
 

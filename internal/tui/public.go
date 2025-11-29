@@ -175,6 +175,11 @@ func (u *AppUI) Events() *eventSink { return u.sink }
 // Intents returns a channel of user intents emitted by the TUI.
 func (u *AppUI) Intents() <-chan Intent { return u.intents }
 
+// SubmitPrompt submits a text prompt programmatically (e.g., from custom commands).
+func (u *AppUI) SubmitPrompt(text string) {
+	u.intents <- SubmitTextIntent{Text: text}
+}
+
 // sanitizeHistoryLines normalizes history output before printing via Program.Printf.
 // Glamour and Lipgloss frequently pad lines with trailing spaces to a fixed width; Bubble Tea does
 // not truncate printLineMessage content to the terminal width, so those padded lines can wrap
