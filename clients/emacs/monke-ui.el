@@ -276,32 +276,6 @@ sees the whole content."
          (when-let ((window (get-buffer-window buffer)))
            (set-window-point window (point-max))))))))
 
-(defun monke-ui-render-assistant-chunk (buffer text)
-  "Render assistant text chunk TEXT to BUFFER."
-  (with-current-buffer buffer
-    (monke-ui--with-layout-unprotected
-     (let ((at-end (= (point) (point-max))))
-       (let ((insert-pos (monke-ui--ensure-input-area)))
-         (goto-char insert-pos))
-
-       ;; Insert "Assistant:" header if this is the first chunk
-       (unless (get-text-property (1- (point-max)) 'monke-assistant-active)
-         (insert (propertize "◀ Assistant:\n"
-                             'face 'monke-assistant-face
-                             'read-only t))
-         (put-text-property (- (point) 14) (point) 'monke-assistant-active t))
-
-       ;; Insert the text chunk
-       (let ((start (point)))
-         (insert (propertize text 'face 'monke-assistant-face 'read-only t))
-         (put-text-property start (point) 'monke-assistant-active t))
-
-       ;; Auto-scroll if at end
-       (when at-end
-         (goto-char (point-max))
-         (when-let ((window (get-buffer-window buffer)))
-           (set-window-point window (point-max))))))))
-
 (defun monke-ui--tool-display-name (tool-call)
   "Return display name for TOOL-CALL."
   (or (oref tool-call title)
