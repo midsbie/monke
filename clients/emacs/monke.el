@@ -180,19 +180,19 @@ buffers."
 
 (defun monke--send-prompt (session text)
   "Render TEXT and start a turn in SESSION."
-  (when (oref session closed)
-    (user-error "Session is closed"))
-  (when (oref session active-turn)
-    (user-error "Turn already active in session"))
   (let ((buffer (monke--ensure-session-visible session)))
     (monke-ui-render-user-message buffer text)
-    (monke-session-start-turn
-     session
-     text
-     (lambda (stop-reason)
-       (message "Turn completed: %s" stop-reason)))
-    (setq monke--active-session session)
-    (message "Prompt sent...")))
+    (condition-case err
+        (progn
+          (monke-session-start-turn
+           session
+           text
+           (lambda (stop-reason)
+             (message "Turn completed: %s" stop-reason)))
+          (setq monke--active-session session)
+          (message "Prompt sent..."))
+      (error
+       (user-error "%s" (error-message-string err))))))
 
 (defun monke--build-region-snippet (project-root file-path beg end text)
   "Build a markdown snippet for region TEXT from FILE-PATH.
