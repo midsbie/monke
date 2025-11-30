@@ -25,11 +25,15 @@ func (eg *ExitGuard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case key.Matches(msg, globalKeyMap.Quit):
 			if eg.guard.Armed() {
-				return eg, Dispatch(QuitMsg{})
+				eg.guard.Disarm()
+				return eg, tea.Batch(
+					Dispatch(QuitMsg{}),
+					Dispatch(ClearOverlayStatusMsg{ID: statusIDClearInput}))
 			}
 
 			return eg, tea.Batch(
-				Dispatch(PushStatusBarMsg{
+				Dispatch(SetOverlayStatusMsg{
+					ID: statusIDQuit,
 					Components: []StatusComponent{
 						Text("Hit "), Key("C-c"), Text(" again to quit"),
 					},
@@ -40,7 +44,7 @@ func (eg *ExitGuard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case disarmQuitMsg:
 		eg.guard.Disarm()
-		return eg, Dispatch(PopStatusBarMsg{})
+		return eg, Dispatch(ClearOverlayStatusMsg{ID: statusIDQuit})
 	}
 
 	return eg, nil

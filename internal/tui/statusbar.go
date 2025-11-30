@@ -26,12 +26,29 @@ func QuickStatus(text string) []StatusComponent {
 	return []StatusComponent{Text(text)}
 }
 
+type StatusID string
+
+type overlayStatus struct {
+	ID   StatusID
+	Text string
+}
+
 type SetStatusBarMsg struct{ Components []StatusComponent }
 type PushStatusBarMsg struct{ Components []StatusComponent }
 type PopStatusBarMsg struct{}
 
+type SetOverlayStatusMsg struct {
+	ID         StatusID
+	Components []StatusComponent
+}
+
+type ClearOverlayStatusMsg struct {
+	ID StatusID
+}
+
 type StatusBar struct {
 	statuses []string
+	overlay  *overlayStatus
 }
 
 func NewStatusBar() *StatusBar {
@@ -52,9 +69,38 @@ func (sb *StatusBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		sb.push(sb.render(t.Components))
 	case PopStatusBarMsg:
 		sb.pop()
+	case SetOverlayStatusMsg:
+		sb.setOverlay(sb.render(t.Components), t.ID)
+	case ClearOverlayStatusMsg:
+		sb.clearOverlay(t.ID)
 	}
 
 	return sb, nil
+}
+
+func (sb *StatusBar) setOverlay(text string, id StatusID) {
+	if id == "" {
+		// Overlay without ID should never be used; you can panic or just ignore.
+		return
+	}
+	sb.overlay = &overlayStatus{
+		ID:   id,
+		Text: text,
+	}
+}
+
+func (sb *StatusBar) clearOverlay(id StatusID) {
+	if sb.overlay == nil {
+		return
+	}
+	if id == "" {
+		// Never allow anonymous clears; overlays are owned.
+		return
+	}
+	if sb.overlay.ID == id {
+		sb.overlay = nil
+	}
+	// If IDs don't match, silent no-op.
 }
 
 func (sb *StatusBar) render(components []StatusComponent) string {
@@ -90,6 +136,10 @@ func (sb *StatusBar) pop() {
 }
 
 func (sb *StatusBar) View() string {
+	if sb.overlay != nil {
+		return sb.overlay.Text
+	}
+
 	if len(sb.statuses) < 1 {
 		return ""
 	}

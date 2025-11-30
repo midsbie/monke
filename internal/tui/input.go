@@ -131,13 +131,14 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 				// second ESC: actually clear
 				ia.ta.Reset()
 				ia.clearGuard.Disarm()
-				return ia, Dispatch(PopStatusBarMsg{})
+				return ia, Dispatch(ClearOverlayStatusMsg{ID: statusIDClearInput})
 			}
 
 			// first ESC: arm + show hint + start timer
 			tickCmd := ia.clearGuard.Arm()
 			return ia, tea.Batch(
-				Dispatch(PushStatusBarMsg{
+				Dispatch(SetOverlayStatusMsg{
+					ID: statusIDClearInput,
 					Components: []StatusComponent{
 						Text("Hit "), Key("Esc"), Text(" again to clear input"),
 					},
@@ -161,7 +162,7 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 
 	case disarmClearInputMsg:
 		ia.clearGuard.Disarm()
-		return ia, Dispatch(PopStatusBarMsg{})
+		return ia, Dispatch(ClearOverlayStatusMsg{ID: statusIDClearInput})
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
