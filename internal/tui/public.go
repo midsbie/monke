@@ -9,6 +9,7 @@ import (
 	"github.com/midsbie/monke/internal/events"
 	"github.com/midsbie/monke/internal/transcript"
 	"github.com/midsbie/monke/internal/types"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 var globalKeyMap KeyMap
@@ -222,6 +223,10 @@ func (e *eventSink) RequestToolAuth(name, permissionText string, respond func(al
 		},
 	}
 	e.p.Send(msg)
+}
+
+func (e *eventSink) WorkspaceChanged(ws *workspace.Workspace) {
+	e.p.Send(WorkspaceChangedMsg{Workspace: ws})
 }
 
 // Close requests the Bubble Tea program to quit.

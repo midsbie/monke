@@ -114,6 +114,10 @@ func (app *App) Run(parent context.Context) (err error) {
 		return err
 	}
 
+	if app.workspace != nil {
+		ui.Events().WorkspaceChanged(app.workspace)
+	}
+
 	// Load custom commands from workspace
 	customCommands, _ := commands.LoadCustomCommands(app.workspace)
 
@@ -285,7 +289,15 @@ func (app *App) handleWorkspaceChange(ctx context.Context, ui *tui.AppUI, newPat
 	slog.Info("Workspace changed", "workspace.root", newWs.Root().Abs())
 
 	// Start new session
-	return app.newSession(ctx, ui)
+	if err := app.newSession(ctx, ui); err != nil {
+		return err
+	}
+
+	if newWs != nil {
+		ui.Events().WorkspaceChanged(newWs)
+	}
+
+	return nil
 }
 
 func (app *App) handleQuit() {

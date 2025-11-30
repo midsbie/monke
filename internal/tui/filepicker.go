@@ -161,6 +161,23 @@ func (fp *FilePicker) SelectedPath() (string, bool) {
 	return fp.ml.items[fp.ml.selected].Label, true
 }
 
+func (fp *FilePicker) SetWorkspace(ws *workspace.Workspace) {
+	fp.ws = ws
+	fp.root = ""
+	fp.index = nil
+	fp.filtered = nil
+	if fp.ml != nil {
+		fp.ml.items = nil
+		fp.ml.selected = 0
+	}
+
+	if fp.active {
+		fp.ensureWorkspace()
+		fp.ensureIndex()
+		fp.applyFilter()
+	}
+}
+
 // updateNavKey handles navigation keys. It returns true if the key was handled.
 func (fp *FilePicker) updateNavKey(k tea.KeyMsg) bool {
 	if !fp.active || fp.ml == nil || len(fp.ml.items) == 0 {

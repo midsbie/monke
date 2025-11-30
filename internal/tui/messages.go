@@ -5,6 +5,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/types"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 type (
@@ -34,6 +35,10 @@ type (
 		OnAuth               func(allowed bool, remember bool) tea.Cmd
 	}
 	EndToolAuthRequestMsg struct{}
+
+	WorkspaceChangedMsg struct {
+		Workspace *workspace.Workspace
+	}
 )
 
 func Dispatch(msg tea.Msg) tea.Cmd { return func() tea.Msg { return msg } }

@@ -61,6 +61,12 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 		ia.ta.SetWidth(t.Width)
 		ia.ta.MaxWidth = t.Width
 
+	case WorkspaceChangedMsg:
+		if t.Workspace != nil {
+			ia.picker.SetWorkspace(t.Workspace)
+		}
+		return ia, nil
+
 	case tea.KeyMsg:
 		if ia.picker.ShouldHandleKey(t) {
 			var cmd tea.Cmd
