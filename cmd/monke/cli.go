@@ -8,9 +8,6 @@ import (
 	"github.com/alecthomas/kong"
 )
 
-// commandFunc is the signature for command handlers
-type commandFunc func(ctx context.Context) error
-
 // cliConfig describes the Monke CLI shape for Kong.
 type cliConfig struct {
 	LogPath        string `name:"log" help:"Path to log file; omit to disable logging."`
@@ -22,7 +19,7 @@ type cliConfig struct {
 	WorkspacePath  string `name:"workspace" short:"w" help:"Workspace root directory (defaults to CWD)."`
 
 	// Commands
-	TUI struct{} `cmd:"" help:"Run interactive TUI (default)."`
+	TUI struct{} `cmd:"" default:"withargs" help:"Run interactive TUI (default)."`
 
 	Daemon struct{} `cmd:"" help:"Run as ACP stdio server."`
 
@@ -82,17 +79,8 @@ func parseCommand(ctx context.Context) error {
 	}
 }
 
-// runDefault runs the default command (TUI)
-func runDefault(ctx context.Context) error {
-	if err := runPreCommand(); err != nil {
-		return err
-	}
-
-	return runTUI(ctx)
-}
-
 // runVersion prints version information
-func runVersion(ctx context.Context) error {
+func runVersion(_ context.Context) error {
 	// Version command doesn't need global flags or pre-command setup
 	fmt.Printf("monke version %s (commit %s)\n", version, commit)
 	return nil
