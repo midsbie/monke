@@ -157,3 +157,8 @@ func (rt *Runtime) NewSession(ctx context.Context) (appclient.ClientSession, err
 	rt.session = sess
 	return sess, nil
 }
+
+// Workspace returns the workspace associated with this runtime.
+func (rt *Runtime) Workspace() *workspace.Workspace {
+	return rt.ws
+}

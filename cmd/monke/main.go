@@ -130,7 +130,7 @@ func runTUI(ctx context.Context) error {
 
 	tm := transcript.NewTranscriptModel()
 	sb := NewSessionBus()
-	app := NewApp(rt, ws, tm, sb)
+	app := NewApp(rt, tm, sb)
 	return app.Run(ctx)
 }
 

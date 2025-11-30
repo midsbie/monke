@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/transcript"
+	"github.com/midsbie/monke/internal/workspace"
 )
 
 const (
@@ -39,6 +40,14 @@ type ChatOption func(*Chat)
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
 func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 	return func(m *Chat) { m.emit = fn }
+}
+
+func WithInitialWorkspace(ws *workspace.Workspace) ChatOption {
+	return func(m *Chat) {
+		if ws != nil && m != nil && m.input != nil {
+			m.input.picker.SetWorkspace(ws)
+		}
+	}
 }
 
 func NewChat(rm TranscriptModel, cursor HistoryNavigator, opts ...ChatOption) *Chat {

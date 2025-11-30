@@ -73,24 +73,29 @@ type AppUI struct {
 }
 
 // New constructs the full TUI program and returns the facade.
-func New(tm TranscriptModel, history HistoryStore) (*AppUI, error) {
+func New(ws *workspace.Workspace, tm TranscriptModel, history HistoryStore) (*AppUI, error) {
 	globalKeyMap = DefaultKeyMap()
 
 	intents := make(chan Intent, 8)
 	cursor := NewHistoryCursor(history)
 
-	chat := NewChat(tm, cursor, WithIntentEmitter(func(in Intent) tea.Cmd {
-		return func() tea.Msg {
-			switch t := in.(type) {
-			case HistoryCommandIntent:
-				history.Add(t.GetText())
-				cursor.Reset()
-			}
+	chat := NewChat(
+		tm,
+		cursor,
+		WithInitialWorkspace(ws),
+		WithIntentEmitter(func(in Intent) tea.Cmd {
+			return func() tea.Msg {
+				switch t := in.(type) {
+				case HistoryCommandIntent:
+					history.Add(t.GetText())
+					cursor.Reset()
+				}
 
-			intents <- in
-			return nil
-		}
-	}))
+				intents <- in
+				return nil
+			}
+		}),
+	)
 
 	ui := NewRoot(chat, WithQuit(func() tea.Cmd {
 		return func() tea.Msg {

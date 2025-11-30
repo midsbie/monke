@@ -68,6 +68,9 @@ type SessionRuntime interface {
 
 	// NewSession closes any existing session and creates a fresh one.
 	NewSession(ctx context.Context) (appclient.ClientSession, error)
+
+	// Workspace returns the workspace associated with the runtime.
+	Workspace() *workspace.Workspace
 }
 
 // SessionBusReaderWriter abstracts publish/swap operations for a session event bus.
@@ -85,13 +88,11 @@ type App struct {
 
 	mu             sync.RWMutex
 	sessionRuntime SessionRuntime
-	workspace      *workspace.Workspace
 }
 
-func NewApp(rt SessionRuntime, ws *workspace.Workspace, tm TranscriptModel, sb SessionBusReaderWriter) *App {
+func NewApp(rt SessionRuntime, tm TranscriptModel, sb SessionBusReaderWriter) *App {
 	return &App{
 		sessionRuntime: rt,
-		workspace:      ws,
 		transcript:     tm,
 		sessionBus:     sb,
 	}
@@ -105,7 +106,7 @@ func (app *App) Run(parent context.Context) (err error) {
 	defer app.sessionRuntime.Close()
 
 	history := tui.NewMemoryHistory()
-	ui, err := tui.New(app.transcript, history)
+	ui, err := tui.New(app.currentWorkspace(), app.transcript, history)
 	if err != nil {
 		return fmt.Errorf("failed to initialize TUI: %w", err)
 	}
@@ -114,17 +115,13 @@ func (app *App) Run(parent context.Context) (err error) {
 		return err
 	}
 
-	if app.workspace != nil {
-		ui.Events().WorkspaceChanged(app.workspace)
-	}
-
 	// Load custom commands from workspace
-	customCommands, _ := commands.LoadCustomCommands(app.workspace)
+	customCommands, _ := commands.LoadCustomCommands(app.currentWorkspace())
 
 	deps := commands.Deps{
 		Prompts:           promptLoader,
 		Bus:               app.sessionBus,
-		Workspace:         app.workspace,
+		Workspace:         app.currentWorkspace(),
 		CustomCommands:    customCommands,
 		OnQuit:            app.handleQuit,
 		OnClear:           func(ctx context.Context) error { return app.handleClear(ctx, ui) },
@@ -153,6 +150,15 @@ func (app *App) currentSession() appclient.ClientSession {
 		return nil
 	}
 	return app.sessionRuntime.CurrentSession()
+}
+
+func (app *App) currentWorkspace() *workspace.Workspace {
+	app.mu.RLock()
+	defer app.mu.RUnlock()
+	if app.sessionRuntime == nil {
+		return nil
+	}
+	return app.sessionRuntime.Workspace()
 }
 
 func (app *App) processIntents(ctx context.Context, ui *tui.AppUI, router *commands.Router) {
@@ -279,7 +285,6 @@ func (app *App) handleWorkspaceChange(ctx context.Context, ui *tui.AppUI, newPat
 	app.mu.Lock()
 	oldRt := app.sessionRuntime
 	app.sessionRuntime = newRt
-	app.workspace = newWs
 	app.mu.Unlock()
 
 	if oldRt != nil {
@@ -293,9 +298,7 @@ func (app *App) handleWorkspaceChange(ctx context.Context, ui *tui.AppUI, newPat
 		return err
 	}
 
-	if newWs != nil {
-		ui.Events().WorkspaceChanged(newWs)
-	}
+	ui.Events().WorkspaceChanged(newWs)
 
 	return nil
 }
