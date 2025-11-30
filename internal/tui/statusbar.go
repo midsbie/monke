@@ -48,11 +48,8 @@ func (sb *StatusBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
 	case SetStatusBarMsg:
 		sb.replace(sb.render(t.Components))
-		return sb, nil
-
 	case PushStatusBarMsg:
 		sb.push(sb.render(t.Components))
-
 	case PopStatusBarMsg:
 		sb.pop()
 	}

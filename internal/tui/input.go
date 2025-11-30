@@ -11,11 +11,14 @@ import (
 	"github.com/rivo/uniseg"
 )
 
+type disarmClearInputMsg struct{}
+
 type InputArea struct {
 	cursor HistoryNavigator
 
-	ta     textarea.Model
-	picker *FilePicker
+	ta         textarea.Model
+	picker     *FilePicker
+	clearGuard ConfirmGuard
 
 	onSubmit func(s string) tea.Cmd
 }
@@ -36,10 +39,11 @@ func NewInputArea(cursor HistoryNavigator, onSubmit func(s string) tea.Cmd) *Inp
 	ta.Focus()
 
 	m := &InputArea{
-		cursor:   cursor,
-		ta:       ta,
-		picker:   NewFilePicker(nil),
-		onSubmit: onSubmit,
+		cursor:     cursor,
+		ta:         ta,
+		picker:     NewFilePicker(nil),
+		clearGuard: NewConfirmGuard(clearInputConfirmDuration, disarmClearInputMsg{}),
+		onSubmit:   onSubmit,
 	}
 	return m
 }
@@ -112,7 +116,27 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 			ia.ta.SetHeight(min(ia.visualHeight()+1, maxInputHeight))
 
 		case key.Matches(t, globalKeyMap.Cancel):
-			ia.ta.Reset()
+			if ia.ta.Value() == "" {
+				return ia, nil
+			}
+
+			if ia.clearGuard.Armed() {
+				// second ESC: actually clear
+				ia.ta.Reset()
+				ia.clearGuard.Disarm()
+				return ia, Dispatch(PopStatusBarMsg{})
+			}
+
+			// first ESC: arm + show hint + start timer
+			tickCmd := ia.clearGuard.Arm()
+			return ia, tea.Batch(
+				Dispatch(PushStatusBarMsg{
+					Components: []StatusComponent{
+						Text("Hit "), Key("Esc"), Text(" again to clear input"),
+					},
+				}),
+				tickCmd,
+			)
 
 		case key.Matches(t, globalKeyMap.Submit):
 			s := ia.ta.Value()
@@ -127,6 +151,10 @@ func (ia *InputArea) Update(msg tea.Msg) (*InputArea, tea.Cmd) {
 
 	case SubmitFilePickerMsg:
 		ia.commitPicker(t.Selection)
+
+	case disarmClearInputMsg:
+		ia.clearGuard.Disarm()
+		return ia, Dispatch(PopStatusBarMsg{})
 	}
 
 	cb.Collect(func() (cmd tea.Cmd) {
@@ -389,10 +417,7 @@ func (ia *InputArea) visualHeight() int {
 		// Using same method as in textarea.LineInfo
 		visualWidth := uniseg.StringWidth(line)
 
-		rowsNeeded := (visualWidth + width - 1) / width
-		if rowsNeeded == 0 {
-			rowsNeeded = 1
-		}
+		rowsNeeded := max(1, (visualWidth+width-1)/width)
 		totalHeight += rowsNeeded
 	}
 
