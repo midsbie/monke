@@ -7,6 +7,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+const quitConfirmDuration = time.Second
+
 type disarmQuitMsg struct{}
 
 type ExitGuard struct {
@@ -35,7 +37,7 @@ func (eg *ExitGuard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Dispatch(PushStatusBarMsg{
 					Components: []StatusComponent{Text("Hit "), Key("C-c"), Text(" again to quit")},
 				}),
-				tea.Tick(time.Second, func(t time.Time) tea.Msg {
+				tea.Tick(quitConfirmDuration, func(t time.Time) tea.Msg {
 					return disarmQuitMsg{}
 				}))
 		}
