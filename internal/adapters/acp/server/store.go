@@ -19,16 +19,23 @@ var _ server.ACPSessionStore = (*Store)(nil)
 // It acts as a registry for active sessions, using a transport-agnostic
 // SessionFactory to create new session instances.
 type Store struct {
-	mu       sync.RWMutex
-	factory  appagent.SessionFactory
-	sessions map[string]server.ACPSession
-	cfg      *config.Config
-	ws       *workspace.Workspace
+	mu         sync.RWMutex
+	factory    appagent.SessionFactory
+	sessions   map[string]server.ACPSession
+	cfg        *config.Config
+	ws         *workspace.Workspace
+	authzStore authz.Store
 }
 
 // NewStore constructs a new Store.
 func NewStore(factory appagent.SessionFactory, cfg *config.Config, ws *workspace.Workspace) *Store {
-	return &Store{factory: factory, sessions: make(map[string]server.ACPSession), cfg: cfg, ws: ws}
+	return &Store{
+		factory:    factory,
+		sessions:   make(map[string]server.ACPSession),
+		cfg:        cfg,
+		ws:         ws,
+		authzStore: authz.NewMemoryStore(),
+	}
 }
 
 // Create creates a core session via the factory, wraps it in a transport-specific
@@ -37,7 +44,8 @@ func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessi
 	// Build per-session factories
 	baseAF := &rpcAuthorizerFactory{conn: conn}
 	// Wrap with policy authorizer that can preempt prompts and remember decisions.
-	af := authz.NewFactory(baseAF, s.cfg, s.ws)
+	// Use the shared authzStore to persist authorization decisions across sessions.
+	af := authz.NewFactoryWithStore(baseAF, s.cfg, s.ws, s.authzStore)
 	pf := &publisherFactory{}
 
 	coreSess, err := s.factory.Create(ctx, af, pf)

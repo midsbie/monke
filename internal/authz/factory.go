@@ -16,7 +16,11 @@ type Factory struct {
 }
 
 func NewFactory(base appagent.AuthorizerFactory, cfg *config.Config, ws *workspace.Workspace) *Factory {
-	return &Factory{base: base, cfg: cfg, ws: ws, store: NewMemoryStore()}
+	return NewFactoryWithStore(base, cfg, ws, NewMemoryStore())
+}
+
+func NewFactoryWithStore(base appagent.AuthorizerFactory, cfg *config.Config, ws *workspace.Workspace, store Store) *Factory {
+	return &Factory{base: base, cfg: cfg, ws: ws, store: store}
 }
 
 func (f *Factory) New(sessionID string) agent.Authorizer {
