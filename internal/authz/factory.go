@@ -9,16 +9,17 @@ import (
 
 // Factory wraps an underlying AuthorizerFactory with a policy authorizer.
 type Factory struct {
-	base appagent.AuthorizerFactory
-	cfg  *config.Config
-	ws   *workspace.Workspace
+	base  appagent.AuthorizerFactory
+	cfg   *config.Config
+	ws    *workspace.Workspace
+	store Store
 }
 
 func NewFactory(base appagent.AuthorizerFactory, cfg *config.Config, ws *workspace.Workspace) *Factory {
-	return &Factory{base: base, cfg: cfg, ws: ws}
+	return &Factory{base: base, cfg: cfg, ws: ws, store: NewMemoryStore()}
 }
 
 func (f *Factory) New(sessionID string) agent.Authorizer {
 	base := f.base.New(sessionID)
-	return NewPolicyAuthorizer(f.cfg, base)
+	return NewPolicyAuthorizer(f.cfg, base, f.store)
 }

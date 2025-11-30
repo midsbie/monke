@@ -47,8 +47,8 @@ type PolicyAuthorizer struct {
 	session Store
 }
 
-func NewPolicyAuthorizer(cfg *config.Config, base agent.Authorizer) *PolicyAuthorizer {
-	return &PolicyAuthorizer{cfg: cfg, base: base, session: NewMemoryStore()}
+func NewPolicyAuthorizer(cfg *config.Config, base agent.Authorizer, store Store) *PolicyAuthorizer {
+	return &PolicyAuthorizer{cfg: cfg, base: base, session: store}
 }
 
 func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
