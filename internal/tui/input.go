@@ -3,6 +3,7 @@ package tui
 import (
 	"log/slog"
 	"strings"
+	"unicode"
 
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/key"
@@ -392,8 +393,8 @@ func (ia *InputArea) repositionCursorIfNeeded() {
 	}
 }
 
-// visualHeight calculates the total visual height needed to display all content, accounting for
-// soft-wrapped lines.
+// visualHeight calculates the total visual height needed to display all content, mirroring
+// textarea's internal wrap() logic.
 func (ia *InputArea) visualHeight() int {
 	value := ia.ta.Value()
 	if value == "" {
@@ -402,24 +403,80 @@ func (ia *InputArea) visualHeight() int {
 
 	width := ia.ta.Width()
 	if width <= 0 {
+		// Fallback: don't try to be clever if width isn't known yet.
 		return ia.ta.LineCount()
 	}
 
-	lines := strings.Split(value, "\n")
-	totalHeight := 0
-
-	for _, line := range lines {
-		if line == "" {
-			totalHeight++
-			continue
-		}
-
-		// Using same method as in textarea.LineInfo
-		visualWidth := uniseg.StringWidth(line)
-
-		rowsNeeded := max(1, (visualWidth+width-1)/width)
-		totalHeight += rowsNeeded
+	total := 0
+	// Bubble textarea wraps *per physical line*; newlines are hard breaks.
+	for line := range strings.SplitSeq(value, "\n") {
+		total += wrappedRowCount([]rune(line), width)
 	}
 
-	return totalHeight
+	return total
+}
+
+// wrappedRowCount returns how many visual rows a single physical line will occupy, using the exact
+// same rules as textarea.wrap (word wrapping, spaces, double-width runes, trailing space
+// behaviour).
+func wrappedRowCount(runes []rune, width int) int {
+	if width <= 0 {
+		return 1
+	}
+	if len(runes) == 0 {
+		return 1
+	}
+
+	rows := 1     // lines := [][]rune{{}}
+	rowWidth := 0 // visual width of current row (StringWidth(lines[row]))
+	word := make([]rune, 0, len(runes))
+	spaces := 0
+
+	for _, r := range runes {
+		if unicode.IsSpace(r) {
+			spaces++
+		} else {
+			word = append(word, r)
+		}
+
+		if spaces > 0 {
+			// Flush "word + spaces" to current or next row, as in textarea.wrap.
+			wordWidth := uniseg.StringWidth(string(word))
+			if rowWidth+wordWidth+spaces > width {
+				// New visual row
+				rows++
+				rowWidth = wordWidth + spaces
+			} else {
+				// Stay on current row
+				rowWidth += wordWidth + spaces
+			}
+			spaces = 0
+			word = word[:0]
+		} else if len(word) > 0 {
+			// textarea.wrap's double-width safeguard:
+			// lastCharLen := rw.RuneWidth(word[len(word)-1])
+			// if StringWidth(word) + lastCharLen > width { ... }
+			last := word[len(word)-1]
+			lastWidth := uniseg.StringWidth(string(last))
+			wordWidth := uniseg.StringWidth(string(word))
+
+			if wordWidth+lastWidth > width {
+				if rowWidth > 0 {
+					rows++
+				}
+				// This word becomes the content of the (possibly new) row
+				rowWidth = wordWidth
+				word = word[:0]
+			}
+		}
+	}
+
+	// Final flush of any remaining word/spaces, matching the >= logic of wrap:
+	// if StringWidth(lines[row]) + StringWidth(word) + spaces >= width { new line } else { same line }
+	wordWidth := uniseg.StringWidth(string(word))
+	if rowWidth+wordWidth+spaces >= width {
+		rows++
+	}
+
+	return rows
 }
