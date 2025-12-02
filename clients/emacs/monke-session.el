@@ -125,6 +125,18 @@ and are handled separately in `monke-session--handle-assistant-chunk'."
             :initform ""
             :type string
             :documentation "Human-readable preview")
+   (kind :initarg :kind
+         :initform nil
+         :type (or null string)
+         :documentation "Tool kind: read, edit, search, execute, think, delete, move")
+   (locations :initarg :locations
+              :initform nil
+              :type (or null vector list)
+              :documentation "Vector or list of tool locations (path and optional line)")
+   (meta :initarg :meta
+         :initform nil
+         :type (or null vector list hash-table)
+         :documentation "Tool metadata (display_mode, auth decisions)")
    (status :initform 'started
            :type symbol
            :documentation "Status: started, completed, failed")
@@ -684,12 +696,21 @@ Routes update to appropriate session and handler."
   "Handle new tool call in SESSION with TOOL-CALL-UPDATE."
   (let* ((tool-id (plist-get tool-call-update :toolCallId))
          (title (plist-get tool-call-update :title))
+         ;; Extract preview from :content, not :title
+         (preview (monke-acp--concat-text-content
+                   (plist-get tool-call-update :content)))
+         ;; Extract new structured fields
+         (kind (plist-get tool-call-update :kind))
+         (locations (plist-get tool-call-update :locations))
+         (meta (plist-get tool-call-update :_meta))
          (turn (oref session active-turn))
          (tool-call (make-instance 'monke-tool-call
                                    :id tool-id
                                    :name title
-                                   :preview title
-                                   )))
+                                   :preview (or preview title "")
+                                   :kind kind
+                                   :locations locations
+                                   :meta meta)))
 
     ;; Store tool call in turn
     (puthash tool-id tool-call (oref turn tool-calls))
@@ -727,6 +748,18 @@ Routes update to appropriate session and handler."
       (when-let* ((content-blocks (plist-get tool-update :content))
                   (output (monke-acp--concat-text-content content-blocks)))
         (oset tool-call output output))
+
+      ;; Update kind if provided
+      (when-let ((kind (plist-get tool-update :kind)))
+        (oset tool-call kind kind))
+
+      ;; Update locations if provided
+      (when-let ((locations (plist-get tool-update :locations)))
+        (oset tool-call locations locations))
+
+      ;; Update meta if provided
+      (when-let ((meta (plist-get tool-update :_meta)))
+        (oset tool-call meta meta))
 
       (oset tool-call end-time (current-time))
 
