@@ -53,7 +53,10 @@ func NewPolicyAuthorizer(cfg *config.Config, base agent.Authorizer, store Store)
 
 func (p *PolicyAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
 	if call.Provider().IsSafe() && p.cfg.Tools.Policy.AutoApproveSafe {
-		return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "auto-approved safe tool"}, nil
+		return agent.AuthorizationResult{
+			Status: agent.ToolAuthApproved,
+			Source: agent.AuthSourcePolicy,
+		}, nil
 	}
 
 	sub := Subject{Tool: call.Name(), Variant: ""}
@@ -84,11 +87,15 @@ func (p *PolicyAuthorizer) getPolicy(call *tools.Call, sub Subject) (agent.Autho
 			v := strings.ToLower(sub.Variant)
 			if inStringSlice(v, pol.Deny.Subjects) || anyMatch(v, pol.Deny.SubjectPatterns) {
 				return agent.AuthorizationResult{
-					Status: agent.ToolAuthDeniedByUser, Reason: "denied by policy"}, true
+					Status: agent.ToolAuthDeniedByUser,
+					Source: agent.AuthSourcePolicy,
+				}, true
 			}
 			if inStringSlice(v, pol.Allow.Subjects) || anyMatch(v, pol.Allow.SubjectPatterns) {
 				return agent.AuthorizationResult{
-					Status: agent.ToolAuthApproved, Reason: "pre-approved by policy"}, true
+					Status: agent.ToolAuthApproved,
+					Source: agent.AuthSourcePolicy,
+				}, true
 			}
 		}
 	}
@@ -96,10 +103,14 @@ func (p *PolicyAuthorizer) getPolicy(call *tools.Call, sub Subject) (agent.Autho
 	if d, ok := p.session.Get(sub); ok {
 		if d.Allow {
 			return agent.AuthorizationResult{
-				Status: agent.ToolAuthApproved, Reason: "approved (remembered)"}, true
+				Status: agent.ToolAuthApproved,
+				Source: agent.AuthSourceRemembered,
+			}, true
 		}
 		return agent.AuthorizationResult{
-			Status: agent.ToolAuthDeniedByUser, Reason: "denied (remembered)"}, true
+			Status: agent.ToolAuthDeniedByUser,
+			Source: agent.AuthSourceRemembered,
+		}, true
 	}
 
 	return agent.AuthorizationResult{}, false

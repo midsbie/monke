@@ -46,6 +46,20 @@ func (ToolFailure) toolResult() {}
 // Error returns the error from ToolFailure (implements error for convenience)
 func (f ToolFailure) Error() string { return f.Err.Error() }
 
+// ToolDescription captures a pre-execution, user-facing description of a tool
+// invocation. It is used for authorization prompts, pending tool entries and
+// protocol mappings. It describes what the tool intends to do, not the result.
+type ToolDescription struct {
+	Title     string
+	Kind      types.ToolKind
+	Preview   string
+	Locations []types.ToolLocation
+
+	// NOTE: ToolDescription is intentionally pre-execution metadata describing
+	// what the tool intends to do. It is the single structured source of truth
+	// for authorization prompts, logging and protocol mappings.
+}
+
 // Provider defines the interface that all tools must implement
 type Provider interface {
 	// ToolInfo returns the schema information for this tool
@@ -59,10 +73,10 @@ type Provider interface {
 	IsInternal() bool
 	// IsSafe indicates whether this tool is safe to run in non-sandboxed environments.
 	IsSafe() bool
-
-	// PermissionText returns a human-readable description of what the tool will do
-	// for authorization prompts. Must be side-effect free and fast.
-	PermissionText(args *Args) (string, error)
+	// Describe returns a structured, human-readable description of what this
+	// specific invocation will do. It must be side-effect free and fast, and is
+	// used for authorization prompts, logging and protocol mappings.
+	Describe(args *Args) (*ToolDescription, error)
 	// Run executes the tool with the provided arguments.
 	Run(ctx context.Context, args *Args) ToolResult
 }

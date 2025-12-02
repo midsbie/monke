@@ -31,8 +31,8 @@ type (
 
 	// Authorization
 	RequestToolAuthMsg struct {
-		Name, PermissionText string
-		OnAuth               func(allowed bool, remember bool) tea.Cmd
+		Name, Preview string
+		OnAuth        func(allowed bool, remember bool) tea.Cmd
 	}
 	EndToolAuthRequestMsg struct{}
 

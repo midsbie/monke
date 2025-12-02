@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
-	"github.com/martinohmann/go-difflib/difflib"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
@@ -67,13 +67,34 @@ func (t *EditFileTool) HumanName() string          { return "Edit file" }
 func (t *EditFileTool) IsInternal() bool           { return false }
 func (t *EditFileTool) IsSafe() bool               { return false }
 
-// PermissionText computes and returns the diff that would result from running the tool.
-func (t *EditFileTool) PermissionText(args *Args) (string, error) {
+func (t *EditFileTool) Describe(args *Args) (*ToolDescription, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	rel := va.path.Rel()
+	title := fmt.Sprintf("Edit %s", rel)
+
+	pt, err := t.buildPreview(va)
+	if err != nil {
+		return nil, err
+	}
+
+	locs := []types.ToolLocation{
+		{Path: rel},
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindEdit,
+		Preview:   pt,
+		Locations: locs,
+	}, nil
+}
+
+// buildPreview computes and returns the diff that would result from running the tool.
+func (t *EditFileTool) buildPreview(va *editArgs) (string, error) {
 	current, exists, err := readFileText(va.path)
 	if err != nil {
 		return "", err
@@ -151,6 +172,7 @@ func (t *EditFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"lines": newLines, "delta": delta},
+		DisplayMode:   types.ToolDisplaySummaryWithSnippet,
 	}
 }
 
@@ -193,37 +215,4 @@ func (t *EditFileTool) validateAndNormalizeArgs(args *Args) (*editArgs, error) {
 		oldString: normalizeLF(oldString),
 		newString: normalizeLF(newString),
 	}, nil
-}
-
-func computeDiff(p workspace.Path, a, b string) (string, error) {
-	r := p.Rel()
-	diff := difflib.UnifiedDiff{
-		A:        difflib.SplitLines(a),
-		B:        difflib.SplitLines(b),
-		FromFile: r,
-		ToFile:   r,
-		Context:  3,
-	}
-	text, err := difflib.GetUnifiedDiffString(diff)
-	if err != nil {
-		return "", fmt.Errorf("failed to compute diff: %w", err)
-	}
-
-	return text, nil
-}
-
-func readFileText(p workspace.Path) (string, bool, error) {
-	data, err := os.ReadFile(p.Abs())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", false, nil
-		}
-		return "", false, err
-	}
-
-	return normalizeLF(string(data)), true, nil
-}
-
-func normalizeLF(s string) string {
-	return strings.ReplaceAll(s, "\r\n", "\n")
 }

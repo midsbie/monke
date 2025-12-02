@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/midsbie/monke/internal/maputil"
+	"github.com/midsbie/monke/internal/types"
 )
 
 var (
@@ -76,8 +77,20 @@ func (t *PlannerTool) HumanName() string          { return "Planner" }
 func (t *PlannerTool) IsInternal() bool           { return true }
 func (t *PlannerTool) IsSafe() bool               { return true }
 
-func (t *PlannerTool) PermissionText(args *Args) (string, error) {
-	return "", nil
+func (t *PlannerTool) Describe(args *Args) (*ToolDescription, error) {
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return nil, err
+	}
+
+	title := fmt.Sprintf("Update TODO plan (%d items)", len(va.items))
+	preview := "Declare or update the TODO plan for this task."
+
+	return &ToolDescription{
+		Title:   title,
+		Kind:    types.ToolKindThink,
+		Preview: preview,
+	}, nil
 }
 
 func (t *PlannerTool) Run(ctx context.Context, args *Args) ToolResult {

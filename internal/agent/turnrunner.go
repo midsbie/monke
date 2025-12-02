@@ -80,7 +80,7 @@ func newTurnRunner(a *Agent, ctx context.Context, pub EventPublisher, auth Autho
 func (t *turnRunner) run() (*Response, error) {
 	bl := logging.Sub("agent.turn")
 
-	_ = sendEvent(t.ctx, t.pub, events.NewTurnBegin())
+	_ = t.emit(events.NewTurnBegin())
 	bl.Info("turn.begin")
 
 	for round := 1; t.stopReason == types.StopReasonNone && round <= t.a.maxRounds; round++ {
@@ -224,13 +224,26 @@ func (t *turnRunner) run() (*Response, error) {
 		t.stopReason = types.StopReasonMaxTurnExceeded
 	}
 
-	_ = sendEvent(t.ctx, t.pub, events.NewTurnEnd(t.stopReason))
+	_ = t.emit(events.NewTurnEnd(t.stopReason))
 	bl.Info("turn.end", "stop.reason", t.stopReason.String(), "usage", t.usage)
 	return &Response{StopReason: t.stopReason, Usage: t.usage}, t.err
 }
 
 // executeToolCalls processes tool calls with authorization from the client
 // Returns whether the reasoning chain should terminate
+//
+// FIXME(1): Must make sure to append tool calls even if they error out! This is not happening at the
+// moment, and can cause the transcript to be missing tool call entries. Missing entries can result
+// in the following turn failing. Note, however, that we call t.a.assembleContext() at the start of
+// the turn, which validates and repairs the transcript. It's still better to always append tool
+// call entries even if they error out, and leave the transcript in a valid state. One possible fix
+// might be to move each tool call execution into its own function and handle terminations
+// gracefully in the main loop here.
+//
+// FIXME(2): Investigate whether we should return immediately on certain errors; the LLM may be able
+// to recover from some tool call errors.
+//
+// FIXME(3): Refactor t.emit as as turnRunner method to prevent passing t.pub.
 func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bool {
 	base := logging.Sub("agent.tool_call", slog.Int("round", round))
 	base.Debug("tool.calls.process", "tool.calls", len(toolCalls))
@@ -245,7 +258,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			entry := makeToolBindErrorEntry(tc, "prep_error", err.Error())
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedBindToolResultEvent(tc, entry.Message)) {
+			if !t.emit(failedBindToolResultEvent(tc, entry.Message)) {
 				return true
 			}
 
@@ -253,6 +266,8 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			// recorded and LLM is expected to determine next steps.
 			continue
 		}
+
+		toolName := call.HumanName()
 
 		// Attach execution context for tools that request it.
 		// Use contextMessages() instead of assembleContext() to avoid running
@@ -265,7 +280,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 				entry := makeToolErrorEntry(call, "context_error", ctxErr.Error())
 				t.a.appendEntry(entry)
-				if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
+				if !t.emit(failedToolResultEvent(call, toolName, entry.Message)) {
 					return true
 				}
 
@@ -281,18 +296,33 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			call = call.WithExecutionContext(&tools.ExecutionContext{Messages: msgs})
 		}
 
-		// Request authorization using the Authorizer interface
-		permissionText, err := call.PermissionText()
+		// Request authorization using the Authorizer interface with a structured
+		// description of the tool call.
+		desc, err := call.Description()
+		var kind types.ToolKind = types.ToolKindExecute
+		var locations []types.ToolLocation
+		preview := ""
 		if err != nil {
-			logToolCall(callLogger, &tc, err, "tool.permissionText.error")
-			permissionText = fmt.Sprintf("Permission text unavailable: %v", err)
+			logToolCall(callLogger, &tc, err, "tool.describe.error")
+			preview = fmt.Sprintf("Preview text unavailable: %v", err)
+		} else if desc != nil {
+			if desc.Title != "" {
+				toolName = desc.Title
+			}
+			preview = desc.Preview
+			if desc.Kind != "" {
+				kind = desc.Kind
+			}
+			if len(desc.Locations) > 0 {
+				locations = desc.Locations
+			}
 		}
 
-		// Preparation succeeded; log args and permissionText at Debug level
+		// Preparation succeeded; log args and preview text at Debug level
 		logToolCall(callLogger, &tc, "tool.prep.ok")
-		callLogger.Debug("tool.permissionText.ok",
-			"permissionText.len", len(permissionText),
-			"permissionText.text", redact(permissionText, 160))
+		callLogger.Debug("tool.preview.ok",
+			"preview.len", len(preview),
+			"preview.text", redact(preview, 160))
 
 		authResult, err := t.auth.Authorize(t.ctx, call)
 		if err != nil {
@@ -300,7 +330,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 			entry := makeToolErrorEntry(call, "auth_error", err.Error())
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
+			if !t.emit(failedToolResultEvent(call, toolName, entry.Message)) {
 				return true
 			}
 
@@ -314,7 +344,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 
 		switch authResult.Status {
 		case ToolAuthApproved:
-			if !sendEvent(t.ctx, t.pub, toolStartEvent(call, permissionText)) {
+			if !t.emit(toolStartEvent(call, toolName, preview, kind, locations)) {
 				return true
 			}
 
@@ -337,7 +367,8 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				if displayMode == 0 {
 					displayMode = types.ToolDisplayFull
 				}
-				ev = toolResultEvent(call, entry.Message, rr.Summary, rr.Metrics, types.ContentFormatPlain, true, displayMode)
+				ev = toolResultEvent(call, toolName, entry.Message, rr.Summary, rr.Metrics, types.ContentFormatPlain, true, displayMode)
+				ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionApproved)
 				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
 
 				// If the tool reported token usage metrics (for example, THINK),
@@ -347,7 +378,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 					t.usage.Add(rr.Usage)
 
 					usage := *rr.Usage
-					_ = sendEvent(t.ctx, t.pub, events.NewAssistantChunk("", &usage))
+					_ = t.emit(events.NewAssistantChunk("", &usage))
 				}
 
 				// Check if this tool result should terminate the reasoning chain
@@ -366,34 +397,47 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				}()
 				entry = makeToolEntry(call, content, false)
 				t.a.appendEntry(entry)
-				ev = failedToolResultEvent(call, entry.Message)
+				ev = failedToolResultEvent(call, toolName, entry.Message)
+				ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionApproved)
 				callLogger.Error("tool.exec.end", "error", rr.Err, "duration", duration)
 			}
 
 			callLogger.Debug("tool.result.appended", "content.chars", len(entry.Message.Content))
 
-			if !sendEvent(t.ctx, t.pub, ev) {
+			if !t.emit(ev) {
 				return true
 			}
 
 		case ToolAuthDeniedByUser:
-			entry := makeToolErrorEntry(call, "denied_by_user", authResult.Reason)
+			entry := makeToolErrorEntry(call, "denied_by_user", formatAuthErrorReason(authResult))
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
+			ev := failedToolResultEvent(call, toolName, entry.Message)
+			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDenied)
+			if !t.emit(ev) {
 				return true
 			}
 
+			// Hard-stop the reasoning chain on interactive user denies, but allow
+			// policy/remembered denies to proceed so the model can adjust plans.
+			if authResult.Source == AuthSourceUser {
+				shouldTerminate = true
+			}
+
 		case ToolAuthDeniedPrepError:
-			entry := makeToolErrorEntry(call, "input_error", authResult.Reason)
+			entry := makeToolErrorEntry(call, "input_error", formatAuthErrorReason(authResult))
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
+			ev := failedToolResultEvent(call, toolName, entry.Message)
+			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDeniedPrepError)
+			if !t.emit(ev) {
 				return true
 			}
 
 		default:
 			entry := makeToolErrorEntry(call, "denied_unknown_status", "unknown tool authorization status")
 			t.a.appendEntry(entry)
-			if !sendEvent(t.ctx, t.pub, failedToolResultEvent(call, entry.Message)) {
+			ev := failedToolResultEvent(call, toolName, entry.Message)
+			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionUnknown)
+			if !t.emit(ev) {
 				return true
 			}
 		}
@@ -402,22 +446,76 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 	return shouldTerminate
 }
 
-func toolStartEvent(call *tools.Call, permissionText string) events.ToolCallStartEvent {
-	return events.NewToolCallStart(call.ID(), call.HumanName(), permissionText)
+func (t *turnRunner) emit(ev events.Event) bool {
+	if t.pub == nil {
+		return false
+	}
+	return t.pub.Publish(t.ctx, ev)
 }
 
-func failedToolResultEvent(call *tools.Call, msg *schema.Message) events.ToolResultEvent {
-	return toolResultEvent(call, msg, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
+func toolStartEvent(call *tools.Call, name, preview string, kind types.ToolKind, locations []types.ToolLocation) events.ToolCallStartEvent {
+	return events.NewToolCallStart(call.ID(), name, preview, kind, locations)
+}
+
+func failedToolResultEvent(call *tools.Call, name string, msg *schema.Message) events.ToolResultEvent {
+	return toolResultEvent(call, name, msg, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
 }
 
 func failedBindToolResultEvent(tc schema.ToolCall, msg *schema.Message) events.ToolResultEvent {
 	return events.NewToolResult(tc.ID, tc.Function.Name, msg.Content, "", nil, types.ContentFormatPlain, false, types.ToolDisplayFull)
 }
 
-func successToolResultEvent(call *tools.Call, msg *schema.Message, summary string, metrics map[string]int) events.ToolResultEvent {
-	return toolResultEvent(call, msg, summary, metrics, types.ContentFormatPlain, true, types.ToolDisplayFull)
+func toolResultEvent(call *tools.Call, name string, msg *schema.Message, summary string, metrics map[string]int, format types.ContentFormat, ok bool, displayMode types.ToolDisplayMode) events.ToolResultEvent {
+	return events.NewToolResult(call.ID(), name, msg.Content, summary, metrics, format, ok, displayMode)
 }
 
-func toolResultEvent(call *tools.Call, msg *schema.Message, summary string, metrics map[string]int, format types.ContentFormat, ok bool, displayMode types.ToolDisplayMode) events.ToolResultEvent {
-	return events.NewToolResult(call.ID(), call.HumanName(), msg.Content, summary, metrics, format, ok, displayMode)
+// toolAuthMetaFromResult maps an AuthorizationResult and a high-level decision
+// into a ToolAuthMeta suitable for attaching to ToolResultEvent.Auth.
+func toolAuthMetaFromResult(res AuthorizationResult, decision events.ToolAuthDecision) *events.ToolAuthMeta {
+	var source events.ToolAuthSource
+	switch res.Source {
+	case AuthSourceUser:
+		source = events.ToolAuthSourceUser
+	case AuthSourcePolicy:
+		source = events.ToolAuthSourcePolicy
+	case AuthSourceRemembered:
+		source = events.ToolAuthSourceRemembered
+	default:
+		source = events.ToolAuthSourceUnknown
+	}
+
+	return &events.ToolAuthMeta{
+		Decision: decision,
+		Remember: res.Remember,
+		Source:   source,
+	}
+}
+
+// formatAuthErrorReason synthesizes a human-readable reason for an authorization
+// failure from a typed AuthorizationResult. It is advisory and used only for
+// tool error entries.
+func formatAuthErrorReason(res AuthorizationResult) string {
+	switch res.Status {
+	case ToolAuthDeniedByUser:
+		switch res.Source {
+		case AuthSourcePolicy:
+			return "denied by policy"
+		case AuthSourceRemembered:
+			return "denied (remembered)"
+		case AuthSourceUser:
+			return "denied by user"
+		default:
+			return "denied"
+		}
+	case ToolAuthDeniedPrepError:
+		if res.Err != nil {
+			return res.Err.Error()
+		}
+		return "authorization preparation error"
+	default:
+		if res.Err != nil {
+			return res.Err.Error()
+		}
+		return "authorization failed"
+	}
 }

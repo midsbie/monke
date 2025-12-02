@@ -134,8 +134,6 @@ func (app *App) Run(parent context.Context) (err error) {
 	app.transcript.Apply(events.NewSystem(`Monke interactive session started
 Type /help for a list of commands or just start asking questions.`))
 
-	go app.initSeedEvents(app.transcript)
-
 	if err := ui.Run(ctx); err != nil {
 		return err
 	}
@@ -350,7 +348,7 @@ func forwardEvents(ctx context.Context, ui *tui.AppUI, model TranscriptModel, se
 
 			// Special case for handling authorization requests
 			case events.ToolAuthRequestEvent:
-				ui.Events().RequestToolAuth(ev.Name, ev.PermissionText, func(allow bool, remember bool) {
+				ui.Events().RequestToolAuth(ev.Name, ev.Preview, func(allow bool, remember bool) {
 					if ctx.Err() == nil {
 						sess.Auth().Respond(ev.CallID, appclient.AuthorizationDecision{Allow: allow, Remember: remember})
 					}

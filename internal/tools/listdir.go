@@ -65,17 +65,38 @@ func (t *ListDirTool) HumanName() string          { return "List directory" }
 func (t *ListDirTool) IsInternal() bool           { return false }
 func (t *ListDirTool) IsSafe() bool               { return true }
 
-func (t *ListDirTool) PermissionText(args *Args) (string, error) {
+func (t *ListDirTool) Describe(args *Args) (*ToolDescription, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	rel := va.workdir.Rel()
+	if rel == "" {
+		rel = "."
+	}
+	title := fmt.Sprintf("List directory %s", rel)
+
+	pt := t.buildPreview(va)
+
+	locs := []types.ToolLocation{
+		{Path: rel},
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindSearch,
+		Preview:   pt,
+		Locations: locs,
+	}, nil
+}
+
+func (t *ListDirTool) buildPreview(va *listDirArgs) string {
 	flags := "-la"
 	if va.recursive {
 		flags += "R"
 	}
-	return fmt.Sprintf("ls %s %s", flags, va.workdir.Rel()), nil
+	return fmt.Sprintf("ls %s %s", flags, va.workdir.Rel())
 }
 
 func (t *ListDirTool) Run(ctx context.Context, args *Args) ToolResult {

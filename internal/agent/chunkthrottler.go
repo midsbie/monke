@@ -75,5 +75,8 @@ func (t *ChunkThrottler) emit(ctx context.Context) bool {
 		usagePtr = &usage
 	}
 
-	return sendEvent(ctx, t.pub, events.NewAssistantChunk(text, usagePtr))
+	if t.pub == nil {
+		return false
+	}
+	return t.pub.Publish(ctx, events.NewAssistantChunk(text, usagePtr))
 }

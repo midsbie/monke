@@ -69,12 +69,36 @@ func (t *GrepRepoTool) HumanName() string          { return "Grep repository" }
 func (t *GrepRepoTool) IsInternal() bool           { return false }
 func (t *GrepRepoTool) IsSafe() bool               { return true }
 
-func (t *GrepRepoTool) PermissionText(args *Args) (string, error) {
+func (t *GrepRepoTool) Describe(args *Args) (*ToolDescription, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	root := va.workdir.Rel()
+	if root == "" {
+		root = "."
+	}
+
+	title := fmt.Sprintf("Search for %q in %s", va.pattern, root)
+	pt, err := t.buildPreview(va)
+	if err != nil {
+		return nil, err
+	}
+
+	locs := []types.ToolLocation{
+		{Path: root},
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindSearch,
+		Preview:   pt,
+		Locations: locs,
+	}, nil
+}
+
+func (t *GrepRepoTool) buildPreview(va *grepRepoArgs) (string, error) {
 	// Check if rg (ripgrep) is available
 	var spec execx.Spec
 	if _, err := exec.LookPath("rg"); err == nil {

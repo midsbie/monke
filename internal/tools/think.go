@@ -87,13 +87,17 @@ func (t *ThinkTool) HumanName() string          { return "Think" }
 func (t *ThinkTool) IsInternal() bool           { return true }
 func (t *ThinkTool) IsSafe() bool               { return true }
 
-func (t *ThinkTool) PermissionText(args *Args) (string, error) {
-	prompt := strings.TrimSpace(args.String("prompt", ""))
-	if prompt == "" {
-		return "Use a dedicated reasoning model to think through a prompt.", nil
+func (t *ThinkTool) Describe(args *Args) (*ToolDescription, error) {
+	preview := strings.TrimSpace(args.String("prompt", ""))
+	if preview == "" {
+		preview = "Use a dedicated reasoning model to think through a prompt."
 	}
 
-	return prompt, nil
+	return &ToolDescription{
+		Title:   "Reasoning",
+		Kind:    types.ToolKindThink,
+		Preview: preview,
+	}, nil
 }
 
 func (t *ThinkTool) Run(ctx context.Context, args *Args) ToolResult {

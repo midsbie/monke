@@ -100,6 +100,36 @@ func (t *RunCommandTool) HumanName() string          { return "Run command" }
 func (t *RunCommandTool) IsInternal() bool           { return false }
 func (t *RunCommandTool) IsSafe() bool               { return false }
 
+func (t *RunCommandTool) Describe(args *Args) (*ToolDescription, error) {
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return nil, err
+	}
+
+	rel := va.workdir.Rel()
+	title := "Run command"
+	if !t.WS.IsRoot(va.workdir) {
+		if rel == "" {
+			rel = "."
+		}
+		title = fmt.Sprintf("Run command in %s", rel)
+	}
+
+	pt := t.buildPreview(va)
+
+	locs := []types.ToolLocation(nil)
+	if rel != "" {
+		locs = []types.ToolLocation{{Path: rel}}
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindExecute,
+		Preview:   pt,
+		Locations: locs,
+	}, nil
+}
+
 // SubjectVariant implements tools.SubjectProvider to return the declared
 // executable as the variant for policy/remember decisions. When missing,
 // no subject variant is provided to avoid brittle parsing.
@@ -117,14 +147,9 @@ func (t *RunCommandTool) SubjectVariant(args *Args) (string, bool) {
 	return exe, true
 }
 
-func (t *RunCommandTool) PermissionText(args *Args) (string, error) {
-	va, err := t.validateAndNormalizeArgs(args)
-	if err != nil {
-		return "", err
-	}
-
+func (t *RunCommandTool) buildPreview(va *runCommandArgs) string {
 	if t.WS.IsRoot(va.workdir) {
-		return va.command, nil
+		return va.command
 	}
 
 	// Show relative path for cleaner preview
@@ -134,7 +159,7 @@ func (t *RunCommandTool) PermissionText(args *Args) (string, error) {
 	} else if strings.HasPrefix(relPath, "/") {
 		relPath = "." + relPath
 	}
-	return fmt.Sprintf("cd %s && %s", relPath, va.command), nil
+	return fmt.Sprintf("cd %s && %s", relPath, va.command)
 }
 
 func (t *RunCommandTool) Run(ctx context.Context, args *Args) ToolResult {

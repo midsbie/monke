@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 )
 
 var _ Provider = (*RequestUserInputTool)(nil)
@@ -49,8 +50,22 @@ func (t *RequestUserInputTool) HumanName() string          { return "Request use
 func (t *RequestUserInputTool) IsInternal() bool           { return true }
 func (t *RequestUserInputTool) IsSafe() bool               { return true }
 
-func (t *RequestUserInputTool) PermissionText(args *Args) (string, error) {
-	return "", nil
+func (t *RequestUserInputTool) Describe(args *Args) (*ToolDescription, error) {
+	va, err := t.validateAndNormalizeArgs(args)
+	if err != nil {
+		return nil, err
+	}
+
+	preview := ""
+	if len(va.questions) > 0 {
+		preview = strings.TrimSpace(va.questions[0])
+	}
+
+	return &ToolDescription{
+		Title:   "Request user input",
+		Kind:    types.ToolKindThink,
+		Preview: preview, // intentionally allowing potential empty preview
+	}, nil
 }
 
 // Run executes the user input request operation

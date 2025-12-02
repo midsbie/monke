@@ -2,8 +2,10 @@ package tools
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
+	"github.com/martinohmann/go-difflib/difflib"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
@@ -69,4 +71,37 @@ func verifyPathIsDir(w *workspace.Workspace, p workspace.Path) error {
 	}
 
 	return nil
+}
+
+func computeDiff(p workspace.Path, a, b string) (string, error) {
+	r := p.Rel()
+	diff := difflib.UnifiedDiff{
+		A:        difflib.SplitLines(a),
+		B:        difflib.SplitLines(b),
+		FromFile: r,
+		ToFile:   r,
+		Context:  3,
+	}
+	text, err := difflib.GetUnifiedDiffString(diff)
+	if err != nil {
+		return "", fmt.Errorf("failed to compute diff: %w", err)
+	}
+
+	return text, nil
+}
+
+func readFileText(p workspace.Path) (string, bool, error) {
+	data, err := os.ReadFile(p.Abs())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+
+	return normalizeLF(string(data)), true, nil
+}
+
+func normalizeLF(s string) string {
+	return strings.ReplaceAll(s, "\r\n", "\n")
 }

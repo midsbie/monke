@@ -24,12 +24,20 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 		return &upd, e.Meta
 
 	case events.ToolCallStartEvent:
-		upd := acp.StartToolCall(acp.ToolCallId(e.CallID), func() string {
-			if e.Name == "" {
-				return e.PermissionText
-			}
-			return e.Name
-		}(), acp.WithStartContent(ACPToolCallTextBlockContent(e.PermissionText)))
+		opts := []acp.ToolCallStartOpt{acp.WithStartContent(ACPToolCallTextBlockContent(e.Preview))}
+		if kind := ACPToolKindFromType(e.Kind); kind != nil {
+			opts = append(opts, acp.WithStartKind(*kind))
+		}
+		if locs := ACPToolLocationsFromType(e.Locations); len(locs) > 0 {
+			opts = append(opts, acp.WithStartLocations(locs))
+		}
+
+		title := e.Name
+		if title == "" {
+			title = e.CallID
+		}
+
+		upd := acp.StartToolCall(acp.ToolCallId(e.CallID), title, opts...)
 		return &upd, nil
 
 	case events.ToolResultEvent:
@@ -48,15 +56,81 @@ func EventToACPUpdate(ev events.Transportable) (*acp.SessionUpdate, any) {
 		// Preserve display mode as tool-local metadata so downstream clients (including
 		// Monke TUI) can render tool output appropriately.
 		if upd.ToolCallUpdate != nil {
-			upd.ToolCallUpdate.Meta = map[string]any{
+			meta := map[string]any{
 				"display_mode": e.DisplayMode.String(),
 			}
+			if e.Auth != nil {
+				auth := map[string]any{
+					"decision": int(e.Auth.Decision),
+					"remember": e.Auth.Remember,
+				}
+				if e.Auth.Source != events.ToolAuthSourceUnknown {
+					auth["source"] = int(e.Auth.Source)
+				}
+				meta["auth"] = auth
+			}
+			upd.ToolCallUpdate.Meta = meta
 		}
 		return &upd, nil
 
 	default:
 		return nil, nil
 	}
+}
+
+// ACPToolKindFromType maps an internal ToolKind into an ACP ToolKind. Unknown
+// or empty kinds return nil so callers can omit the field.
+func ACPToolKindFromType(k types.ToolKind) *acp.ToolKind {
+	switch k {
+	case types.ToolKindRead:
+		v := acp.ToolKindRead
+		return &v
+	case types.ToolKindEdit:
+		v := acp.ToolKindEdit
+		return &v
+	case types.ToolKindSearch:
+		v := acp.ToolKindSearch
+		return &v
+	case types.ToolKindExecute:
+		v := acp.ToolKindExecute
+		return &v
+	case types.ToolKindThink:
+		v := acp.ToolKindThink
+		return &v
+	default:
+		return nil
+	}
+}
+
+// ACPToolLocationsFromType maps internal ToolLocation values into ACP
+// ToolCallLocation values. Entries with empty paths are dropped. Returns nil
+// when there are no usable locations.
+func ACPToolLocationsFromType(locs []types.ToolLocation) []acp.ToolCallLocation {
+	if len(locs) == 0 {
+		return nil
+	}
+
+	out := make([]acp.ToolCallLocation, 0, len(locs))
+	for _, loc := range locs {
+		if loc.Path == "" {
+			continue
+		}
+
+		acpLoc := acp.ToolCallLocation{
+			Path: loc.Path,
+		}
+		if loc.Line > 0 {
+			line := loc.Line
+			acpLoc.Line = &line
+		}
+
+		out = append(out, acpLoc)
+	}
+
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // ACPNotificationToAgentEvents maps an ACP session notification into domain events.
@@ -115,8 +189,38 @@ func acpAgentMessageChunkToEv(upd *acp.SessionUpdateAgentMessageChunk, meta any,
 }
 
 func acpToolCallToEv(tc *acp.SessionUpdateToolCall, out []events.Event) []events.Event {
-	permissionText := ExtractToolCallTextContent(tc.Content)
-	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, permissionText))
+	preview := ExtractToolCallTextContent(tc.Content)
+	var kind types.ToolKind
+	if tc.Kind != "" {
+		switch tc.Kind {
+		case acp.ToolKindRead:
+			kind = types.ToolKindRead
+		case acp.ToolKindEdit:
+			kind = types.ToolKindEdit
+		case acp.ToolKindSearch:
+			kind = types.ToolKindSearch
+		case acp.ToolKindExecute:
+			kind = types.ToolKindExecute
+		case acp.ToolKindThink:
+			kind = types.ToolKindThink
+		default:
+			kind = ""
+		}
+	}
+
+	locations := make([]types.ToolLocation, 0, len(tc.Locations))
+	for _, loc := range tc.Locations {
+		if loc.Path == "" {
+			continue
+		}
+		l := types.ToolLocation{Path: loc.Path}
+		if loc.Line != nil && *loc.Line > 0 {
+			l.Line = *loc.Line
+		}
+		locations = append(locations, l)
+	}
+
+	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, preview, kind, locations))
 }
 
 func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []events.Event) []events.Event {
@@ -134,7 +238,7 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 	output := ExtractToolCallTextContent(tcu.Content)
 	success := *tcu.Status == acp.ToolCallStatusCompleted
 
-	return append(out, events.NewToolResult(
+	ev := events.NewToolResult(
 		string(tcu.ToolCallId), // callID
 		name,
 		output,
@@ -143,7 +247,13 @@ func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []eve
 		types.ContentFormatPlain, // format
 		success,
 		toolDisplayModeFromMeta(tcu.Meta),
-	))
+	)
+
+	if auth := toolAuthMetaFromMeta(tcu.Meta); auth != nil {
+		ev.Auth = auth
+	}
+
+	return append(out, ev)
 }
 
 // toolDisplayModeFromMeta decodes a ToolDisplayMode hint from an ACP meta payload.
@@ -164,6 +274,67 @@ func toolDisplayModeFromMeta(meta any) types.ToolDisplayMode {
 	}
 
 	return types.ToolDisplayModeFromString(raw)
+}
+
+func toolAuthMetaFromMeta(meta any) *events.ToolAuthMeta {
+	if meta == nil {
+		return nil
+	}
+
+	m, ok := meta.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	raw, ok := m["auth"].(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	var decision events.ToolAuthDecision
+	var source events.ToolAuthSource
+	if v, ok := raw["decision"]; ok {
+		switch d := v.(type) {
+		case int:
+			decision = events.ToolAuthDecision(d)
+		case int32:
+			decision = events.ToolAuthDecision(d)
+		case int64:
+			decision = events.ToolAuthDecision(d)
+		case float64:
+			decision = events.ToolAuthDecision(int(d))
+		default:
+			decision = events.ToolAuthDecisionUnknown
+		}
+	}
+
+	if v, ok := raw["source"]; ok {
+		switch s := v.(type) {
+		case int:
+			source = events.ToolAuthSource(s)
+		case int32:
+			source = events.ToolAuthSource(s)
+		case int64:
+			source = events.ToolAuthSource(s)
+		case float64:
+			source = events.ToolAuthSource(int(s))
+		default:
+			source = events.ToolAuthSourceUnknown
+		}
+	}
+
+	remember, _ := raw["remember"].(bool)
+
+	// If both fields are zero/false, treat as absent.
+	if decision == events.ToolAuthDecisionUnknown && !remember && source == events.ToolAuthSourceUnknown {
+		return nil
+	}
+
+	return &events.ToolAuthMeta{
+		Decision: decision,
+		Remember: remember,
+		Source:   source,
+	}
 }
 
 // extractAssistantMeta attempts to decode any meta payload into an AssistantMeta.

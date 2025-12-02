@@ -35,14 +35,34 @@ func (f *rpcAuthorizerFactory) New(sid string) agent.Authorizer {
 
 func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.AuthorizationResult, error) {
 	title := call.HumanName()
-	permissionText, _ := call.PermissionText()
+	preview := ""
+	var desc *tools.ToolDescription
+
+	if d, err := call.Description(); err == nil && d != nil {
+		desc = d
+		if desc.Title != "" {
+			title = desc.Title
+		}
+		preview = desc.Preview
+	}
+
+	toolCall := acpsdk.ToolCallUpdate{
+		ToolCallId: acpsdk.ToolCallId(call.ID()),
+		Title:      &title,
+		Content:    mappings.ACPToolCallTextBlockContent(preview),
+	}
+	if desc != nil {
+		if kind := mappings.ACPToolKindFromType(desc.Kind); kind != nil {
+			toolCall.Kind = kind
+		}
+		if locs := mappings.ACPToolLocationsFromType(desc.Locations); len(locs) > 0 {
+			toolCall.Locations = locs
+		}
+	}
+
 	req := acpsdk.RequestPermissionRequest{
 		SessionId: acpsdk.SessionId(a.sid),
-		ToolCall: acpsdk.ToolCallUpdate{
-			ToolCallId: acpsdk.ToolCallId(call.ID()),
-			Title:      &title,
-			Content:    mappings.ACPToolCallTextBlockContent(permissionText),
-		},
+		ToolCall:  toolCall,
 		Options: []acpsdk.PermissionOption{
 			{
 				OptionId: optionAllowOnce,
@@ -66,7 +86,6 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.
 	if err != nil {
 		return agent.AuthorizationResult{
 			Status: agent.ToolAuthDeniedPrepError,
-			Reason: "RPC error",
 			Err:    err,
 		}, err
 	}
@@ -76,34 +95,41 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.
 		// User selected an option
 		switch resp.Outcome.Selected.OptionId {
 		case optionAllowOnce:
-			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "user approved"}, nil
+			return agent.AuthorizationResult{
+				Status: agent.ToolAuthApproved,
+				Source: agent.AuthSourceUser,
+			}, nil
 
 		case optionAllowAlways:
-			return agent.AuthorizationResult{Status: agent.ToolAuthApproved, Reason: "user approved (remember)", Remember: true}, nil
+			return agent.AuthorizationResult{
+				Status:   agent.ToolAuthApproved,
+				Remember: true,
+				Source:   agent.AuthSourceUser,
+			}, nil
 
 		case optionDenyOnce:
 			return agent.AuthorizationResult{
 				Status: agent.ToolAuthDeniedByUser,
-				Reason: "user denied",
+				Source: agent.AuthSourceUser,
 			}, nil
 
 		default:
 			return agent.AuthorizationResult{
 				Status: agent.ToolAuthDeniedPrepError,
-				Reason: fmt.Sprintf("unknown option: %v", resp.Outcome.Selected.OptionId),
+				Source: agent.AuthSourceUser,
 			}, fmt.Errorf("unknown permission option")
 		}
 	} else if resp.Outcome.Cancelled != nil {
 		// User cancelled the permission request
 		return agent.AuthorizationResult{
 			Status: agent.ToolAuthDeniedByUser,
-			Reason: "user cancelled",
+			Source: agent.AuthSourceUser,
 		}, nil
 	}
 
 	// Unknown outcome
 	return agent.AuthorizationResult{
 		Status: agent.ToolAuthDeniedPrepError,
-		Reason: "unknown outcome",
+		Source: agent.AuthSourceUser,
 	}, fmt.Errorf("unknown permission outcome")
 }

@@ -48,9 +48,9 @@ func (s *ClientSessionAdapter) WriteTextFile(ctx context.Context, params acp.Wri
 func (s *ClientSessionAdapter) RequestPermission(ctx context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	callID := string(params.ToolCall.ToolCallId)
 	name := extractToolName(params.ToolCall)
-	permissionText := mappings.ExtractToolCallTextContent(params.ToolCall.Content)
+	preview := mappings.ExtractToolCallTextContent(params.ToolCall.Content)
 
-	if err := s.sess.Bus().Publish(events.NewToolAuthRequest(callID, name, permissionText)); err != nil {
+	if err := s.sess.Bus().Publish(events.NewToolAuthRequest(callID, name, preview)); err != nil {
 		return acp.RequestPermissionResponse{}, fmt.Errorf("failed to publish auth request: %w", err)
 	}
 

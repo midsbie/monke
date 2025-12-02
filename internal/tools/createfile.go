@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	"github.com/midsbie/monke/internal/types"
 	"github.com/midsbie/monke/internal/workspace"
 )
 
@@ -63,13 +64,34 @@ func (t *CreateFileTool) HumanName() string          { return "Create file" }
 func (t *CreateFileTool) IsInternal() bool           { return false }
 func (t *CreateFileTool) IsSafe() bool               { return false }
 
-// PermissionText computes and returns the diff that would result from running the tool.
-func (t *CreateFileTool) PermissionText(args *Args) (string, error) {
+func (t *CreateFileTool) Describe(args *Args) (*ToolDescription, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	rel := va.path.Rel()
+	title := fmt.Sprintf("Create %s", rel)
+
+	pt, err := t.buildPreview(va)
+	if err != nil {
+		return nil, err
+	}
+
+	locs := []types.ToolLocation{
+		{Path: rel},
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindEdit,
+		Preview:   pt,
+		Locations: locs,
+	}, nil
+}
+
+// buildPreview computes and returns the diff that would result from running the tool.
+func (t *CreateFileTool) buildPreview(va *createArgs) (string, error) {
 	_, exists, err := readFileText(va.path)
 	if err != nil {
 		return "", err
@@ -119,6 +141,7 @@ func (t *CreateFileTool) Run(ctx context.Context, args *Args) ToolResult {
 		IsTerminating: false,
 		Summary:       summary,
 		Metrics:       map[string]int{"lines": lines},
+		DisplayMode:   types.ToolDisplaySummaryWithSnippet,
 	}
 }
 

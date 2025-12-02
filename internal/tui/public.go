@@ -214,14 +214,14 @@ func (e *eventSink) EndTurn() {
 	e.p.Send(EndTurnMsg{})
 }
 
-func (e *eventSink) RequestToolAuth(name, permissionText string, respond func(allowed bool, remember bool)) {
+func (e *eventSink) RequestToolAuth(name, preview string, respond func(allowed bool, remember bool)) {
 	if respond == nil {
 		return
 	}
 
 	msg := RequestToolAuthMsg{
-		Name:           name,
-		PermissionText: permissionText,
+		Name:    name,
+		Preview: preview,
 		OnAuth: func(allowed bool, remember bool) tea.Cmd {
 			respond(allowed, remember)
 			return nil

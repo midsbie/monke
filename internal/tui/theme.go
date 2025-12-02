@@ -71,12 +71,12 @@ var (
 	styleBullet = lipgloss.NewStyle().PaddingRight(1)
 
 	// Tool line atoms
-	styleToolBlock          = styleMessage.PaddingLeft(2)
-	styleToolName           = lipgloss.NewStyle().Bold(true)
-	styleToolSummary        = lipgloss.NewStyle().Foreground(cInfo)
-	styleToolDuration       = lipgloss.NewStyle().Foreground(cMuted)
-	styleToolPermissionText = lipgloss.NewStyle().Foreground(cAccent).Padding(1, 0, 0, 2)
-	styleToolOutput         = lipgloss.NewStyle().Foreground(cMuted).Padding(1, 0, 0, 4)
+	styleToolBlock       = styleMessage.PaddingLeft(2)
+	styleToolName        = lipgloss.NewStyle().Bold(true)
+	styleToolDuration    = lipgloss.NewStyle().Foreground(cMuted)
+	styleToolPreviewText = lipgloss.NewStyle().Foreground(cAccent).Padding(1, 0, 0, 2)
+	styleToolSummary     = lipgloss.NewStyle().Foreground(cInfo)
+	styleToolOutput      = lipgloss.NewStyle().Foreground(cMuted).Padding(1, 0, 0, 4)
 
 	styleToolDone     = lipgloss.NewStyle().Foreground(cOK)
 	styleToolCanceled = lipgloss.NewStyle().Foreground(cErr)

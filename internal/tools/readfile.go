@@ -72,12 +72,39 @@ func (t *ReadFileTool) HumanName() string          { return "Read file" }
 func (t *ReadFileTool) IsInternal() bool           { return false }
 func (t *ReadFileTool) IsSafe() bool               { return true }
 
-func (t *ReadFileTool) PermissionText(args *Args) (string, error) {
+func (t *ReadFileTool) Describe(args *Args) (*ToolDescription, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	rel := va.path.Rel()
+	title := ""
+	if va.line < 1 {
+		title = fmt.Sprintf("Read %s", rel)
+	} else {
+		title = fmt.Sprintf("Read %s (around line %d)", rel, va.line)
+	}
+
+	pt, err := t.buildPreview(va)
+	if err != nil {
+		return nil, err
+	}
+
+	loc := types.ToolLocation{Path: rel}
+	if va.line > 0 {
+		loc.Line = va.line
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindRead,
+		Preview:   pt,
+		Locations: []types.ToolLocation{loc},
+	}, nil
+}
+
+func (t *ReadFileTool) buildPreview(va *readFileArgs) (string, error) {
 	path := va.path.Rel()
 
 	if va.line < 1 {

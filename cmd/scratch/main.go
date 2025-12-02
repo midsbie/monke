@@ -15,52 +15,7 @@ import (
 )
 
 func main() {
-	// runEditFile()
 	runCommand()
-}
-
-func runEditFile() {
-	cwd, err := os.Getwd()
-	if err != nil {
-		panic(err)
-	}
-
-	ws, err := workspace.New(cwd)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	// Accept path as a command-line argument
-	path := flag.String("path", "", "relative path to target file")
-	flag.Parse()
-	if path == nil || *path == "" {
-		panic("path argument is required")
-	}
-
-	t := tools.EditFileTool{WS: ws}
-	a := tools.NewArgs(map[string]any{
-		"path": *path,
-		"old_string": `	version = "dev"
-	commit  = "unknown"`,
-		"new_string": `	version = "0.1.0"
-	commit  = "abcd1234"`,
-	})
-
-	r, err := t.PermissionText(a)
-	if err != nil {
-		panic(err.Error())
-	}
-	fmt.Printf("Permission text:\n----------------\n%s\n", r)
-
-	rt := t.Run(context.Background(), a)
-	fmt.Printf("\nRun:\n----------------\n")
-	switch r := rt.(type) {
-	case tools.ToolSuccess:
-		fmt.Println(r.Content)
-	case tools.ToolFailure:
-		fmt.Println(r.Error(), r.PartialContent)
-	}
-	fmt.Println()
 }
 
 func runCommand() {
@@ -70,17 +25,6 @@ func runCommand() {
 	if cmd == nil || *cmd == "" {
 		panic("cmd argument is required")
 	}
-
-	// 	c := exec.Command("sh", "-c", *cmd)
-	// 	output, err := c.CombinedOutput()
-	// 	fmt.Println("Output:", string(output))
-	// 	if err != nil {
-	// 		panic(err)
-	// 	}
-	//
-	// 	if true {
-	// 		panic("")
-	// 	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -99,14 +43,15 @@ func runCommand() {
 		"workdir":    ws.Root().Rel(),
 	})
 
-	r, err := t.PermissionText(a)
+	desc, err := t.Describe(a)
 	if err != nil {
 		panic(err.Error())
 	}
-	fmt.Printf("Permission text:\n----------------\n%s\n", r)
+	fmt.Printf("TOOL DESCRIPTION\n----------------\nTitle: %s\nKind: %s\nPreview: %s\nLocations: %+v\n",
+		desc.Title, desc.Kind, desc.Preview, desc.Locations)
 
 	rt := t.Run(context.Background(), a)
-	fmt.Printf("\nRun:\n----------------\n")
+	fmt.Printf("\nRUN\n----------------\n")
 	switch r := rt.(type) {
 	case tools.ToolSuccess:
 		fmt.Println(r.Content)

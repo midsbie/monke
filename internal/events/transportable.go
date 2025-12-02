@@ -51,10 +51,10 @@ func NewAssistantChunk(text string, usage *types.TokenUsage) AssistantChunkEvent
 
 // ToolAuthRequestEvent signals that a tool requires user authorization.
 type ToolAuthRequestEvent struct {
-	At             time.Time
-	CallID         string // Correlation ID for this tool call
-	Name           string // Tool name (e.g., "bash")
-	PermissionText string // Human-readable command preview
+	At      time.Time
+	CallID  string // Correlation ID for this tool call
+	Name    string // Tool name (e.g., "bash")
+	Preview string // Human-readable preview text
 }
 
 func (ToolAuthRequestEvent) event()         {}
@@ -65,21 +65,25 @@ func (e ToolAuthRequestEvent) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("call_id", e.CallID),
 		slog.String("name", e.Name),
-		slog.String("permission", utf8util.Ellipsis(e.PermissionText, 120)),
+		slog.String("preview", utf8util.Ellipsis(e.Preview, 120)),
 	)
 }
 
 // NewToolAuthRequest constructs a ToolAuthRequestEvent.
-func NewToolAuthRequest(callID, name, permissionText string) ToolAuthRequestEvent {
-	return ToolAuthRequestEvent{At: time.Now(), CallID: callID, Name: name, PermissionText: permissionText}
+func NewToolAuthRequest(callID, name, preview string) ToolAuthRequestEvent {
+	return ToolAuthRequestEvent{At: time.Now(), CallID: callID, Name: name, Preview: preview}
 }
 
 // ToolCallStartEvent signals that a tool call is about to be executed.
 type ToolCallStartEvent struct {
-	At             time.Time
-	CallID         string
-	Name           string
-	PermissionText string
+	At      time.Time
+	CallID  string
+	Name    string
+	Preview string
+	// Kind is an optional high-level classification of the tool call intent.
+	Kind types.ToolKind
+	// Locations identifies workspace-relative locations the tool will operate on.
+	Locations []types.ToolLocation
 }
 
 func (ToolCallStartEvent) event()         {}
@@ -90,13 +94,52 @@ func (e ToolCallStartEvent) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("call_id", e.CallID),
 		slog.String("name", e.Name),
-		slog.String("permission", utf8util.Ellipsis(e.PermissionText, 120)),
+		slog.String("preview", utf8util.Ellipsis(e.Preview, 120)),
+		slog.String("kind", string(e.Kind)),
+		slog.Int("locations", len(e.Locations)),
 	)
 }
 
 // NewToolCallStart constructs a ToolCallStartEvent.
-func NewToolCallStart(callID, name, permissionText string) ToolCallStartEvent {
-	return ToolCallStartEvent{At: time.Now(), CallID: callID, Name: name, PermissionText: permissionText}
+func NewToolCallStart(callID, name, preview string, kind types.ToolKind, locations []types.ToolLocation) ToolCallStartEvent {
+	return ToolCallStartEvent{
+		At:        time.Now(),
+		CallID:    callID,
+		Name:      name,
+		Preview:   preview,
+		Kind:      kind,
+		Locations: locations,
+	}
+}
+
+// ToolAuthDecision describes the high-level outcome of authorization for a tool
+// call when applicable. Unknown is the zero value.
+type ToolAuthDecision uint8
+
+const (
+	ToolAuthDecisionUnknown ToolAuthDecision = iota
+	ToolAuthDecisionApproved
+	ToolAuthDecisionDenied
+	ToolAuthDecisionDeniedPrepError
+)
+
+// ToolAuthSource describes where an authorization decision originated from.
+// Unknown is the zero value.
+type ToolAuthSource uint8
+
+const (
+	ToolAuthSourceUnknown ToolAuthSource = iota
+	ToolAuthSourceUser
+	ToolAuthSourcePolicy
+	ToolAuthSourceRemembered
+)
+
+// ToolAuthMeta carries optional authorization metadata alongside a ToolResult.
+// It is advisory and not required for basic rendering.
+type ToolAuthMeta struct {
+	Decision ToolAuthDecision `json:"decision"`
+	Remember bool             `json:"remember"`
+	Source   ToolAuthSource   `json:"source"`
 }
 
 // ToolResultEvent contains the result of a tool execution.
@@ -111,6 +154,10 @@ type ToolResultEvent struct {
 	Format  types.ContentFormat
 	// DisplayMode is advisory UI metadata; it does not affect transport.
 	DisplayMode types.ToolDisplayMode
+
+	// Auth is optional authorization metadata for this tool call, when the
+	// result is directly tied to an authorization decision.
+	Auth *ToolAuthMeta
 }
 
 func (ToolResultEvent) event()         {}
@@ -132,6 +179,13 @@ func (e ToolResultEvent) LogValue() slog.Value {
 	}
 	if e.DisplayMode != types.ToolDisplayFull {
 		attrs = append(attrs, slog.Any("display_mode", e.DisplayMode))
+	}
+	if e.Auth != nil {
+		attrs = append(attrs, slog.Any("auth", slog.GroupValue(
+			slog.Int("decision", int(e.Auth.Decision)),
+			slog.Bool("remember", e.Auth.Remember),
+			slog.Int("source", int(e.Auth.Source)),
+		)))
 	}
 	return slog.GroupValue(attrs...)
 }

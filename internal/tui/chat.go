@@ -135,7 +135,7 @@ func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		handler := WithAuth(func(allow bool, remember bool) tea.Cmd {
 			return tea.Batch(t.OnAuth(allow, remember), Dispatch(EndToolAuthRequestMsg{}))
 		})
-		c.auth = NewToolAuthPrompt(t.Name, t.PermissionText, handler)
+		c.auth = NewToolAuthPrompt(t.Name, t.Preview, handler)
 		return c, c.auth.Init()
 
 	case EndToolAuthRequestMsg:

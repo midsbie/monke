@@ -73,12 +73,36 @@ func (t *FindFilesTool) HumanName() string          { return "Find files" }
 func (t *FindFilesTool) IsInternal() bool           { return false }
 func (t *FindFilesTool) IsSafe() bool               { return true }
 
-func (t *FindFilesTool) PermissionText(args *Args) (string, error) {
+func (t *FindFilesTool) Describe(args *Args) (*ToolDescription, error) {
 	va, err := t.validateAndNormalizeArgs(args)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	root := va.workdir.Rel()
+	if root == "" {
+		root = "."
+	}
+
+	title := fmt.Sprintf("Find files in %s", root)
+	pt, err := t.buildPreview(va)
+	if err != nil {
+		return nil, err
+	}
+
+	locs := []types.ToolLocation{
+		{Path: root},
+	}
+
+	return &ToolDescription{
+		Title:     title,
+		Kind:      types.ToolKindSearch,
+		Preview:   pt,
+		Locations: locs,
+	}, nil
+}
+
+func (t *FindFilesTool) buildPreview(va *findFilesArgs) (string, error) {
 	_, shell, err := t.buildSpec(va)
 	if err != nil {
 		return "", err
