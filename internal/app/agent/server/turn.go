@@ -17,13 +17,32 @@ type turn struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	result appagent.TurnResult
-	out    appagent.EventOut
+	events chan events.Event
 }
 
-func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorizer, text string, out appagent.EventOut) (*turn, error) {
+// chanPublisher implements agent.EventPublisher by sending events onto a channel.
+// It honours ctx.Done() to avoid blocking indefinitely when the turn context is
+// cancelled or the caller no longer cares about the result.
+type chanPublisher struct {
+	ch chan<- events.Event
+}
+
+func (p *chanPublisher) Publish(ctx context.Context, ev events.Event) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case p.ch <- ev:
+		return true
+	}
+}
+
+func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorizer, text string) (*turn, error) {
 	ctx, cancel := context.WithCancel(parent)
 
-	stream, err := streamer.StreamWithToolExecution(ctx, text, auth, out)
+	eventsCh := make(chan events.Event, 16)
+	pub := &chanPublisher{ch: eventsCh}
+
+	stream, err := streamer.StreamWithToolExecution(ctx, text, auth, pub)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("failed to start agent stream: %w", err)
@@ -33,7 +52,7 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 		stream: stream,
 		cancel: cancel,
 		done:   make(chan struct{}),
-		out:    out,
+		events: eventsCh,
 	}
 
 	// Wait for stream completion and capture authoritative result
@@ -53,6 +72,10 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 			t.result = appagent.TurnResult{Err: err}
 			slog.Debug("Agent stream completed with nil response", "err", err)
 		}
+
+		// All agent event production has stopped once stream.Wait() returns, so it is now
+		// safe to close the events channel to signal completion to readers.
+		close(t.events)
 		close(t.done)
 	}()
 
@@ -61,7 +84,7 @@ func newTurn(parent context.Context, streamer turnStreamer, auth agent.Authorize
 
 // Events returns the stream's event channel directly (no copying)
 func (t *turn) Events() <-chan events.Event {
-	return t.out.Events()
+	return t.events
 }
 
 func (t *turn) Cancel() {

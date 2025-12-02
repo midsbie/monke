@@ -19,7 +19,6 @@ type serverSession struct {
 	id         string
 	streamer   turnStreamer
 	authorizer agent.Authorizer
-	outFactory appagent.EventOutFactory
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -30,13 +29,12 @@ type serverSession struct {
 }
 
 // newServerSession creates a new session instance.
-func newServerSession(ctx context.Context, id string, ag turnStreamer, auth agent.Authorizer, ef appagent.EventOutFactory) *serverSession {
+func newServerSession(ctx context.Context, id string, ag turnStreamer, auth agent.Authorizer) *serverSession {
 	ctx, cancel := context.WithCancel(ctx)
 	return &serverSession{
 		id:         id,
 		streamer:   ag,
 		authorizer: auth,
-		outFactory: ef,
 		ctx:        ctx,
 		cancel:     cancel,
 	}
@@ -63,8 +61,7 @@ func (s *serverSession) StartTurn(text string) (appagent.Turn, error) {
 	turnCtx, cancel := context.WithCancel(s.ctx)
 	s.mu.Unlock()
 
-	out := s.outFactory.New(turnCtx)
-	t, err := newTurn(turnCtx, s.streamer, s.authorizer, text, out)
+	t, err := newTurn(turnCtx, s.streamer, s.authorizer, text)
 	if err != nil {
 		cancel()
 		return nil, err

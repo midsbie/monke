@@ -46,9 +46,8 @@ func (s *Store) Create(ctx context.Context, conn acp.Client, params acp.NewSessi
 	// Wrap with policy authorizer that can preempt prompts and remember decisions.
 	// Use the shared authzStore to persist authorization decisions across sessions.
 	af := authz.NewFactoryWithStore(baseAF, s.cfg, s.ws, s.authzStore)
-	pf := &publisherFactory{}
 
-	coreSess, err := s.factory.Create(ctx, af, pf)
+	coreSess, err := s.factory.Create(ctx, af)
 	if err != nil {
 		return nil, err
 	}

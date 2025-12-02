@@ -8,15 +8,8 @@ import (
 	"github.com/midsbie/monke/internal/types"
 )
 
-// EventOut is the event output port used by the server adapter.
-// It embeds the agent's publisher (write) and exposes a read side.
-type EventOut interface {
-	agent.EventPublisher
-	Events() <-chan events.Event
-}
-
 type SessionFactory interface {
-	Create(ctx context.Context, af AuthorizerFactory, ef EventOutFactory) (ServerSession, error)
+	Create(ctx context.Context, af AuthorizerFactory) (ServerSession, error)
 }
 
 type ServerSession interface {
@@ -31,12 +24,6 @@ type ServerSession interface {
 // the app layer and avoids lazy initialization tricks.
 type AuthorizerFactory interface {
 	New(sessionID string) agent.Authorizer
-}
-
-// EventOutFactory produces a per-turn event stream bound to a context.
-// The returned EventOut must close its Events() channel when ctx.Done().
-type EventOutFactory interface {
-	New(ctx context.Context) EventOut
 }
 
 type Turn interface {
