@@ -22,8 +22,9 @@ type Chat struct {
 	history    HistoryStore
 	renderer   transcriptRenderer
 
-	overlayView  string
-	overlayDirty bool
+	overlayView    string
+	overlayDirty   bool
+	onWidthChange  func(int)
 
 	stats   tea.Model
 	spinner *Spinner
@@ -40,6 +41,14 @@ type ChatOption func(*Chat)
 // WithIntentEmitter wires a function used to emit standardized intents to the app.
 func WithIntentEmitter(fn func(Intent) tea.Cmd) ChatOption {
 	return func(m *Chat) { m.emit = fn }
+}
+
+// WithTranscriptWidthSetter registers a callback that is invoked whenever the
+// transcript renderer width changes (e.g., on window resize). This allows
+// other components that render transcript content to stay in sync with the
+// main chat renderer's width.
+func WithTranscriptWidthSetter(fn func(int)) ChatOption {
+	return func(m *Chat) { m.onWidthChange = fn }
 }
 
 func WithInitialWorkspace(ws *workspace.Workspace) ChatOption {
@@ -77,6 +86,12 @@ func (c *Chat) Init() tea.Cmd {
 
 func (c *Chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
+	case tea.WindowSizeMsg:
+		c.renderer.SetWidth(t.Width)
+		if c.onWidthChange != nil {
+			c.onWidthChange(t.Width)
+		}
+
 	case BeginTurnMsg:
 		if c.spinner != nil {
 			slog.Warn("Received begin turn message but turn already active")

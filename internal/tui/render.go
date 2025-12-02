@@ -149,7 +149,7 @@ func RenderBadge(badge Badge, s string) string {
 }
 
 type transcriptRenderer struct {
-	defaultStyle         lipgloss.Style
+	width                int
 	asstMarkdownRenderer *markdownRenderer
 	userMarkdownRenderer *markdownRenderer
 }
@@ -166,10 +166,14 @@ func NewTranscriptRenderer() transcriptRenderer {
 	}
 
 	return transcriptRenderer{
-		defaultStyle:         lipgloss.NewStyle(),
 		asstMarkdownRenderer: asstMdRenderer,
 		userMarkdownRenderer: userMdRenderer,
 	}
+}
+
+func (r *transcriptRenderer) SetWidth(width int) {
+	slog.Debug("Setting transcript renderer width", "width", width)
+	r.width = width
 }
 
 func (r *transcriptRenderer) Render(e transcript.Entry) string {
@@ -202,12 +206,12 @@ func (r *transcriptRenderer) renderUser(v transcript.User) string {
 		return promptCommand + styleCommand.Render(text)
 	}
 
-	return renderMarkdown(text, r.userMarkdownRenderer, &userStyle)
+	return r.renderMarkdown(text, r.userMarkdownRenderer, &styleUser)
 }
 
 func (r *transcriptRenderer) renderAssistant(v transcript.Assistant) string {
 	text := normalizeMessage(v.Text)
-	return renderMarkdown(text, r.asstMarkdownRenderer, &styleAssistant)
+	return r.renderMarkdown(text, r.asstMarkdownRenderer, &styleAssistant)
 }
 
 func (r *transcriptRenderer) renderToolExecution(v transcript.Tool) string {
@@ -335,6 +339,21 @@ func (r *transcriptRenderer) renderToolBlock(tools []transcript.Tool) string {
 	return styleToolBlock.Render(block)
 }
 
+func (r *transcriptRenderer) renderMarkdown(text string, renderer *markdownRenderer, style *lipgloss.Style) string {
+	content := text
+	if renderer != nil {
+		rendered, err := renderer.Render(text)
+		if err == nil {
+			content = rendered
+		} else {
+			slog.Debug("Markdown rendering failed, falling back to plain text", "error", err)
+		}
+	}
+
+	content = strings.TrimRight(content, "\n")
+	return style.Width(r.width).Render(content)
+}
+
 func normalizeRenderSlice(blocks []string) []string {
 	out := make([]string, 0, len(blocks))
 	for _, b := range blocks {
@@ -395,19 +414,4 @@ func truncateLines(s string, max int) string {
 	}
 
 	return strings.Join(lines[:max], "\n") + "\n\n… (output truncated)"
-}
-
-func renderMarkdown(text string, renderer *markdownRenderer, style *lipgloss.Style) string {
-	content := text
-	if renderer != nil {
-		rendered, err := renderer.Render(text)
-		if err == nil {
-			content = rendered
-		} else {
-			slog.Debug("Markdown rendering failed, falling back to plain text", "error", err)
-		}
-	}
-
-	content = strings.TrimRight(content, "\n")
-	return style.Render(content)
 }

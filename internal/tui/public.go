@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/midsbie/monke/internal/events"
@@ -70,6 +71,9 @@ type AppUI struct {
 	intents chan Intent
 	sink    *eventSink
 	tm      TranscriptModel
+
+	latestWidth atomic.Int32
+	widthCh     chan struct{}
 }
 
 // New constructs the full TUI program and returns the facade.
@@ -78,6 +82,12 @@ func New(ws *workspace.Workspace, tm TranscriptModel, history HistoryStore) (*Ap
 
 	intents := make(chan Intent, 8)
 	cursor := NewHistoryCursor(history)
+
+	app := &AppUI{
+		intents: intents,
+		tm:      tm,
+		widthCh: make(chan struct{}, 1),
+	}
 
 	chat := NewChat(
 		tm,
@@ -95,6 +105,7 @@ func New(ws *workspace.Workspace, tm TranscriptModel, history HistoryStore) (*Ap
 				return nil
 			}
 		}),
+		WithTranscriptWidthSetter(app.setWidth),
 	)
 
 	ui := NewRoot(chat, WithQuit(func() tea.Cmd {
@@ -105,13 +116,10 @@ func New(ws *workspace.Workspace, tm TranscriptModel, history HistoryStore) (*Ap
 	}))
 
 	p := tea.NewProgram(ui)
+	app.p = p
+	app.sink = &eventSink{p: p}
 
-	return &AppUI{
-		p:       p,
-		intents: intents,
-		sink:    &eventSink{p: p},
-		tm:      tm,
-	}, nil
+	return app, nil
 }
 
 // Run starts the Bubble Tea program and blocks until it exits.
@@ -120,47 +128,68 @@ func (u *AppUI) Run(ctx context.Context) error {
 		<-ctx.Done()
 		u.Close()
 	}()
+
 	go func() {
 		r := NewTranscriptRenderer()
+		updates := u.tm.History().Updates()
 
 		var ps transcript.Stamp
-		for d := range u.tm.History().Updates() {
-			var ents []transcript.Entry
-			if d.Epoch != ps.Epoch {
-				slog.Debug("Rendering new history snapshot epoch", "last", ps.Epoch, "current", d.Epoch)
-				ents = u.tm.History().Snapshot(0, d.To)
-			} else if d.To <= ps.To {
-				slog.Warn("Received out-of-order history snapshot", "prev", ps, "delta", d)
-				continue
-			} else {
-				slog.Debug("Rendering history snapshot", "prev", ps, "delta", d)
-				ents = u.tm.History().Snapshot(ps.To, d.To)
-			}
+		for {
+			select {
+			case _, ok := <-u.widthCh:
+				if !ok {
+					return
+				}
 
-			ps = d
-			lines := strings.Builder{}
-			for _, e := range ents {
-				lines.WriteString(r.Render(e))
-			}
+				w := int(u.latestWidth.Load())
+				if w > 0 {
+					r.SetWidth(w)
+				}
 
-			s := lines.String()
+			case d, ok := <-updates:
+				if !ok {
+					return
+				}
 
-			// Why print directly here?
-			//
-			// Historically we posted a custom HistoryPrintMsg to the program and had
-			// Chat turn it into a tea.Printf command returned from Update.  Bubble Tea
-			// executes batch commands concurrently (see Program.execBatchMsg), so two
-			// Printf commands could complete out of order under load.  On some rare
-			// occasions, that race rendered content out of order.
-			//
-			// By printing directly from this goroutine via Program.Printf, we avoid
-			// execBatchMsg concurrency.  Printing is serialized through the program’s
-			// message/output handling, which removes the rare out-of-order rendering
-			// observed when spamming inputs.  We also strip trailing whitespace from
-			// each line to avoid Glamour/Lipgloss right-padding producing lines that
-			// exceed the terminal width and desynchronize Bubble Tea’s renderer.
-			if s != "" {
-				u.p.Printf("%s", sanitizeHistoryLines(s))
+				var ents []transcript.Entry
+				if d.Epoch != ps.Epoch {
+					slog.Debug("Rendering new history snapshot epoch", "last", ps.Epoch, "current", d.Epoch)
+					ents = u.tm.History().Snapshot(0, d.To)
+				} else if d.To <= ps.To {
+					slog.Warn("Received out-of-order history snapshot", "prev", ps, "delta", d)
+					continue
+				} else {
+					slog.Debug("Rendering history snapshot", "prev", ps, "delta", d)
+					ents = u.tm.History().Snapshot(ps.To, d.To)
+				}
+
+				ps = d
+				lines := strings.Builder{}
+				for _, e := range ents {
+					lines.WriteString(r.Render(e))
+				}
+
+				s := lines.String()
+
+				// Why print directly here?
+				//
+				// Historically we posted a custom HistoryPrintMsg to the program
+				// and had Chat turn it into a tea.Printf command returned from
+				// Update.  Bubble Tea executes batch commands concurrently (see
+				// Program.execBatchMsg), so two Printf commands could complete out
+				// of order under load.  On some rare occasions, that race rendered
+				// content out of order.
+				//
+				// By printing directly from this goroutine via Program.Printf, we
+				// avoid execBatchMsg concurrency.  Printing is serialized through
+				// the program’s message/output handling, which removes the rare
+				// out-of-order rendering observed when spamming inputs.  We also
+				// strip trailing whitespace from each line to avoid
+				// Glamour/Lipgloss right-padding producing lines that exceed the
+				// terminal width and desynchronize Bubble Tea’s renderer.
+				if s != "" {
+					u.p.Printf("%s", sanitizeHistoryLines(s))
+				}
 			}
 		}
 	}()
@@ -184,6 +213,19 @@ func (u *AppUI) Intents() <-chan Intent { return u.intents }
 // SubmitPrompt submits a text prompt programmatically (e.g., from custom commands).
 func (u *AppUI) SubmitPrompt(text string) {
 	u.intents <- SubmitTextIntent{Text: text}
+}
+
+func (u *AppUI) setWidth(width int) {
+	if u.widthCh == nil {
+		return
+	}
+
+	u.latestWidth.Store(int32(width))
+
+	select {
+	case u.widthCh <- struct{}{}:
+	default:
+	}
 }
 
 // sanitizeHistoryLines normalizes history output before printing via Program.Printf.

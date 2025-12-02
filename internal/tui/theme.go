@@ -56,7 +56,7 @@ var (
 	styleAssistant = styleMessage.Foreground(cAgent)
 	styleSystem    = styleMessage.Foreground(cInfo)
 	styleCommand   = lipgloss.NewStyle().Foreground(cText)
-	userStyle      = styleMessage.
+	styleUser      = styleMessage.
 			Foreground(cUser).
 			BorderStyle(lipgloss.Border{Left: promptUser}).
 			BorderLeft(true).
