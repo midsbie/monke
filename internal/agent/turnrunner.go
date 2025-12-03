@@ -18,6 +18,7 @@ import (
 )
 
 type turnRound struct {
+	index  int
 	runner *turnRunner
 	closed bool
 	log    *slog.Logger
@@ -27,6 +28,7 @@ func newTurnRound(runner *turnRunner, blog *slog.Logger, round int) turnRound {
 	log := blog.With("round", round)
 	log.Info("round.begin")
 	return turnRound{
+		index:  round,
 		runner: runner,
 		log:    log,
 	}
@@ -243,7 +245,10 @@ func (t *turnRunner) run() (*Response, error) {
 		}
 
 		r.log.Info("tool.calls.process", "tool.calls", len(resp.ToolCalls))
-		t.executeToolCalls(&r, round, resp.ToolCalls)
+
+		exec := newToolCallExecutor(t, &r, resp.ToolCalls)
+		exec.Execute()
+
 		r.close()
 
 		if r.ended() {
@@ -260,232 +265,6 @@ func (t *turnRunner) run() (*Response, error) {
 	_ = t.emit(events.NewTurnEnd(t.stopReason))
 	bl.Info("turn.end", "stop.reason", t.stopReason.String(), "usage", t.usage)
 	return &Response{StopReason: t.stopReason, Usage: t.usage}, t.err
-}
-
-// executeToolCalls processes tool calls with authorization from the client.
-// It uses r.setStopReason() to signal termination when needed. Callers should check r.ended()
-// after returning to determine if the turn should end.
-//
-// FIXME(1): Must make sure to append tool calls even if they error out! This is not happening at the
-// moment, and can cause the transcript to be missing tool call entries. Missing entries can result
-// in the following turn failing. Note, however, that we call t.a.assembleContext() at the start of
-// the turn, which validates and repairs the transcript. It's still better to always append tool
-// call entries even if they error out, and leave the transcript in a valid state. One possible fix
-// might be to move each tool call execution into its own function and handle terminations
-// gracefully in the main loop here.
-//
-// FIXME(2): Investigate whether we should return immediately on certain errors; the LLM may be able
-// to recover from some tool call errors.
-//
-// FIXME(3): Refactor t.emit as as turnRunner method to prevent passing t.pub.
-func (t *turnRunner) executeToolCalls(r *turnRound, round int, toolCalls []schema.ToolCall) {
-	base := logging.Sub("agent.tool_call", slog.Int("round", round))
-	base.Debug("tool.calls.process", "tool.calls", len(toolCalls))
-
-	for i, tc := range toolCalls {
-		// Check if turn already ended (e.g., previous tool set stopReason)
-		if r.ended() {
-			base.Info("tool.calls.skipped_due_to_termination",
-				"remaining_calls", len(toolCalls)-i,
-				"stop_reason", t.stopReason)
-			return
-		}
-
-		callLogger := toolCallLogger(base, round, i, tc)
-
-		call, err := t.a.toolRegistry.Bind(tc)
-		if err != nil {
-			logToolCall(callLogger, &tc, err, "tool.prep.error")
-
-			entry := makeToolBindErrorEntry(tc, "prep_error", err.Error())
-			t.a.appendEntry(entry)
-			if !t.emit(failedBindToolResultEvent(tc, entry.Message)) {
-				return
-			}
-
-			// Not bailing out here to allow next tool call to be executed.  Error was
-			// recorded and LLM is expected to determine next steps.
-			continue
-		}
-
-		toolName := call.HumanName()
-
-		// Attach execution context for tools that request it.
-		// Use contextMessages() instead of assembleContext() to avoid running
-		// validateAndRepair(), which would incorrectly flag the current tool call as
-		// missing a result (since we haven't executed it yet).
-		if _, ok := call.Provider().(tools.ContextualProvider); ok {
-			msgs, ctxErr := t.a.contextMessages()
-			if ctxErr != nil {
-				logToolCall(callLogger, &tc, ctxErr, "tool.context.error")
-
-				entry := makeToolErrorEntry(call, "context_error", ctxErr.Error())
-				t.a.appendEntry(entry)
-				if !t.emit(failedToolResultEvent(call, toolName, entry.Message)) {
-					return
-				}
-
-				// Do not execute this tool; proceed to the next one.
-				continue
-			}
-
-			counters := countMessagesByRole(msgs)
-			callLogger.Debug("tool.context.attached",
-				"context_messages", len(msgs),
-				"by_role", counters)
-
-			call = call.WithExecutionContext(&tools.ExecutionContext{Messages: msgs})
-		}
-
-		// Request authorization using the Authorizer interface with a structured
-		// description of the tool call.
-		desc, err := call.Description()
-		var kind types.ToolKind = types.ToolKindExecute
-		var locations []types.ToolLocation
-		preview := ""
-		if err != nil {
-			logToolCall(callLogger, &tc, err, "tool.describe.error")
-			preview = fmt.Sprintf("Preview text unavailable: %v", err)
-		} else if desc != nil {
-			if desc.Title != "" {
-				toolName = desc.Title
-			}
-			preview = desc.Preview
-			if desc.Kind != "" {
-				kind = desc.Kind
-			}
-			if len(desc.Locations) > 0 {
-				locations = desc.Locations
-			}
-		}
-
-		// Preparation succeeded; log args and preview text at Debug level
-		logToolCall(callLogger, &tc, "tool.prep.ok")
-		callLogger.Debug("tool.preview.ok",
-			"preview.len", len(preview),
-			"preview.text", redact(preview, 160))
-
-		authResult, err := t.auth.Authorize(t.ctx, call)
-		if err != nil {
-			logToolCall(callLogger, &tc, err, "tool.auth.error")
-
-			entry := makeToolErrorEntry(call, "auth_error", err.Error())
-			t.a.appendEntry(entry)
-			if !t.emit(failedToolResultEvent(call, toolName, entry.Message)) {
-				return
-			}
-
-			// Not bailing out here to allow next tool call to be executed.  Error was
-			// recorded and LLM is expected to determine next steps.
-			continue
-		}
-
-		// Log authorization attempt for audit trail
-		callLogger.Info("tool.auth.result", "result", authResult)
-
-		switch authResult.Status {
-		case ToolAuthApproved:
-			if !t.emit(toolStartEvent(call, toolName, preview, kind, locations)) {
-				return
-			}
-
-			var entry *chat.Entry
-			var ev events.ToolResultEvent
-			startTime := time.Now()
-			result := call.Execute(t.ctx)
-			duration := time.Since(startTime)
-
-			switch rr := result.(type) {
-			case tools.ToolSuccess:
-				entry = makeToolEntry(call, rr.Content, rr.IsTerminating)
-				t.a.appendEntry(entry)
-				attrs := []any{
-					"duration", duration,
-					"content.chars", len(rr.Content),
-					"terminating", rr.IsTerminating,
-				}
-				displayMode := rr.DisplayMode
-				if displayMode == 0 {
-					displayMode = types.ToolDisplayFull
-				}
-				ev = toolResultEvent(call, toolName, entry.Message, rr.Summary, rr.Metrics, types.ContentFormatPlain, true, displayMode)
-				ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionApproved)
-				callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
-
-				// If the tool reported token usage metrics (for example, THINK),
-				// add them to the turn's aggregate token usage and surface them
-				// to the UI so the stats bar reflects total usage.
-				if rr.Usage != nil {
-					t.usage.Add(rr.Usage)
-
-					usage := *rr.Usage
-					_ = t.emit(events.NewAssistantChunk("", &usage))
-				}
-
-				// Terminate if tool explicitly requested it
-				if rr.IsTerminating {
-					callLogger.Info("tool.requested_termination")
-					r.end()
-					return
-				}
-
-			case tools.ToolFailure:
-				content := func() string {
-					s := fmt.Sprintf("Tool execution error:\n%s", rr.Err.Error())
-					if rr.PartialContent == "" {
-						return s
-					}
-
-					return fmt.Sprintf("%s\n\nPartial output:\n%s", s, rr.PartialContent)
-				}()
-				entry = makeToolEntry(call, content, false)
-				t.a.appendEntry(entry)
-				ev = failedToolResultEvent(call, toolName, entry.Message)
-				ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionApproved)
-				callLogger.Error("tool.exec.end", "error", rr.Err, "duration", duration)
-			}
-
-			callLogger.Debug("tool.result.appended", "content.chars", len(entry.Message.Content))
-
-			if !t.emit(ev) {
-				return
-			}
-
-		case ToolAuthDeniedByUser:
-			entry := makeToolErrorEntry(call, "denied_by_user", formatAuthErrorReason(authResult))
-			t.a.appendEntry(entry)
-			ev := failedToolResultEvent(call, toolName, entry.Message)
-			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDenied)
-			if !t.emit(ev) {
-				return
-			}
-
-			// Hard-stop the reasoning chain on interactive user denies, but allow
-			// policy/remembered denies to proceed so the model can adjust plans.
-			if authResult.Source == AuthSourceUser {
-				r.setStopReason(types.StopReasonToolDenied, "tool.denied_by_user.terminating")
-				return
-			}
-
-		case ToolAuthDeniedPrepError:
-			entry := makeToolErrorEntry(call, "input_error", formatAuthErrorReason(authResult))
-			t.a.appendEntry(entry)
-			ev := failedToolResultEvent(call, toolName, entry.Message)
-			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDeniedPrepError)
-			if !t.emit(ev) {
-				return
-			}
-
-		default:
-			entry := makeToolErrorEntry(call, "denied_unknown_status", "unknown tool authorization status")
-			t.a.appendEntry(entry)
-			ev := failedToolResultEvent(call, toolName, entry.Message)
-			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionUnknown)
-			if !t.emit(ev) {
-				return
-			}
-		}
-	}
 }
 
 func (t *turnRunner) emit(ev events.Event) bool {
@@ -507,6 +286,260 @@ func (t *turnRunner) emit(ev events.Event) bool {
 		"event.publish.failed",
 		"event_type", fmt.Sprintf("%T", ev))
 	return false
+}
+
+// toolCallExecutor coordinates execution of all tool calls for a single round, delegating per-call
+// handling while keeping transcript invariants intact.
+type toolCallExecutor struct {
+	runner    *turnRunner
+	round     *turnRound
+	toolCalls []schema.ToolCall
+	hasResult []bool
+	log       *slog.Logger
+}
+
+func newToolCallExecutor(runner *turnRunner, round *turnRound, toolCalls []schema.ToolCall) *toolCallExecutor {
+	base := logging.Sub("agent.tool_call", slog.Int("round", round.index))
+	base.Debug("tool.calls.process", "tool.calls", len(toolCalls))
+
+	return &toolCallExecutor{
+		runner:    runner,
+		round:     round,
+		toolCalls: toolCalls,
+		hasResult: make([]bool, len(toolCalls)),
+		log:       base,
+	}
+}
+
+// Execute runs all tool calls for the round, appending tool result entries and synthesizing any
+// missing entries to keep the transcript valid for this turn.
+func (e *toolCallExecutor) Execute() {
+	for i := range e.toolCalls {
+		if e.round.ended() {
+			e.log.Info("tool.calls.skipped_due_to_termination",
+				"remaining_calls", len(e.toolCalls)-i,
+				"stop_reason", e.runner.stopReason)
+			break
+		}
+
+		e.executeSingle(i)
+	}
+
+	// Synthesize tool entries for any tool calls that did not produce a result entry (for
+	// example, because execution terminated early). This mirrors validateAndRepair but applies
+	// eagerly for the current turn.
+	for i, tc := range e.toolCalls {
+		if e.hasResult[i] {
+			continue
+		}
+
+		entry := e.runner.a.makeAbortedToolEntry(tc)
+		e.runner.a.appendEntry(entry)
+	}
+}
+
+// executeSingle handles a single tool call end-to-end: bind, context preparation, authorization,
+// execution, event emission, and transcript updates.
+func (e *toolCallExecutor) executeSingle(index int) {
+	tc := e.toolCalls[index]
+	callLogger := e.log.With(
+		"round", e.round.index,
+		"call.index", index,
+		"tool.call_id", tc.ID,
+		"tool.name", tc.Function.Name,
+		"tool.type", tc.Type,
+	)
+
+	call, err := e.runner.a.toolRegistry.Bind(tc)
+	if err != nil {
+		logToolCall(callLogger, &tc, err, "tool.prep.error")
+
+		entry := makeToolBindErrorEntry(tc, "prep_error", err.Error())
+		e.appendEntry(index, entry)
+		e.runner.emit(failedBindToolResultEvent(tc, entry.Message))
+		// Error was recorded; allow next tool call to be executed.
+		return
+	}
+
+	toolName := call.HumanName()
+
+	// Attach execution context for tools that request it.
+	// Use contextMessages() instead of assembleContext() to avoid running validateAndRepair(),
+	// which would incorrectly flag the current tool call as missing a result (since we haven't
+	// executed it yet).
+	if _, ok := call.Provider().(tools.ContextualProvider); ok {
+		msgs, ctxErr := e.runner.a.contextMessages()
+		if ctxErr != nil {
+			logToolCall(callLogger, &tc, ctxErr, "tool.context.error")
+
+			entry := makeToolErrorEntry(call, "context_error", ctxErr.Error())
+			e.appendEntry(index, entry)
+			e.runner.emit(failedToolResultEvent(call, toolName, entry.Message))
+			// Do not execute this tool; proceed to the next one.
+			return
+		}
+
+		counters := countMessagesByRole(msgs)
+		callLogger.Debug("tool.context.attached",
+			"context_messages", len(msgs),
+			"by_role", counters)
+
+		call = call.WithExecutionContext(&tools.ExecutionContext{Messages: msgs})
+	}
+
+	// Request authorization using the Authorizer interface with a structured description of the
+	// tool call.
+	desc, err := call.Description()
+	var kind types.ToolKind = types.ToolKindExecute
+	var locations []types.ToolLocation
+	preview := ""
+	// Not handling case for nil desc because err is guaranteed to not be nil
+	if err != nil {
+		logToolCall(callLogger, &tc, err, "tool.describe.error")
+		preview = fmt.Sprintf("Preview text unavailable: %v", err)
+	} else if desc != nil {
+		if desc.Title != "" {
+			toolName = desc.Title
+		}
+		preview = desc.Preview
+		if desc.Kind != "" {
+			kind = desc.Kind
+		}
+		if len(desc.Locations) > 0 {
+			locations = desc.Locations
+		}
+	}
+
+	// Preparation succeeded; log args and preview text at Debug level
+	logToolCall(callLogger, &tc, "tool.prep.ok")
+	callLogger.Debug("tool.preview.ok",
+		"preview.len", len(preview),
+		"preview.text", redact(preview, 160))
+
+	authResult, err := e.runner.auth.Authorize(e.runner.ctx, call)
+	if err != nil {
+		logToolCall(callLogger, &tc, err, "tool.auth.error")
+
+		entry := makeToolErrorEntry(call, "auth_error", err.Error())
+		e.appendEntry(index, entry)
+		e.runner.emit(failedToolResultEvent(call, toolName, entry.Message))
+		// Error was recorded; allow next tool call to be executed.
+		return
+	}
+
+	// Log authorization attempt for audit trail
+	callLogger.Info("tool.auth.result", "result", authResult)
+
+	switch authResult.Status {
+	case ToolAuthApproved:
+		if !e.runner.emit(toolStartEvent(call, toolName, preview, kind, locations)) {
+			return
+		}
+
+		var entry *chat.Entry
+		var ev events.ToolResultEvent
+		startTime := time.Now()
+		result := call.Execute(e.runner.ctx)
+		duration := time.Since(startTime)
+
+		switch rr := result.(type) {
+		case tools.ToolSuccess:
+			entry = makeToolEntry(call, rr.Content, rr.IsTerminating)
+			e.appendEntry(index, entry)
+
+			attrs := []any{
+				"duration", duration,
+				"content.chars", len(rr.Content),
+				"terminating", rr.IsTerminating,
+			}
+			ev = toolResultEvent(call, toolName, entry.Message, rr.Summary, rr.Metrics, types.ContentFormatPlain, true, rr.DisplayMode)
+			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionApproved)
+			callLogger.Info("tool.exec.end", enrichMetrics(attrs, rr.Metrics)...)
+
+			// If the tool reported token usage metrics (for example, THINK),
+			// add them to the turn's aggregate token usage and surface them
+			// to the UI so the stats bar reflects total usage.
+			if rr.Usage != nil {
+				e.runner.usage.Add(rr.Usage)
+
+				usage := *rr.Usage
+				_ = e.runner.emit(events.NewAssistantChunk("", &usage))
+			}
+
+			// Terminate if tool explicitly requested it
+			if rr.IsTerminating {
+				callLogger.Info("tool.requested_termination")
+				e.round.end()
+				return
+			}
+
+		case tools.ToolFailure:
+			content := func() string {
+				s := fmt.Sprintf("Tool execution error:\n%s", rr.Err.Error())
+				if rr.PartialContent == "" {
+					return s
+				}
+
+				return fmt.Sprintf("%s\n\nPartial output:\n%s", s, rr.PartialContent)
+			}()
+			entry = makeToolEntry(call, content, false)
+			e.appendEntry(index, entry)
+
+			ev = failedToolResultEvent(call, toolName, entry.Message)
+			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionApproved)
+			callLogger.Error("tool.exec.end", "error", rr.Err, "duration", duration)
+		}
+
+		callLogger.Debug("tool.result.appended", "content.chars", len(entry.Message.Content))
+
+		if !e.runner.emit(ev) {
+			return
+		}
+
+	case ToolAuthDeniedByUser:
+		entry := makeToolErrorEntry(call, "denied_by_user", formatAuthErrorReason(authResult))
+		e.appendEntry(index, entry)
+
+		ev := failedToolResultEvent(call, toolName, entry.Message)
+		ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDenied)
+		if !e.runner.emit(ev) {
+			return
+		}
+
+		// Hard-stop the reasoning chain on interactive user denies, but allow
+		// policy/remembered denies to proceed so the model can adjust plans.
+		if authResult.Source == AuthSourceUser {
+			e.round.setStopReason(types.StopReasonToolDenied, "tool.denied_by_user.terminating")
+			return
+		}
+
+	case ToolAuthDeniedPrepError:
+		entry := makeToolErrorEntry(call, "input_error", formatAuthErrorReason(authResult))
+		e.appendEntry(index, entry)
+
+		ev := failedToolResultEvent(call, toolName, entry.Message)
+		ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDeniedPrepError)
+		if !e.runner.emit(ev) {
+			return
+		}
+
+	default:
+		entry := makeToolErrorEntry(call, "denied_unknown_status", "unknown tool authorization status")
+		e.appendEntry(index, entry)
+
+		ev := failedToolResultEvent(call, toolName, entry.Message)
+		ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionUnknown)
+		if !e.runner.emit(ev) {
+			return
+		}
+	}
+}
+
+// appendEntry adds the given entry to the transcript and marks the tool call at index as having a
+// result.
+func (e *toolCallExecutor) appendEntry(index int, entry *chat.Entry) {
+	e.runner.a.appendEntry(entry)
+	e.hasResult[index] = true
 }
 
 func toolStartEvent(call *tools.Call, name, preview string, kind types.ToolKind, locations []types.ToolLocation) events.ToolCallStartEvent {

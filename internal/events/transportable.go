@@ -192,9 +192,12 @@ func (e ToolResultEvent) LogValue() slog.Value {
 
 // NewToolResult constructs a ToolResultEvent.
 func NewToolResult(callID, name string, output string, summary string, metrics map[string]int, format types.ContentFormat, success bool, displayMode types.ToolDisplayMode) ToolResultEvent {
+	// Presently redundant since types.ToolDisplayFull eq 0, but safe-defaulting for
+	// future-proofing.
 	if displayMode == 0 {
 		displayMode = types.ToolDisplayFull
 	}
+
 	return ToolResultEvent{
 		At:          time.Now(),
 		CallID:      callID,

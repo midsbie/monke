@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"sync"
+
 	"github.com/cloudwego/eino/schema"
 )
 
@@ -54,6 +56,9 @@ func (c *Call) Execute(ctx context.Context) ToolResult {
 func (c *Call) Description() (*ToolDescription, error) {
 	c.descOnce.Do(func() {
 		c.desc, c.descErr = c.provider.Describe(c.args)
+		if c.descErr == nil && c.desc == nil {
+			c.descErr = fmt.Errorf("provider %T returned nil description", c.provider)
+		}
 	})
 	return c.desc, c.descErr
 }

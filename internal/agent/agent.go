@@ -19,6 +19,9 @@ const mainSystemPrompt = "agent"
 const defaultMaxRounds = 100
 const defaultTimeout = 180 * time.Second
 
+const abortedToolErrorCode = "incomplete_previous_turn"
+const abortedToolErrorReason = "tool call aborted"
+
 // Agent orchestrates tool-calling loops and manages conversation flow.
 // It is the single source of truth for conversation state.
 // Dependencies are defined as minimal interfaces (consumer defines interfaces).
@@ -234,24 +237,13 @@ func (a *Agent) validateAndRepair() RepairMetrics {
 				continue
 			}
 
-			c, err := a.toolRegistry.Bind(tc)
-			if err != nil {
-				slog.Warn("Validator failed to bind tool call for repair",
-					"tool.name", tc.Function.Name,
-					"tool_call_id", tc.ID,
-					"msg_index", i,
-					"error", err)
-				continue
-			}
-
-			// Synthesize an error message for missing tool result
-			fixup := makeToolErrorEntry(c, "incomplete_previous_turn", "tool call aborted")
+			fixup := a.makeAbortedToolEntry(tc)
 			fixups = append(fixups, fixup)
-			toolCallsSeen[c.ID()] = true
+			toolCallsSeen[tc.ID] = true
 
 			slog.Warn("Validator repaired missing tool result message",
-				"tool.name", c.Name(),
-				"tool_call_id", c.ID(),
+				"tool.name", fixup.Message.ToolName,
+				"tool_call_id", tc.ID,
 				"msg_index", i)
 		}
 	}
@@ -276,6 +268,23 @@ func (a *Agent) appendEntry(msg *chat.Entry) {
 	if err := a.store.Append(msg); err != nil {
 		slog.Error("Failed to append message", "error", err)
 	}
+}
+
+// makeAbortedToolEntry synthesizes an error tool entry for a ToolCall that never produced a result.
+// It prefers human tool names when available but falls back to the raw function name if binding
+// fails. This is used both by validateAndRepair and by tool execution to ensure consistent
+// representation of aborted tool calls.
+func (a *Agent) makeAbortedToolEntry(tc schema.ToolCall) *chat.Entry {
+	c, err := a.toolRegistry.Bind(tc)
+	if err != nil {
+		slog.Warn("Failed to bind tool call for aborted entry",
+			"tool.name", tc.Function.Name,
+			"tool_call_id", tc.ID,
+			"error", err)
+		return makeToolBindErrorEntry(tc, abortedToolErrorCode, abortedToolErrorReason)
+	}
+
+	return makeToolErrorEntry(c, abortedToolErrorCode, abortedToolErrorReason)
 }
 
 // makeToolEntry creates a chat.Entry for a tool result without appending it to the store
