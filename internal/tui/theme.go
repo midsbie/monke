@@ -10,44 +10,73 @@ var (
 )
 
 var (
-	// Palette tuned for dark terminals (xterm-256)
-	cBlack         = lipgloss.Color("16")  // Grey0
-	cWhite         = lipgloss.Color("231") // Grey100
-	cOK            = lipgloss.Color("35")  // SpringGreen3
-	cOnOK          = cBlack
-	cWarn          = lipgloss.Color("178") // Gold3
-	cOnWarn        = cBlack
-	cErr           = lipgloss.Color("160") // Red3
-	cOnErr         = cWhite
-	cInfo          = lipgloss.Color("244") // Grey50
-	cOnInfo        = cWhite
-	cText          = lipgloss.Color("250") // Grey74
-	cUserPrompt    = lipgloss.Color("81")  // 152")
-	cCommandPrompt = lipgloss.Color("141")
-	cUser          = lipgloss.Color("252") // Grey82
-	cAgent         = lipgloss.Color("152") // LightCyan3; alternatives: 188, Grey84; 195, LightCyan1
-	cAccent        = lipgloss.Color("39")  // DeepSkyBlue1
-	cOnAccent      = cWhite
-	cMuted         = lipgloss.Color("240") // Grey35
-	cOnMuted       = cText
+	// ==========================================================================
+	// Palette: "Tango Modern"
+	// Inspired by the GNOME Tango palette, adapted for 256-color terminals.
+	// Warm, balanced, easy on the eyes for long coding sessions.
+	// ==========================================================================
 
-	// Code block syntax highlighting palette (Emacs default dark theme)
-	// Mapped from Emacs font-lock faces for (min-colors 88) (background dark)
-	// Using xterm-256 color codes where possible, hex for non-standard X11 colors
-	cCodeFg           = lipgloss.Color("248")     // Grey66; neutral foreground
-	cCodeKeyword      = lipgloss.Color("51")      // Cyan1; font-lock-keyword-face
-	cCodeString       = lipgloss.Color("#ffa07a") // LightSalmon (255,160,122); font-lock-string-face
-	cCodeNumber       = cCodeString
-	cCodeComment      = lipgloss.Color("#ff7f24") // chocolate1 (255,127,36); font-lock-comment-face
-	cCodeFunction     = lipgloss.Color("#87cefa") // LightSkyBlue (135,206,250); font-lock-function-name-face
-	cCodeType         = lipgloss.Color("#98fb98") // PaleGreen (152,251,152); font-lock-type-face
-	cCodeConstant     = lipgloss.Color("#7fffd4") // Aquamarine (127,255,212); font-lock-constant-face
+	// Base tones (Tango Aluminium)
+	cBlack = lipgloss.Color("235") // Softer than true black; #262626
+	cWhite = lipgloss.Color("253") // Warm white, not harsh; #dadada
+
+	// Semantic: Success (Tango Chameleon)
+	cSuccess     = lipgloss.Color("35")  // Green3; calm, reassuring green
+	cFgOnSuccess = lipgloss.Color("232") // Darkest black
+
+	// Semantic: Warning (Tango Butter/Orange)
+	cWarn     = lipgloss.Color("214") // Orange1; visible but not glaring
+	cFgOnWarn = cBlack
+
+	// Semantic: Error (Tango Scarlet)
+	cErr     = lipgloss.Color("160") // Red3; strong, attention-grabbing red
+	cFgOnErr = cWhite
+
+	// Semantic: Info (Tango Aluminium mid)
+	cInfo     = lipgloss.Color("245") // Grey54; neutral info tone
+	cFgOnInfo = lipgloss.Color("235") // Grey15
+
+	// Text hierarchy
+	cText = lipgloss.Color("252") // Grey82; primary readable text
+
+	// Prompt/Input styling
+	cUserPrompt    = lipgloss.Color("109") // LightSkyBlue3; muted teal-blue
+	cCommandPrompt = lipgloss.Color("139") // Grey63 with purple tint
+	cUser          = lipgloss.Color("254") // Near-white for user input
+
+	// Agent/Assistant
+	cAgent = lipgloss.Color("250") // Slightly muted than user text
+
+	// Accent (Tango Sky Blue, brighter)
+	cAccent     = lipgloss.Color("74") // SkyBlue3; draws attention
+	cFgOnAccent = cWhite
+
+	// Muted/Secondary (Tango Aluminium dark)
+	cMuted     = lipgloss.Color("241") // Grey39; secondary information
+	cFgOnMuted = lipgloss.Color("250")
+
+	// ==========================================================================
+	// Code block syntax highlighting
+	// ==========================================================================
+	cCodeFg           = lipgloss.Color("252") // Base text
+	cCodeKeyword      = lipgloss.Color("74")  // SkyBlue3; Tango Sky Blue
+	cCodeString       = lipgloss.Color("222") // LightGoldenrod2; Tango Butter
+	cCodeNumber       = lipgloss.Color("216") // LightSalmon1; Tango Orange light
+	cCodeComment      = lipgloss.Color("244") // slightly darker than cCodeFg; de-emphasized
+	cCodeFunction     = lipgloss.Color("114") // PaleGreen3; Tango Green
+	cCodeType         = lipgloss.Color("176") // Plum3; Tango Plum
+	cCodeConstant     = lipgloss.Color("215") // SandyBrown; Tango Orange
 	cCodeOperator     = cCodeKeyword
-	cCodePunctuation  = lipgloss.Color("246")     // no specific face, dimmed
-	cCodeError        = cErr                      // Reuse error color
-	cCodeNameBuiltin  = lipgloss.Color("#b0c4de") // LightSteelBlue (176,196,222); font-lock-builtin-face
-	cCodeNameVariable = lipgloss.Color("#eedd82") // LightGoldenrod (238,221,130); font-lock-variable-name-face
+	cCodePunctuation  = lipgloss.Color("245") // Dimmed, unobtrusive
+	cCodeError        = cErr
+	cCodeNameBuiltin  = lipgloss.Color("109") // LightSkyBlue3; subtle distinction
+	cCodeNameVariable = lipgloss.Color("186") // LightGoldenrod2
+)
 
+var (
+	// ==========================================================================
+	// Styles
+	// ==========================================================================
 	styleHeader = lipgloss.NewStyle().Bold(true)
 	styleHelp   = lipgloss.NewStyle().Foreground(cInfo)
 	styleWarn   = lipgloss.NewStyle().Foreground(cWarn)
@@ -72,27 +101,27 @@ var (
 
 	// Tool line atoms
 	styleToolBlock       = styleMessage.PaddingLeft(2)
-	styleToolName        = lipgloss.NewStyle().Bold(true)
+	styleToolName        = lipgloss.NewStyle().Foreground(cText).Bold(true)
 	styleToolDuration    = lipgloss.NewStyle().Foreground(cMuted)
 	styleToolPreviewText = lipgloss.NewStyle().Foreground(cAccent).Padding(1, 0, 0, 2)
 	styleToolSummary     = lipgloss.NewStyle().Foreground(cInfo)
 	styleToolOutput      = lipgloss.NewStyle().Foreground(cMuted).Padding(1, 0, 0, 4)
 
-	styleToolDone     = lipgloss.NewStyle().Foreground(cOK)
+	styleToolDone     = lipgloss.NewStyle().Foreground(cSuccess)
 	styleToolCanceled = lipgloss.NewStyle().Foreground(cErr)
 	styleToolRunning  = lipgloss.NewStyle().Foreground(cAccent)
 	styleToolPending  = lipgloss.NewStyle().Foreground(cMuted)
 
 	// Turn duration styles
-	styleTurnDurationActive  = lipgloss.NewStyle().Foreground(cOK)
+	styleTurnDurationActive  = lipgloss.NewStyle().Foreground(cSuccess)
 	styleTurnDurationStopped = lipgloss.NewStyle().Foreground(cMuted)
 	styleTurnStatusDuration  = styleToolDuration
 
 	// Badges
 	styleBadge       = lipgloss.NewStyle().Padding(0, 1).Bold(true)
-	styleBadgeOK     = styleBadge.Background(cOK).Foreground(cOnOK)
-	styleBadgeWarn   = styleBadge.Background(cWarn).Foreground(cOnWarn)
-	styleBadgeDanger = styleBadge.Background(cErr).Foreground(cOnErr)
+	styleBadgeOK     = styleBadge.Background(cSuccess).Foreground(cFgOnSuccess)
+	styleBadgeWarn   = styleBadge.Background(cWarn).Foreground(cFgOnWarn)
+	styleBadgeDanger = styleBadge.Background(cErr).Foreground(cFgOnErr)
 
 	// Status chip tone
 	styleStatusBadge  = lipgloss.NewStyle()
@@ -100,7 +129,7 @@ var (
 
 	// Options
 	styleOption       = lipgloss.NewStyle().Padding(0, 1).MarginRight(1)
-	styleOptionActive = styleOption.Bold(true).Background(cInfo).Foreground(cOnInfo)
+	styleOptionActive = styleOption.Bold(true).Background(cInfo).Foreground(cFgOnInfo)
 	styleOptionStatus = lipgloss.NewStyle().Foreground(cInfo)
 
 	// Key token style
