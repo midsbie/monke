@@ -244,8 +244,6 @@ func (t *turnRunner) run() (*Response, error) {
 			break
 		}
 
-		r.log.Info("tool.calls.process", "tool.calls", len(resp.ToolCalls))
-
 		exec := newToolCallExecutor(t, &r, resp.ToolCalls)
 		exec.Execute()
 
@@ -314,11 +312,11 @@ func newToolCallExecutor(runner *turnRunner, round *turnRound, toolCalls []schem
 // Execute runs all tool calls for the round, appending tool result entries and synthesizing any
 // missing entries to keep the transcript valid for this turn.
 func (e *toolCallExecutor) Execute() {
+	e.log.Info("tool.calls.execute.begin")
+
 	for i := range e.toolCalls {
 		if e.round.ended() {
-			e.log.Info("tool.calls.skipped_due_to_termination",
-				"remaining_calls", len(e.toolCalls)-i,
-				"stop_reason", e.runner.stopReason)
+			e.log.Info("tool.calls.skipped_due_to_termination", "remaining_calls", len(e.toolCalls)-i)
 			break
 		}
 
@@ -336,6 +334,8 @@ func (e *toolCallExecutor) Execute() {
 		entry := e.runner.a.makeAbortedToolEntry(tc)
 		e.runner.a.appendEntry(entry)
 	}
+
+	e.log.Info("tool.calls.execute.end", "stop_reason", e.runner.stopReason)
 }
 
 // executeSingle handles a single tool call end-to-end: bind, context preparation, authorization,
