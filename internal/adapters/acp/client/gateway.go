@@ -72,7 +72,13 @@ func (g *Gateway) SendPrompt(ctx context.Context, blocks []appclient.Block) (typ
 		return types.StopReasonError, errDTO
 	}
 
-	sr := mappings.ACPToStopReason(resp.StopReason)
+	// Convert Meta to map[string]any for stop reason parsing
+	var metaMap map[string]any
+	if m, ok := resp.Meta.(map[string]any); ok {
+		metaMap = m
+	}
+
+	sr := mappings.ACPToStopReason(resp.StopReason, metaMap)
 	logger.Debug("Mapped ACP stop reason to client stop reason",
 		"acp_stop_reason", resp.StopReason,
 		"client_stop_reason", sr)

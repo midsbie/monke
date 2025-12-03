@@ -8,6 +8,7 @@ const (
 	StopReasonEndTurn
 	StopReasonMaxTurnExceeded
 	StopReasonCancelled
+	StopReasonToolDenied
 	StopReasonError
 )
 
@@ -16,6 +17,7 @@ var stopReasonToString = map[StopReason]string{
 	StopReasonEndTurn:         "EndTurn",
 	StopReasonMaxTurnExceeded: "MaxTurnExceeded",
 	StopReasonCancelled:       "Cancelled",
+	StopReasonToolDenied:      "ToolDenied",
 	StopReasonError:           "Error",
 }
 

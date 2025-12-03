@@ -87,8 +87,14 @@ eventloop:
 	logger.Debug("Server turn result",
 		"stop_reason", res.StopReason.String(),
 		"err", res.Err)
+
+	// Build metadata with error info
 	meta := acperrors.ErrorToMeta(nil, res.Err)
-	ar := acp.PromptResponse{StopReason: mappings.StopReasonToACP(res.StopReason), Meta: meta}
+
+	// Map stop reason, enriching meta with discriminators as needed
+	acpReason, meta := mappings.StopReasonToACP(res.StopReason, meta)
+
+	ar := acp.PromptResponse{StopReason: acpReason, Meta: meta}
 	logger.Debug("Turn ended", "response", ar)
 	return ar, nil
 }

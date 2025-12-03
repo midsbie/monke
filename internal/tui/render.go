@@ -111,6 +111,8 @@ func RenderStatusChip(reason types.StopReason, dur time.Duration) string {
 		badge, phrase = RenderBadge(BadgeDanger, "STOP"), "Maximum turns reached"
 	case types.StopReasonCancelled:
 		badge, phrase = RenderBadge(BadgeWarn, "CANCEL"), "Turn cancelled"
+	case types.StopReasonToolDenied:
+		badge, phrase = RenderBadge(BadgeWarn, "STOP"), "Tool denied - what would you like to do instead?"
 	case types.StopReasonError:
 		badge, phrase = RenderBadge(BadgeDanger, "ERROR"), "Turn failed"
 	default:

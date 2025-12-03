@@ -32,25 +32,38 @@ func newTurnRound(runner *turnRunner, blog *slog.Logger, round int) turnRound {
 	}
 }
 
+// setStopReason attempts to set the stop reason if not already set.
+// Returns true if the reason was set, false if already ended.
+// Logs all attempts for debugging.
+func (r *turnRound) setStopReason(reason types.StopReason, logMsg string, attrs ...any) bool {
+	return r.runner.setStopReason(r.log, reason, logMsg, attrs...)
+}
+
+// ended returns true if the turn has a terminal stop reason set.
+func (r *turnRound) ended() bool {
+	return r.runner.stopReason != types.StopReasonNone
+}
+
 func (r *turnRound) fail(err error) {
 	r.runner.err = err
-	r.runner.stopReason = types.StopReasonError
+	r.setStopReason(types.StopReasonError, "round.failed", "error", err)
 	r.close()
 }
 
 func (r *turnRound) cancel() {
-	r.runner.stopReason = types.StopReasonCancelled
+	r.setStopReason(types.StopReasonCancelled, "round.cancelled")
 	r.close()
 }
 
 func (r *turnRound) end() {
-	r.runner.stopReason = types.StopReasonEndTurn
+	// Natural end - only set if nothing more specific already set
+	r.setStopReason(types.StopReasonEndTurn, "round.ended")
 	r.close()
 }
 
 func (r *turnRound) close() {
 	if !r.closed {
-		r.log.Info("round.end")
+		r.log.Info("round.end", "final_stop_reason", r.runner.stopReason)
 		r.closed = true
 	}
 }
@@ -75,6 +88,27 @@ func newTurnRunner(a *Agent, ctx context.Context, pub EventPublisher, auth Autho
 		auth:       auth,
 		stopReason: types.StopReasonNone,
 	}
+}
+
+// setStopReason attempts to set the stop reason if not already set.
+// Returns true if the reason was set, false if already ended.
+// Logs all attempts for debugging when a non-nil logger is provided.
+func (t *turnRunner) setStopReason(log *slog.Logger, reason types.StopReason, logMsg string, attrs ...any) bool {
+	if t.stopReason == types.StopReasonNone {
+		t.stopReason = reason
+		if log != nil && logMsg != "" {
+			allAttrs := append([]any{"stop_reason", reason}, attrs...)
+			log.Info(logMsg, allAttrs...)
+		}
+		return true
+	}
+
+	if log != nil {
+		log.Warn("attempted to set stop reason on already-ended turn",
+			"attempted_reason", reason,
+			"existing_reason", t.stopReason)
+	}
+	return false
 }
 
 func (t *turnRunner) run() (*Response, error) {
@@ -168,7 +202,7 @@ func (t *turnRunner) run() (*Response, error) {
 		ru := acc.Usage()
 		t.usage.Add(&ru)
 
-		if t.stopReason != types.StopReasonNone {
+		if r.ended() {
 			break
 		}
 
@@ -209,13 +243,12 @@ func (t *turnRunner) run() (*Response, error) {
 		}
 
 		r.log.Info("tool.calls.process", "tool.calls", len(resp.ToolCalls))
-		endTurn := t.executeToolCalls(round, resp.ToolCalls)
-		if endTurn {
-			r.end()
+		t.executeToolCalls(&r, round, resp.ToolCalls)
+		r.close()
+
+		if r.ended() {
 			break
 		}
-
-		r.close()
 	}
 
 	// Max rounds reached is assumed if stop reason is still unknown at this point
@@ -229,8 +262,9 @@ func (t *turnRunner) run() (*Response, error) {
 	return &Response{StopReason: t.stopReason, Usage: t.usage}, t.err
 }
 
-// executeToolCalls processes tool calls with authorization from the client
-// Returns whether the reasoning chain should terminate
+// executeToolCalls processes tool calls with authorization from the client.
+// It uses r.setStopReason() to signal termination when needed. Callers should check r.ended()
+// after returning to determine if the turn should end.
 //
 // FIXME(1): Must make sure to append tool calls even if they error out! This is not happening at the
 // moment, and can cause the transcript to be missing tool call entries. Missing entries can result
@@ -244,12 +278,19 @@ func (t *turnRunner) run() (*Response, error) {
 // to recover from some tool call errors.
 //
 // FIXME(3): Refactor t.emit as as turnRunner method to prevent passing t.pub.
-func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bool {
+func (t *turnRunner) executeToolCalls(r *turnRound, round int, toolCalls []schema.ToolCall) {
 	base := logging.Sub("agent.tool_call", slog.Int("round", round))
 	base.Debug("tool.calls.process", "tool.calls", len(toolCalls))
 
-	shouldTerminate := false
 	for i, tc := range toolCalls {
+		// Check if turn already ended (e.g., previous tool set stopReason)
+		if r.ended() {
+			base.Info("tool.calls.skipped_due_to_termination",
+				"remaining_calls", len(toolCalls)-i,
+				"stop_reason", t.stopReason)
+			return
+		}
+
 		callLogger := toolCallLogger(base, round, i, tc)
 
 		call, err := t.a.toolRegistry.Bind(tc)
@@ -259,7 +300,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			entry := makeToolBindErrorEntry(tc, "prep_error", err.Error())
 			t.a.appendEntry(entry)
 			if !t.emit(failedBindToolResultEvent(tc, entry.Message)) {
-				return true
+				return
 			}
 
 			// Not bailing out here to allow next tool call to be executed.  Error was
@@ -281,7 +322,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 				entry := makeToolErrorEntry(call, "context_error", ctxErr.Error())
 				t.a.appendEntry(entry)
 				if !t.emit(failedToolResultEvent(call, toolName, entry.Message)) {
-					return true
+					return
 				}
 
 				// Do not execute this tool; proceed to the next one.
@@ -331,7 +372,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			entry := makeToolErrorEntry(call, "auth_error", err.Error())
 			t.a.appendEntry(entry)
 			if !t.emit(failedToolResultEvent(call, toolName, entry.Message)) {
-				return true
+				return
 			}
 
 			// Not bailing out here to allow next tool call to be executed.  Error was
@@ -345,7 +386,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 		switch authResult.Status {
 		case ToolAuthApproved:
 			if !t.emit(toolStartEvent(call, toolName, preview, kind, locations)) {
-				return true
+				return
 			}
 
 			var entry *chat.Entry
@@ -381,9 +422,11 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 					_ = t.emit(events.NewAssistantChunk("", &usage))
 				}
 
-				// Check if this tool result should terminate the reasoning chain
+				// Terminate if tool explicitly requested it
 				if rr.IsTerminating {
-					shouldTerminate = true
+					callLogger.Info("tool.requested_termination")
+					r.end()
+					return
 				}
 
 			case tools.ToolFailure:
@@ -405,7 +448,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			callLogger.Debug("tool.result.appended", "content.chars", len(entry.Message.Content))
 
 			if !t.emit(ev) {
-				return true
+				return
 			}
 
 		case ToolAuthDeniedByUser:
@@ -414,13 +457,14 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			ev := failedToolResultEvent(call, toolName, entry.Message)
 			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDenied)
 			if !t.emit(ev) {
-				return true
+				return
 			}
 
 			// Hard-stop the reasoning chain on interactive user denies, but allow
 			// policy/remembered denies to proceed so the model can adjust plans.
 			if authResult.Source == AuthSourceUser {
-				shouldTerminate = true
+				r.setStopReason(types.StopReasonToolDenied, "tool.denied_by_user.terminating")
+				return
 			}
 
 		case ToolAuthDeniedPrepError:
@@ -429,7 +473,7 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			ev := failedToolResultEvent(call, toolName, entry.Message)
 			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionDeniedPrepError)
 			if !t.emit(ev) {
-				return true
+				return
 			}
 
 		default:
@@ -438,19 +482,31 @@ func (t *turnRunner) executeToolCalls(round int, toolCalls []schema.ToolCall) bo
 			ev := failedToolResultEvent(call, toolName, entry.Message)
 			ev.Auth = toolAuthMetaFromResult(authResult, events.ToolAuthDecisionUnknown)
 			if !t.emit(ev) {
-				return true
+				return
 			}
 		}
 	}
-
-	return shouldTerminate
 }
 
 func (t *turnRunner) emit(ev events.Event) bool {
+	log := logging.Sub("agent.turn")
+
 	if t.pub == nil {
+		t.setStopReason(log, types.StopReasonCancelled,
+			"event.publish.failed",
+			"event_type", fmt.Sprintf("%T", ev),
+			"reason", "no_publisher")
 		return false
 	}
-	return t.pub.Publish(t.ctx, ev)
+
+	if ok := t.pub.Publish(t.ctx, ev); ok {
+		return true
+	}
+
+	t.setStopReason(log, types.StopReasonCancelled,
+		"event.publish.failed",
+		"event_type", fmt.Sprintf("%T", ev))
+	return false
 }
 
 func toolStartEvent(call *tools.Call, name, preview string, kind types.ToolKind, locations []types.ToolLocation) events.ToolCallStartEvent {
