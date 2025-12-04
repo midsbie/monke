@@ -223,19 +223,15 @@ When no input area exists yet, return nil."
 (defmacro monke-ui--with-transcript-insertion (buffer &rest body)
   "Execute BODY while inserting transcript content into BUFFER.
 
-Ensures the input area exists, inserts content above it, and
-auto-scrolls when point was at the end of BUFFER."
+Ensures the input area exists and inserts content above it.
+Auto-scrolling is occurs naturally because the input area is below the
+transcript."
   (declare (indent 1) (debug t))
   `(with-current-buffer ,buffer
      (monke-ui--with-layout-unprotected
-       (let ((at-end (= (point) (point-max)))
-             (insert-pos (monke-ui--ensure-input-area)))
-         (goto-char insert-pos)
-         ,@body
-         (when at-end
-           (goto-char (point-max))
-           (when-let ((win (get-buffer-window ,buffer)))
-             (set-window-point win (point-max))))))))
+       (save-excursion
+         (goto-char (monke-ui--ensure-input-area))
+         ,@body))))
 
 ;;; Rendering functions
 
