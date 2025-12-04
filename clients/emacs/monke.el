@@ -108,7 +108,7 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
     (define-key global-map value monke-command-map)))
 
 (defcustom monke-keymap-prefix nil
-"Prefix key for Monke global commands.
+  "Prefix key for Monke global commands.
 
 When non-nil, this key sequence is bound in `global-map' to
 `monke-command-map'.  Setting this option will overwrite any existing
@@ -218,7 +218,7 @@ Display the session's transcript buffer and move point to the input
 area, registering the current buffer as the session's source buffer."
   (let ((session (monke--ensure-buffer-session-for-file file)))
     (monke-with-visible-session-buffer session
-                                       (monke-ui-goto-input))))
+      (monke-ui-goto-input))))
 
 (defun monke--session-for-current-context ()
   "Return the monke-session attached to the current buffer, or nil.
@@ -397,7 +397,7 @@ Display its transcript buffer and move point to the input area."
                    monke--connection project-root cwd)))
     (setq monke--active-session session)
     (monke-with-visible-session-buffer session
-                                       (monke-ui-goto-input))))
+      (monke-ui-goto-input))))
 
 ;;;###autoload
 (defun monke-session-open ()
@@ -419,7 +419,7 @@ buffers, signal an error and suggest using
      ;; buffer-associated source buffer), reuse that session and focus input.
      (session
       (monke-with-visible-session-buffer session
-                                         (monke-ui-goto-input)))
+        (monke-ui-goto-input)))
      ;; In a file-visiting buffer without an attached session, ensure a
      ;; buffer-associated session for that file.
      (file
@@ -449,8 +449,8 @@ current buffer is not visiting a file, signal an error."
          (snippet (monke--build-region-snippet
                    project-root file beg end region-text)))
     (monke-with-visible-session-buffer session
-                                       (monke-ui-goto-input)
-                                       (insert snippet))))
+      (monke-ui-goto-input)
+      (insert snippet))))
 
 ;;;###autoload
 (defun monke-turn-send ()
@@ -494,26 +494,26 @@ transcript, appends it as a user message, and starts a new turn."
   "Display the current connection and session status."
   (interactive)
   (monke--with-connection
-   (let* ((proto (monke-connection-protocol-version monke--connection))
-          (session (monke--session-for-current-context)))
-     (if (not session)
-         (message "Connected (protocol v%s), no session in current context" proto)
-       (message "Connected (protocol v%s), session: %s (kind: %s, project: %s, file: %s)"
-                proto
-                (oref session id)
-                (oref session kind)
-                (oref session project-root)
-                (or (oref session file-path) "-"))))))
+    (let* ((proto (monke-connection-protocol-version monke--connection))
+           (session (monke--session-for-current-context)))
+      (if (not session)
+          (message "Connected (protocol v%s), no session in current context" proto)
+        (message "Connected (protocol v%s), session: %s (kind: %s, project: %s, file: %s)"
+                 proto
+                 (oref session id)
+                 (oref session kind)
+                 (oref session project-root)
+                 (or (oref session file-path) "-"))))))
 
 ;;;###autoload
 (defun monke-show-capabilities ()
   "Display server capabilities."
   (interactive)
   (monke--with-connection
-   (let ((caps (monke-connection-capabilities monke--connection)))
-     (if caps
-         (message "Agent capabilities: %S" caps)
-       (message "No capabilities reported")))))
+    (let ((caps (monke-connection-capabilities monke--connection)))
+      (if caps
+          (message "Agent capabilities: %S" caps)
+        (message "No capabilities reported")))))
 
 ;;; Diagnostics
 
@@ -528,13 +528,13 @@ transcript, appends it as a user message, and starts a new turn."
   "Check if the monke daemon process is running."
   (interactive)
   (monke--with-connection
-   (let ((proc (jsonrpc--process monke--connection)))
-     (if (process-live-p proc)
-         (message "Process is running (PID: %s, status: %s)"
-                  (process-id proc)
-                  (process-status proc))
-       (message "Process is NOT running (status: %s)"
-                (process-status proc))))))
+    (let ((proc (jsonrpc--process monke--connection)))
+      (if (process-live-p proc)
+          (message "Process is running (PID: %s, status: %s)"
+                   (process-id proc)
+                   (process-status proc))
+        (message "Process is NOT running (status: %s)"
+                 (process-status proc))))))
 
 (provide 'monke)
 ;;; monke.el ends here
