@@ -83,6 +83,45 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
                  (integer :tag "Seconds"))
   :group 'monke)
 
+;;; Keybindings
+
+(defvar monke-command-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "o" #'monke-session-open)
+    (define-key map "p" #'monke-session-open-project)
+    (define-key map "r" #'monke-insert-region-into-input)
+    (define-key map "s" #'monke-start-server)
+    (define-key map "S" #'monke-stop-server)
+    (define-key map "R" #'monke-restart-server)
+    (define-key map "?" #'monke-status)
+    map)
+  "Keymap for Monke global commands.")
+
+(defun monke--set-keymap-prefix (symbol value)
+  "Setter for `monke-keymap-prefix'.  Unbind old prefix, bind new one."
+  (when (boundp symbol)
+    (let ((old (default-value symbol)))
+      (when old
+        (define-key global-map old nil))))
+  (set-default symbol value)
+  (when value
+    (define-key global-map value monke-command-map)))
+
+(defcustom monke-keymap-prefix nil
+"Prefix key for Monke global commands.
+
+When non-nil, this key sequence is bound in `global-map' to
+`monke-command-map'.  Setting this option will overwrite any existing
+global binding for that prefix; setting it back to nil leaves the prefix
+unbound.
+
+Recommended: (kbd \"C-x m\")
+Example use: (customize-set-variable 'monke-keymap-prefix (kbd \"C-x m\"))"
+  :type '(choice (const :tag "No global binding" nil)
+                 (key-sequence :tag "Key sequence"))
+  :set #'monke--set-keymap-prefix
+  :group 'monke)
+
 ;;; Internal state
 
 (defvar monke--connection nil
