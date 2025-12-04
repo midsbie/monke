@@ -7,3 +7,5 @@ dist
 monke.yaml
 
 *.elc
+*-autoloads.el
+*-pkg.el
