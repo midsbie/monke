@@ -77,17 +77,14 @@ This is intended for development.  It:
     ;; Unload features so we get a clean slate.
     (let ((prefix (and (boundp 'monke-keymap-prefix) monke-keymap-prefix)))
       (dolist (f features)
-        (when (featurep f)
-          (ignore-errors (unload-feature f t))))
-      (when prefix
-        (keymap-unset global-map prefix t)))
+        (and (featurep f) (ignore-errors (unload-feature f t))))
+      (and prefix (ignore-errors (keymap-unset global-map prefix t))))
     ;; Ensure clients/emacs is on load-path for subsequent requires.
     (add-to-list 'load-path emacs-dir)
     ;; Reload modules from the checkout.
     (dolist (f features)
       (let ((file (expand-file-name (format "%s.el" f) emacs-dir)))
-        (when (file-exists-p file)
-          (load file nil t))))
+        (and (file-exists-p file) (load file nil t))))
     ;; Alternatively:
     ;; (customize-set-variable 'monke-keymap-prefix (kbd "C-x m"))
     (monke--set-keymap-prefix 'monke-keymap-prefix (kbd "C-x m"))
