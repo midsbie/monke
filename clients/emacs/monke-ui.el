@@ -10,11 +10,11 @@
 ;; UI and display management for Monke sessions.
 ;;
 ;; Provides buffer creation, rendering, and formatting for session transcripts.
-;; View-level behavior (such as how a session buffer is shown or hidden) is
+;; View-level behavior (such as how a session buffer is shown) is
 ;; intentionally decoupled from session state via
-;; `monke-session-display-function' and `monke-session-hide-view-function' so
-;; that optional extensions (e.g. a posframe frontend) can integrate without the
-;; core UI code depending on them.
+;; `monke-session-display-function' so that optional extensions (e.g. a
+;; side-window or posframe frontend) can integrate without the core UI
+;; code depending on them.
 ;;
 ;; The current implementation intentionally models a lightweight, REPL-style
 ;; transcript with a single editable input area at the bottom of each session
@@ -537,7 +537,6 @@ before yanking so that transcript content remains immutable."
     (define-key map (kbd "C-c C-c") 'monke-turn-send)
     (define-key map (kbd "C-c C-k") 'monke-cancel-turn)
     (define-key map (kbd "C-c C-l") 'monke-clear-session)
-    (define-key map (kbd "C-c C-q") 'monke-ui-quit)
     (define-key map (kbd "C-c C-j") 'monke-ui-goto-input)
     (define-key map (kbd "RET") 'monke-ui-newline-or-goto-input)
     (define-key map [remap self-insert-command] #'monke-session-self-insert)
@@ -553,29 +552,6 @@ before yanking so that transcript content remains immutable."
   (setq-local buffer-read-only nil)
   (setq-local truncate-lines nil)
   (setq-local word-wrap t))
-
-(defvar monke-session-hide-view-function nil
-  "Optional function used by `monke-ui-quit' to hide the current view.
-
-When non-nil, it is called with one argument SESSION and should
-return non-nil when it has fully handled hiding the view.  In
-that case `monke-ui-quit' will not call `quit-window'.")
-
-(defun monke-ui-quit ()
-  "Quit the current Monke session view.
-
-When a custom view hide function is installed via
-`monke-session-hide-view-function', delegate to it to hide the
-current session view (for example a posframe-backed panel)
-without closing the underlying session.  Otherwise, fall back to
-`quit-window'."
-  (interactive)
-  (let ((session (and (boundp 'monke-ui--session) monke-ui--session)))
-    (if (and session
-             monke-session-hide-view-function
-             (funcall monke-session-hide-view-function session))
-        nil
-      (quit-window))))
 
 (defun monke-ui-refresh ()
   "Refresh the current session buffer."
