@@ -323,15 +323,13 @@ the region bounds in the source buffer."
   "Clear the current session transcript and restart the session.
 
 This closes the current ACP session, then immediately creates a
-fresh session of the same kind and context (project vs buffer)
-and shows its transcript buffer in the same window layout."
+fresh session for the same project context and shows its transcript
+buffer in the same window layout."
   (interactive)
   (let* ((session (monke--session-for-current-context)))
     (unless session
       (user-error "No active session in current context"))
     (let* ((project-root (oref session project-root))
-           (kind (oref session kind))
-           (file-path (oref session file-path))
            (cwd (oref session cwd))
            (old-buffer (oref session buffer))
            (windows (and old-buffer
@@ -347,25 +345,10 @@ and shows its transcript buffer in the same window layout."
       (unless monke--connection
         (setq monke--connection (monke-connection-start)))
       (let* ((new-session
-              (pcase kind
-                ('buffer-associated
-                 (monke-session-ensure-buffer-session
-                  monke--connection
-                  project-root
-                  file-path
-                  cwd
-                  (or (and file-path (find-buffer-visiting file-path))
-                      (current-buffer))))
-                ('project-global
-                 (monke-session-ensure-project-session
-                  monke--connection
-                  project-root
-                  cwd))
-                (_
-                 (monke-session-ensure-project-session
-                  monke--connection
-                  project-root
-                  cwd))))
+              (monke-session-ensure-project-session
+               monke--connection
+               project-root
+               cwd))
              (new-buffer (monke-ui-get-or-create-buffer new-session)))
         (setq monke--active-session new-session)
         ;; Insert a small banner so the user understands that the

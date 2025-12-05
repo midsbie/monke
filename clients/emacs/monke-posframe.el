@@ -205,9 +205,8 @@ recreated and has not yet been re-registered as Monke-managed."
       (when buffer-file-name
         (let* ((project-root (monke-session--project-root-from-directory
                               default-directory))
-               (file (expand-file-name buffer-file-name))
                (session (and project-root
-                             (monke-session-get-buffer-session project-root file))))
+                             (monke-session-get-project-session project-root))))
           (when (and session (not (oref session closed)))
             ;; Attach this buffer for future lookups so that
             ;; `monke-session-for-buffer' can find it directly.

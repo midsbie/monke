@@ -203,15 +203,15 @@ and are handled separately in `monke-session--handle-assistant-chunk'."
    (kind :initarg :kind
          :initform 'project-global
          :type symbol
-         :documentation "Session kind: project-global or buffer-associated")
+         :documentation "Session kind (internal/debug metadata).")
    (file-path :initarg :file-path
               :initform nil
               :type (or null string)
-              :documentation "Absolute file path for buffer-associated sessions")
+              :documentation "Optional primary file path hint for UI.")
    (origin-buffer :initarg :origin-buffer
                   :initform nil
                   :type (or null buffer)
-                  :documentation "Source buffer this session is attached to, for buffer-associated sessions")
+                  :documentation "Optional origin buffer for integrations such as posframe.")
    (buffer :initform nil
            :type (or null buffer)
            :documentation "Associated display buffer")
@@ -239,10 +239,14 @@ and are handled separately in `monke-session--handle-assistant-chunk'."
 
 Each value has at least:
   :buffers  - list of live Monke-managed buffers for the project
-  :sessions - list of monke-session objects for the project.")
+  :sessions - list of monke-session objects for the project.
+
+For now, `:sessions' contains at most one session per project and
+represents the canonical project session.")
 
 (defcustom monke-session-auto-close-on-last-view nil
-  "When non-nil, closing the last Monke-managed buffer for a project closes all its sessions."
+  "When non-nil, closing the last Monke-managed buffer for a project
+closes all its sessions."
   :type 'boolean
   :group 'monke)
 
@@ -310,9 +314,14 @@ without creating one."
   (monke-session--project-update-list
    project-root :sessions
    (lambda (sessions)
-     (if (memq session sessions)
-         sessions
-       (cons session sessions)))
+     (cond
+      ;; Already recorded as the primary session.
+      ((memq session sessions) sessions)
+      ;; No existing sessions: record SESSION as the sole entry.
+      ((null sessions) (list session))
+      ;; Future multi-session support can relax this; for now, enforce a
+      ;; single canonical session per project by replacing any stale entry.
+      (t (list session))))
    t))
 
 (defun monke-session--project-remove-session (project-root session)
@@ -370,9 +379,10 @@ buffer-local kill-buffer hook to maintain invariants."
   "Kill-buffer hook for Monke-managed buffers.
 
 This hook updates project state, closes the associated session when
-its transcript buffer is killed, and when the last Monke-managed
-buffer for a project is removed, closes all remaining sessions for
-that project."
+its transcript buffer is killed, and, when the last Monke-managed
+buffer for a project is removed, optionally closes all remaining
+sessions for that project depending on
+`monke-session-auto-close-on-last-view'."
   (when (boundp 'monke-session--buffer-session)
     (let* ((buffer (current-buffer))
            (session monke-session--buffer-session))
@@ -443,7 +453,7 @@ Uses CWD for the server-side working directory. Returns the session."
         (monke-session-create conn cwd
                               :project-root root))))
 
-(defun monke-session-ensure-buffer-session (conn project-root file-path cwd origin-buffer)
+(defun monke-session-ensure-buffer-session (conn project-root _file-path cwd _origin-buffer)
   "Ensure a session for PROJECT-ROOT on CONN; FILE-PATH/ORIGIN-BUFFER are ignored.
 Uses CWD for the server-side working directory. Returns the session."
   (let* ((root (monke-session--project-key project-root)))
@@ -606,7 +616,7 @@ Returns the monke-turn object."
 
 ;;; Session update handling
 
-(defun monke-session-handle-update (conn params)
+(defun monke-session-handle-update (_conn params)
   "Handle session/update notification on CONN with PARAMS.
 Routes update to appropriate session and handler."
   (let* ((session-id (plist-get params :sessionId))
