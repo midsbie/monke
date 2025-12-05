@@ -234,15 +234,17 @@ and are handled separately in `monke-session--handle-assistant-chunk'."
 (defvar monke-session--project-global (make-hash-table :test 'equal)
   "Hash table mapping project-root to project-global monke-session.")
 
-(defvar monke-session--buffer-sessions (make-hash-table :test 'equal)
-  "Hash table mapping (project-root . file-path) to buffer-associated monke-session.")
-
 (defvar monke-session--project-state (make-hash-table :test 'equal)
   "Hash table mapping project-root to project state plists.
 
 Each value has at least:
   :buffers  - list of live Monke-managed buffers for the project
   :sessions - list of monke-session objects for the project.")
+
+(defcustom monke-session-auto-close-on-last-view nil
+  "When non-nil, closing the last Monke-managed buffer for a project closes all its sessions."
+  :type 'boolean
+  :group 'monke)
 
 (defvar-local monke-session--buffer-session nil
   "The monke-session associated with this buffer, if any.
@@ -275,11 +277,6 @@ Uses `project-current' when available, otherwise falls back to DIR."
 (defun monke-session--project-key (project-root)
   "Return canonical project key for PROJECT-ROOT."
   (monke-session--canonical-path project-root))
-
-(defun monke-session--buffer-key (project-root file-path)
-  "Return key for buffer-associated session with PROJECT-ROOT and FILE-PATH."
-  (cons (monke-session--project-key project-root)
-        (monke-session--canonical-path file-path)))
 
 (defun monke-session--project-state (project-root)
   "Get or create project state plist for PROJECT-ROOT."
@@ -390,47 +387,29 @@ that project."
             (ignore-errors
               (monke-session-close session)))
           ;; When the last Monke-managed buffer for the project is gone,
-          ;; close all remaining sessions for that project.
-          (when (null remaining)
+          ;; optionally close all remaining sessions for that project.
+          (when (and monke-session-auto-close-on-last-view
+                     (null remaining))
             (monke-session--close-all-sessions-for-project project-root)))))))
 
 (defun monke-session--register (session)
   "Register SESSION in the global registry."
   (let* ((id (oref session id))
-         (project-root (monke-session--project-key (oref session project-root)))
-         (kind (oref session kind))
-         (file-path (oref session file-path)))
+         (project-root (monke-session--project-key (oref session project-root))))
     (puthash id session monke-session--registry)
-    (pcase kind
-      ('project-global
-       (when (gethash project-root monke-session--project-global)
-         (error "Project-global session already exists for %s" project-root))
-       (puthash project-root session monke-session--project-global))
-      ('buffer-associated
-       (unless file-path
-         (error "Buffer-associated session requires non-nil file-path"))
-       (let* ((key (monke-session--buffer-key project-root file-path)))
-         (when (gethash key monke-session--buffer-sessions)
-           (error "Buffer-associated session already exists for %s %s"
-                  project-root file-path))
-         (puthash key session monke-session--buffer-sessions))))
+    ;; Enforce one session per project-root.
+    (when (gethash project-root monke-session--project-global)
+      (error "Session already exists for project %s" project-root))
+    (puthash project-root session monke-session--project-global)
     (monke-session--project-add-session project-root session)))
 
 (defun monke-session--unregister (session)
   "Unregister SESSION from the global registry."
   (let* ((id (oref session id))
-         (project-root (oref session project-root))
-         (kind (oref session kind))
-         (file-path (oref session file-path)))
+         (project-root (oref session project-root)))
     (remhash id monke-session--registry)
-    (pcase kind
-      ('project-global
-       (remhash (monke-session--project-key project-root)
-                monke-session--project-global))
-      ('buffer-associated
-       (when file-path
-         (remhash (monke-session--buffer-key project-root file-path)
-                  monke-session--buffer-sessions))))
+    (remhash (monke-session--project-key project-root)
+             monke-session--project-global)
     (monke-session--project-remove-session project-root session)))
 
 (defun monke-session--get (session-id)
@@ -441,11 +420,6 @@ that project."
   "Return project-global session for PROJECT-ROOT, or nil."
   (gethash (monke-session--project-key project-root)
            monke-session--project-global))
-
-(defun monke-session-get-buffer-session (project-root file-path)
-  "Return buffer-associated session for PROJECT-ROOT and FILE-PATH, or nil."
-  (gethash (monke-session--buffer-key project-root file-path)
-           monke-session--buffer-sessions))
 
 (defun monke-session-for-buffer (buffer)
   "Return the session explicitly associated with BUFFER, or nil.
@@ -467,24 +441,13 @@ Uses CWD for the server-side working directory. Returns the session."
          (existing (monke-session-get-project-session root)))
     (or existing
         (monke-session-create conn cwd
-                              :project-root root
-                              :kind 'project-global
-                              :file-path nil
-                              :origin-buffer nil))))
+                              :project-root root))))
 
 (defun monke-session-ensure-buffer-session (conn project-root file-path cwd origin-buffer)
-  "Ensure there is a buffer-associated session for PROJECT-ROOT and FILE-PATH on CONN.
-Uses CWD for the server-side working directory. ORIGIN-BUFFER is the
-buffer this session is associated with. Returns the session."
-  (let* ((root (monke-session--project-key project-root))
-         (file (monke-session--canonical-path file-path))
-         (existing (monke-session-get-buffer-session root file)))
-    (or existing
-        (monke-session-create conn cwd
-                              :project-root root
-                              :kind 'buffer-associated
-                              :file-path file
-                              :origin-buffer origin-buffer))))
+  "Ensure a session for PROJECT-ROOT on CONN; FILE-PATH/ORIGIN-BUFFER are ignored.
+Uses CWD for the server-side working directory. Returns the session."
+  (let* ((root (monke-session--project-key project-root)))
+    (monke-session-ensure-project-session conn root cwd)))
 
 ;;; Session lifecycle
 
