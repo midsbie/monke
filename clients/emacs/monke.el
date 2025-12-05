@@ -76,6 +76,16 @@ If nil, use the default from `jsonrpc-default-request-timeout'."
                  (integer :tag "Seconds"))
   :group 'monke)
 
+(defcustom monke-prompt-function #'monke-prompt-minibuffer
+  "Function used to prompt the user for a short string.
+
+The function is called with one argument PROMPT and should return
+either a string or nil when the prompt was cancelled.  This is
+intended for small, synchronous prompts that gather additional
+input before starting a turn or performing an action."
+  :type 'function
+  :group 'monke)
+
 ;;; Keybindings
 
 (defvar monke-command-map
@@ -137,6 +147,16 @@ when appropriate, and then evaluating BODY with that buffer current."
   `(let ((buffer (monke--ensure-session-visible ,session)))
      (with-current-buffer buffer
        ,@body)))
+
+;;; Prompt helpers
+
+(defun monke-prompt-minibuffer (prompt)
+  "Prompt the user in the minibuffer with PROMPT and return a string.
+
+Returns nil when the user cancels the prompt with `C-g'."
+  (condition-case nil
+      (read-string prompt)
+    (quit nil)))
 
 ;;; Internal helpers
 
