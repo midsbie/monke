@@ -255,8 +255,8 @@ closes all its sessions."
 (defvar-local monke-session--buffer-session nil
   "The monke-session associated with this buffer, if any.
 
-This is set for session transcript buffers and for source buffers
-participating in buffer-associated sessions.")
+This is set for session transcript buffers and for other buffers
+explicitly attached to a session.")
 
 (defun monke-session-attach-buffer (session buffer)
   "Attach SESSION to BUFFER without affecting project lifetime.
@@ -464,12 +464,6 @@ Uses CWD for the server-side working directory. Returns the session."
     (or existing
         (monke-session-create conn cwd
                               :project-root root))))
-
-(defun monke-session-ensure-buffer-session (conn project-root _file-path cwd _origin-buffer)
-  "Ensure a session for PROJECT-ROOT on CONN; FILE-PATH/ORIGIN-BUFFER are ignored.
-Uses CWD for the server-side working directory. Returns the session."
-  (let* ((root (monke-session--project-key project-root)))
-    (monke-session-ensure-project-session conn root cwd)))
 
 ;;; Session lifecycle
 
