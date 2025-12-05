@@ -255,18 +255,7 @@ closes all its sessions."
 (defvar-local monke-session--buffer-session nil
   "The monke-session associated with this buffer, if any.
 
-This is set for session transcript buffers and for other buffers
-explicitly attached to a session.")
-
-(defun monke-session-attach-buffer (session buffer)
-  "Attach SESSION to BUFFER without affecting project lifetime.
-
-This sets up `monke-session-for-buffer' to resolve SESSION from
-BUFFER but does not register BUFFER in project state or install
-kill-buffer hooks.  Intended for non-view buffers such as source
-buffers or origin buffers managed by integrations like posframe."
-  (with-current-buffer buffer
-    (setq-local monke-session--buffer-session session)))
+This is set for session transcript buffers and other Monke view buffers.")
 
 (defun monke-session--canonical-path (path)
   "Return canonical absolute PATH without trailing slash."
@@ -446,10 +435,9 @@ that project depending on `monke-session-auto-close-on-last-view'."
   "Return the session explicitly associated with BUFFER, or nil.
 
 This helper reflects the buffer→session attachment maintained by
-`monke-session-register-view-buffer' and `monke-session-attach-buffer'.
-It returns the session for session transcript buffers and any buffers
-explicitly attached to a session, and nil for buffers that are not
-part of any Monke session."
+`monke-session-register-view-buffer'.  It returns the session for
+session transcript buffers and any other Monke view buffers, and nil
+for buffers that are not part of any Monke session."
   (with-current-buffer buffer
     (and (boundp 'monke-session--buffer-session)
          (eieio-object-p monke-session--buffer-session)

@@ -120,9 +120,6 @@ Example use: (customize-set-variable 'monke-keymap-prefix (kbd \"C-x m\"))"
 (defvar monke--connection nil
   "Current ACP connection to the monke daemon.")
 
-(defvar monke--active-session nil
-  "Most recently used monke-session object.")
-
 (defvar monke-session-display-function #'monke-ui-show-session
   "Function used to display a session transcript.
 
@@ -203,7 +200,6 @@ that root, if any."
            text
            (lambda (stop-reason)
              (message "Turn completed: %s" stop-reason)))
-          (setq monke--active-session session)
           (message "Prompt sent..."))
       (error
        (user-error "%s" (error-message-string err))))))
@@ -239,7 +235,6 @@ the region bounds in the source buffer."
     (error "Connection already active. Use `monke-stop-server' first"))
 
   (setq monke--connection (monke-connection-start))
-  (setq monke--active-session nil)
   (message "Monke server started successfully"))
 
 ;;;###autoload
@@ -275,8 +270,6 @@ the region bounds in the source buffer."
   (let ((session (monke--session-for-current-context)))
     (unless session
       (user-error "No active session in current context"))
-    (when (eq session monke--active-session)
-      (setq monke--active-session nil))
     (monke-session-close session)
     (message "Session closed: %s" (oref session id))))
 
@@ -296,10 +289,8 @@ buffer in the same window layout."
            (old-buffer (oref session buffer))
            (windows (and old-buffer
                          (get-buffer-window-list old-buffer nil t))))
-      ;; Close existing session by killing its transcript buffer to allow the
-      ;; normal kill-buffer hooks to manage lifetime and project state.
-      (when (eq session monke--active-session)
-        (setq monke--active-session nil))
+      ;; Close existing session by killing its transcript buffer to allow
+      ;; the normal kill-buffer hooks to manage lifetime and project state.
       (when (buffer-live-p old-buffer)
         (kill-buffer old-buffer))
 
@@ -312,7 +303,6 @@ buffer in the same window layout."
                project-root
                cwd))
              (new-buffer (monke-ui-get-or-create-buffer new-session)))
-        (setq monke--active-session new-session)
         ;; Insert a small banner so the user understands that the
         ;; transcript was intentionally cleared and restarted.
         (monke-ui-render-system-message
@@ -343,7 +333,6 @@ point to the input area."
          (cwd project-root)
          (session (monke-session-ensure-project-session
                    monke--connection project-root cwd)))
-    (setq monke--active-session session)
     (monke-with-visible-session-buffer session
       (monke-ui-goto-input))))
 
@@ -368,7 +357,6 @@ the current buffer is not visiting a file, signal an error."
          (region-text (buffer-substring-no-properties beg end))
          (snippet (monke--build-region-snippet
                    project-root file beg end region-text)))
-    (setq monke--active-session session)
     (monke-with-visible-session-buffer session
       (monke-ui-goto-input)
       (insert snippet))))
