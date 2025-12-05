@@ -209,8 +209,9 @@ recreated and has not yet been re-registered as Monke-managed."
                              (monke-session-get-project-session project-root))))
           (when (and session (not (oref session closed)))
             ;; Attach this buffer for future lookups so that
-            ;; `monke-session-for-buffer' can find it directly.
-            (monke-session-register-managed-buffer session (current-buffer))
+            ;; `monke-session-for-buffer' can find it directly, without
+            ;; affecting project lifetime tracking.
+            (monke-session-attach-buffer session (current-buffer))
             session)))))
 
 (defun monke-posframe--visible-p (session)

@@ -193,18 +193,18 @@ instead of signaling an error."
   "Ensure a buffer-associated session for FILE in the current buffer.
 
 When FILE is nil, signal a user-facing error.  Registers the
-current buffer as a managed buffer for the session's project.  When
-optional MAKE-ACTIVE is non-nil, also record the session as
-`monke--active-session'.  Return the ensured `monke-session'
-instance."
+current buffer as attached to the session for lookup convenience.
+When optional MAKE-ACTIVE is non-nil, also record the session as
+`monke--active-session'.  Return the ensured `monke-session' instance."
   (unless file
     (user-error "Current buffer is not visiting a file"))
   (let* ((project-root (monke--current-project-root))
          (cwd project-root)
          (session (monke-session-ensure-buffer-session
                    monke--connection project-root file cwd (current-buffer))))
-    ;; Ensure the source buffer participates in project lifetime tracking.
-    (monke-session-register-managed-buffer session (current-buffer))
+    ;; Attach the source buffer for future lookups without tying session
+    ;; lifetime to this buffer.
+    (monke-session-attach-buffer session (current-buffer))
     (when make-active
       (setq monke--active-session session))
     session))

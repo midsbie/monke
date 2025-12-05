@@ -241,8 +241,10 @@ Each value has at least:
   :buffers  - list of live Monke-managed buffers for the project
   :sessions - list of monke-session objects for the project.
 
-For now, `:sessions' contains at most one session per project and
-represents the canonical project session.")
+For now, `:buffers' tracks Monke view buffers only (session
+transcripts and related UI buffers), and `:sessions' contains at
+most one session per project and
+  represents the canonical project session.")
 
 (defcustom monke-session-auto-close-on-last-view nil
   "When non-nil, closing the last Monke-managed buffer for a project
@@ -255,6 +257,16 @@ closes all its sessions."
 
 This is set for session transcript buffers and for source buffers
 participating in buffer-associated sessions.")
+
+(defun monke-session-attach-buffer (session buffer)
+  "Attach SESSION to BUFFER without affecting project lifetime.
+
+This sets up `monke-session-for-buffer' to resolve SESSION from
+BUFFER but does not register BUFFER in project state or install
+kill-buffer hooks.  Intended for non-view buffers such as source
+buffers or origin buffers managed by integrations like posframe."
+  (with-current-buffer buffer
+    (setq-local monke-session--buffer-session session)))
 
 (defun monke-session--canonical-path (path)
   "Return canonical absolute PATH without trailing slash."
@@ -333,7 +345,7 @@ without creating one."
    nil))
 
 (defun monke-session--project-add-buffer (project-root buffer)
-  "Record BUFFER as Monke-managed for PROJECT-ROOT."
+  "Record BUFFER as Monke view buffer for PROJECT-ROOT."
   (monke-session--project-update-list
    project-root :buffers
    (lambda (buffers)
@@ -343,7 +355,7 @@ without creating one."
    t))
 
 (defun monke-session--project-remove-buffer (project-root buffer)
-  "Remove BUFFER from Monke-managed buffers for PROJECT-ROOT.
+  "Remove BUFFER from Monke view buffers for PROJECT-ROOT.
 Returns the remaining list of buffers."
   (monke-session--project-update-list
    project-root :buffers
@@ -361,9 +373,10 @@ Returns the remaining list of buffers."
         (ignore-errors
           (monke-session-close session))))))
 
-(defun monke-session-register-managed-buffer (session buffer)
-  "Register BUFFER as a Monke-managed buffer for SESSION's project.
+(defun monke-session-register-view-buffer (session buffer)
+  "Register BUFFER as a Monke view buffer for SESSION's project.
 
+BUFFER must be a Monke UI buffer such as a session transcript.
 This arranges for project lifetime tracking and installs a
 buffer-local kill-buffer hook to maintain invariants."
   (let ((project-root (oref session project-root)))
@@ -379,10 +392,9 @@ buffer-local kill-buffer hook to maintain invariants."
   "Kill-buffer hook for Monke-managed buffers.
 
 This hook updates project state, closes the associated session when
-its transcript buffer is killed, and, when the last Monke-managed
-buffer for a project is removed, optionally closes all remaining
-sessions for that project depending on
-`monke-session-auto-close-on-last-view'."
+its view buffer is killed, and, when the last Monke view buffer for
+a project is removed, optionally closes all remaining sessions for
+that project depending on `monke-session-auto-close-on-last-view'."
   (when (boundp 'monke-session--buffer-session)
     (let* ((buffer (current-buffer))
            (session monke-session--buffer-session))
@@ -391,16 +403,15 @@ sessions for that project depending on
                  (not (oref session closed)))
         (let* ((project-root (oref session project-root))
                (remaining (monke-session--project-remove-buffer project-root buffer))
-               (is-transcript (eq buffer (oref session buffer))))
-          ;; Killing the transcript buffer closes its session.
-          (when is-transcript
-            (ignore-errors
-              (monke-session-close session)))
-          ;; When the last Monke-managed buffer for the project is gone,
+               ;; Capture and clear the buffer-local session association.
+               (session-to-close session))
+          (setq monke-session--buffer-session nil)
+          ;; When the last Monke view buffer for the project is gone,
           ;; optionally close all remaining sessions for that project.
           (when (and monke-session-auto-close-on-last-view
                      (null remaining))
-            (monke-session--close-all-sessions-for-project project-root)))))))
+            (ignore-errors
+              (monke-session-close session-to-close))))))))
 
 (defun monke-session--register (session)
   "Register SESSION in the global registry."
@@ -435,9 +446,10 @@ sessions for that project depending on
   "Return the session explicitly associated with BUFFER, or nil.
 
 This helper reflects the buffer→session attachment maintained by
-`monke-session-register-managed-buffer'.  It returns the session
-for session transcript buffers and buffer-associated source buffers,
-and nil for buffers that are not part of any Monke session."
+`monke-session-register-view-buffer' and `monke-session-attach-buffer'.
+It returns the session for session transcript buffers and any buffers
+explicitly attached to a session, and nil for buffers that are not
+part of any Monke session."
   (with-current-buffer buffer
     (and (boundp 'monke-session--buffer-session)
          (eieio-object-p monke-session--buffer-session)
@@ -485,9 +497,7 @@ Returns a monke-session object."
 (cl-defmethod monke-session-close ((session monke-session))
   "Close SESSION and clean up resources."
   (unless (oref session closed)
-    (let ((project-root (oref session project-root))
-          (transcript (oref session buffer))
-          (origin (oref session origin-buffer)))
+    (let ((transcript (oref session buffer)))
       (run-hook-with-args 'monke-session-before-close-hook session)
       ;; Cancel active turn if any
       (when-let ((turn (oref session active-turn)))
@@ -499,22 +509,14 @@ Returns a monke-session object."
         (ignore-errors
           (jsonrpc-request conn 'session/cancel request)))
 
-      ;; Remove buffers from project tracking and detach buffer-local state.
+      ;; Kill the transcript buffer if it still exists, allowing the
+      ;; kill-buffer hook to maintain project state and buffer-local
+      ;; invariants.  When called from that hook, avoid re-killing the
+      ;; current buffer.
       (when (buffer-live-p transcript)
-        (monke-session--project-remove-buffer project-root transcript)
-        (with-current-buffer transcript
-          (setq monke-session--buffer-session nil))
-        ;; Avoid re-killing the current buffer when called from its
-        ;; kill-buffer hook.
         (unless (eq transcript (current-buffer))
           (ignore-errors
             (kill-buffer transcript))))
-
-      (when (buffer-live-p origin)
-        (monke-session--project-remove-buffer project-root origin)
-        (with-current-buffer origin
-          (when (eq monke-session--buffer-session session)
-            (setq monke-session--buffer-session nil))))
 
       (oset session buffer nil)
       (oset session origin-buffer nil)

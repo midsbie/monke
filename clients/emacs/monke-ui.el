@@ -106,7 +106,7 @@ transcript regions while keeping them protected from user edits."
 
 Ensures the buffer runs `monke-session-mode', is associated with
 SESSION, has its header inserted when empty, and is registered as
-a Monke-managed buffer for project lifetime tracking."
+a Monke view buffer for project lifetime tracking."
   (let* ((existing (and session (oref session buffer)))
          (buffer (and (buffer-live-p existing) existing)))
     (unless buffer
@@ -129,7 +129,7 @@ a Monke-managed buffer for project lifetime tracking."
       (setq-local monke-ui--session session)
       (when (= (point-min) (point-max))
         (monke-ui--insert-header session))
-      (monke-session-register-managed-buffer session buffer))
+      (monke-session-register-view-buffer session buffer))
     (oset session buffer buffer)
     buffer))
 
