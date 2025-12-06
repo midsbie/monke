@@ -413,9 +413,15 @@ send the accumulated input."
          (region-text (buffer-substring-no-properties beg end))
          (snippet (monke--build-region-snippet
                    project-root file beg end region-text)))
-    (monke-with-visible-session-buffer session
-      (monke-ui-goto-input)
-      (insert snippet))))
+    (let ((buffer (monke-ui-get-or-create-buffer session)))
+      (with-current-buffer buffer
+        (monke-ui-goto-input)
+        ;; Ensure the snippet starts on its own line when the user has already
+        ;; typed inline instructions.
+        (unless (bolp)
+          (insert "\n"))
+        (insert snippet)
+        (message "Region snippet inserted into input area")))))
 
 ;;;###autoload
 (defun monke-prompt-region (beg end &optional prompt)
