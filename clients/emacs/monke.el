@@ -34,9 +34,9 @@
 ;;   M-x monke-close-session
 ;;   Close the session for the current context.
 ;;
-;;   M-x monke-insert-region-into-input
-;;   Insert the active region as editable markdown into the session
-;;   input area.
+;;   M-x monke-insert-region-snippet
+;;   Insert the active region as a markdown snippet into the project
+;;   session's input area without starting a turn.
 
 ;;; Code:
 
@@ -99,8 +99,9 @@ input before starting a turn or performing an action."
 (defvar monke-command-map
   (let ((map (make-sparse-keymap)))
     (define-key map "o" #'monke-session-open)
-    (define-key map "p" #'monke-session-open-project)
-    (define-key map "r" #'monke-insert-region-into-input)
+    (define-key map "p" #'monke-prompt)
+    (define-key map "r" #'monke-prompt-region)
+    (define-key map "i" #'monke-insert-region-snippet)
     (define-key map "s" #'monke-start-server)
     (define-key map "S" #'monke-stop-server)
     (define-key map "R" #'monke-restart-server)
@@ -390,14 +391,16 @@ point to the input area."
       (monke-ui-goto-input))))
 
 ;;;###autoload
-(defun monke-insert-region-into-input (beg end)
-  "Insert the active region into the current context's session input area.
+(defun monke-insert-region-snippet (beg end)
+  "Insert the active region as a snippet into the project session input area.
 
 When called from a file-visiting buffer, ensure a project session
 exists for the current project, display its transcript, and insert
-the region as a markdown snippet at the end of the input area so that
-it can be edited before sending.  When there is no active region or
-the current buffer is not visiting a file, signal an error."
+the region as a markdown snippet at the end of the input area so
+that it can be edited before sending.  When there is no active
+region or the current buffer is not visiting a file, signal an
+error.  This does not start a new turn; use `monke-turn-send' to
+send the accumulated input."
   (interactive "r")
   (unless (use-region-p)
     (user-error "No active region"))
