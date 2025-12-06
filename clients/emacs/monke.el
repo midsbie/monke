@@ -253,7 +253,7 @@ the region bounds in the source buffer."
      (format "File: %s (%s)\n\n" rel-path line-label)
      (format "```%s\n" lang)
      text
-     "\n```")))
+     "```")))
 
 ;;; Public API - Server lifecycle
 
