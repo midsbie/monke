@@ -466,6 +466,28 @@ Returns TEXT with any font-lock (face) properties applied."
 
 ;;; Major mode
 
+;; Naming and module structure note
+;;
+;; The major mode and editing helpers below are named with a
+;; `monke-session-*' prefix (e.g. `monke-session-mode',
+;; `monke-session-self-insert') even though they live in
+;; monke-ui.el. This is intentional:
+;;
+;;   - Conceptually, these symbols describe the user-facing session
+;;     buffer (\"Monke session\"), so the `monke-session-*' prefix is
+;;     clearer in interactive context than a `monke-ui-*' prefix.
+;;
+;;   - Architecturally, the mode and helpers are UI concerns tied to
+;;     the transcript buffer layout and input area, so they belong in
+;;     this UI module rather than in monke-session.el, which is kept
+;;     strictly UI-agnostic and focused on session/turn state and
+;;     protocol interactions.
+;;
+;; This split (core session state in monke-session.el, session buffer
+;; UI in monke-ui.el) is deliberate. The naming is user-centric rather
+;; than file-centric, and future refactors should preserve that
+;; separation of concerns.
+
 (defun monke-ui--in-input-area-p ()
   "Return non-nil when point is in the editable input area."
   (and monke-ui--input-start
