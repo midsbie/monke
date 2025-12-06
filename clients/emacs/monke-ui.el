@@ -501,6 +501,11 @@ before yanking so that transcript content remains immutable."
       (user-error "Yank-pop is only available in the input area")))
   (yank-pop arg))
 
+;; Respect `delete-selection-mode' semantics for input editing commands.
+(put 'monke-session-self-insert 'delete-selection t)
+(put 'monke-session-yank 'delete-selection 'yank)
+(put 'monke-session-yank-pop 'delete-selection 'yank)
+
 (defun monke-ui-goto-input ()
   "Move point to the end of the editable input area."
   (interactive)
