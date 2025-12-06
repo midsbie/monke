@@ -245,13 +245,14 @@ the region bounds in the source buffer."
                          (format "line %d" start-line)
                        (format "lines %d-%d" start-line end-line)))
          (ext (file-name-extension rel-path))
+         ;; FIXME: using file extension as the "language" is wrong; must map
+         ;; extensions to languages intelligently.
          (lang (or ext "")))
     (concat
      (format "File: %s (%s)\n\n" rel-path line-label)
      (format "```%s\n" lang)
      text
-     "\n```"
-     "\n\n")))
+     "\n```")))
 
 ;;; Public API - Server lifecycle
 
