@@ -223,7 +223,7 @@ func acpToolCallToEv(tc *acp.SessionUpdateToolCall, out []events.Event) []events
 	return append(out, events.NewToolCallStart(string(tc.ToolCallId), tc.Title, preview, kind, locations))
 }
 
-func acpUpdateToolCallUpdateToEv(tcu *acp.SessionUpdateToolCallUpdate, out []events.Event) []events.Event {
+func acpUpdateToolCallUpdateToEv(tcu *acp.SessionToolCallUpdate, out []events.Event) []events.Event {
 	if tcu.Status == nil {
 		return out
 	} else if *tcu.Status != acp.ToolCallStatusCompleted && *tcu.Status != acp.ToolCallStatusFailed {

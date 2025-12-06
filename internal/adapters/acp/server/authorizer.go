@@ -46,7 +46,7 @@ func (a *rpcAuthorizer) Authorize(ctx context.Context, call *tools.Call) (agent.
 		preview = desc.Preview
 	}
 
-	toolCall := acpsdk.ToolCallUpdate{
+	toolCall := acpsdk.RequestPermissionToolCall{
 		ToolCallId: acpsdk.ToolCallId(call.ID()),
 		Title:      &title,
 		Content:    mappings.ACPToolCallTextBlockContent(preview),

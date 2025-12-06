@@ -120,7 +120,7 @@ func (s *ClientSessionAdapter) Close() error {
 
 func (s *ClientSessionAdapter) AppSession() appclient.ClientSession { return s.sess }
 
-func extractToolName(tc acp.ToolCallUpdate) string {
+func extractToolName(tc acp.RequestPermissionToolCall) string {
 	// If Title is provided, use it
 	if tc.Title != nil && *tc.Title != "" {
 		return *tc.Title
