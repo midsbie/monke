@@ -204,10 +204,6 @@ When no input area exists yet, return nil."
                                 (oref session project-root))
                         'face 'monke-system-face
                         'read-only t))
-    (insert (propertize (format "File: %s\n"
-                                (or (oref session file-path) "-"))
-                        'face 'monke-system-face
-                        'read-only t))
     (insert (propertize (format "Working Directory: %s\n"
                                 (oref session cwd))
                         'face 'monke-system-face
