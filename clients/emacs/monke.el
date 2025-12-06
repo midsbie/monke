@@ -102,6 +102,7 @@ input before starting a turn or performing an action."
     (define-key map "p" #'monke-prompt)
     (define-key map "r" #'monke-prompt-region)
     (define-key map "i" #'monke-insert-region-snippet)
+    (define-key map "k" #'monke-close-project-sessions)
     (define-key map "s" #'monke-start-server)
     (define-key map "S" #'monke-stop-server)
     (define-key map "R" #'monke-restart-server)
@@ -302,6 +303,22 @@ the region bounds in the source buffer."
       (user-error "No active session in current context"))
     (monke-session-close session)
     (message "Session closed: %s" (oref session id))))
+
+;;;###autoload
+(defun monke-close-project-sessions ()
+  "Close all Monke sessions for the current project.
+
+Determine the project root from `default-directory' and close any
+sessions associated with that project.  With the current model
+there is at most one session per project, but this command remains
+valid if multi-session support is added later."
+  (interactive)
+  (let* ((project-root (monke--current-project-root))
+         (existing (monke-session-get-project-session project-root)))
+    (if (not existing)
+        (message "No Monke sessions for current project")
+      (monke-session--close-all-sessions-for-project project-root)
+      (message "Closed Monke sessions for project: %s" project-root))))
 
 ;;;###autoload
 (defun monke-clear-session ()
