@@ -243,12 +243,12 @@ Each value has at least:
 
 For now, `:buffers' tracks Monke view buffers only (session
 transcripts and related UI buffers), and `:sessions' contains at
-most one session per project and
-  represents the canonical project session.")
+most one session per project and represents the canonical project
+session.")
 
 (defcustom monke-session-auto-close-on-last-view nil
-  "When non-nil, closing the last Monke-managed buffer for a project
-closes all its sessions."
+  "When non-nil, killing the last Monke view buffer for a project
+automatically closes that project's session."
   :type 'boolean
   :group 'monke)
 
@@ -380,10 +380,10 @@ buffer-local kill-buffer hook to maintain invariants."
 (defun monke-session--managed-buffer-kill-hook ()
   "Kill-buffer hook for Monke-managed buffers.
 
-This hook updates project state, closes the associated session when
-its view buffer is killed, and, when the last Monke view buffer for
-a project is removed, optionally closes all remaining sessions for
-that project depending on `monke-session-auto-close-on-last-view'."
+This hook updates project state for Monke view buffers and, when the
+last Monke view buffer for a project is removed, optionally closes
+the project's session depending on
+`monke-session-auto-close-on-last-view'."
   (when (boundp 'monke-session--buffer-session)
     (let* ((buffer (current-buffer))
            (session monke-session--buffer-session))
@@ -396,7 +396,7 @@ that project depending on `monke-session-auto-close-on-last-view'."
                (session-to-close session))
           (setq monke-session--buffer-session nil)
           ;; When the last Monke view buffer for the project is gone,
-          ;; optionally close all remaining sessions for that project.
+          ;; optionally close the project's session.
           (when (and monke-session-auto-close-on-last-view
                      (null remaining))
             (ignore-errors

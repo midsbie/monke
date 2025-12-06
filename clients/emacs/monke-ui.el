@@ -144,12 +144,6 @@ a Monke view buffer for project lifetime tracking."
             monke-ui--input-anchor nil)
       (when (boundp 'monke-ui--session)
         (monke-ui--insert-header monke-ui--session)))))
-
-(defvar-local monke-ui--input-anchor nil
-  "Marker for the start of the input block (separator and label).")
-
-(defvar-local monke-ui--input-start nil
-  "Marker for the start of the editable input area.")
 (defun monke-ui--insert-input-area ()
   "Insert the input separator and initialise the input area."
   (monke-ui--with-layout-unprotected
@@ -195,9 +189,8 @@ When no input area exists yet, return nil."
 (defun monke-ui--insert-header (session)
   "Insert header information for SESSION."
   (monke-ui--with-layout-unprotected
-    (insert (propertize (format "Session: %s  Kind: %s\n"
-                                (oref session id)
-                                (oref session kind))
+    (insert (propertize (format "Session: %s\n"
+                                (oref session id))
                         'face 'monke-system-face
                         'read-only t))
     (insert (propertize (format "Project: %s\n"

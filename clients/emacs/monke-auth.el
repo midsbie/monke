@@ -156,7 +156,10 @@ normalized permission options."
            (text (or (monke-auth--extract-permission-text tool-call)
                      "This tool requires your permission before it can run."))
            (buffer (monke-auth--ensure-session-buffer session)))
-      (monke-ui-show-buffer buffer)
+      ;; Respect the configured session display backend so that authorization
+      ;; banners appear in whatever layout the user has chosen (window, side
+      ;; window, posframe, etc.).
+      (funcall monke-session-display-function session)
       (monke-ui-render-system-message
        buffer
        (format "Authorization required for %s:\n%s" label text))

@@ -319,10 +319,9 @@ buffer in the same window layout."
            (old-buffer (oref session buffer))
            (windows (and old-buffer
                          (get-buffer-window-list old-buffer nil t))))
-      ;; Close existing session by killing its transcript buffer to allow
-      ;; the normal kill-buffer hooks to manage lifetime and project state.
-      (when (buffer-live-p old-buffer)
-        (kill-buffer old-buffer))
+      ;; Close the existing session, including its remote ACP state and local
+      ;; transcript buffer, using the normal lifecycle hooks.
+      (monke-session-close session)
 
       ;; Ensure we have a live connection again if it was stopped.
       (unless monke--connection
@@ -449,7 +448,6 @@ sent."
                    project-root file beg end region-text))
          (prompt (or prompt "Prompt for region: "))
          (instructions (funcall monke-prompt-function prompt)))
-    (print instructions)
     (cond
      ((null instructions)
       (message "Monke region prompt cancelled"))
