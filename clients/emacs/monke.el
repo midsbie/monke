@@ -19,6 +19,14 @@
 ;;   M-x monke-stop-server
 ;;   Stop the daemon and close all sessions.
 ;;
+;;   M-x monke-prompt
+;;   Prompt for a short instruction string and send it to the project
+;;   session for the current buffer's project.
+;;
+;;   M-x monke-prompt-region
+;;   Prompt for optional instructions and send them together with the
+;;   active region (as a markdown snippet) to the project session.
+;;
 ;;   M-x monke-session-open
 ;;   Open or reuse the session for the current project and focus the
 ;;   input area.
@@ -341,6 +349,30 @@ buffer in the same window layout."
 ;;; Public API - Turn execution
 
 ;;;###autoload
+(defun monke-prompt (&optional prompt)
+  "Prompt for a short instruction and send it to the project session.
+
+Resolves the project session for the current buffer's project,
+prompts the user using `monke-prompt-function', and starts a new
+turn with the entered text.  When the user cancels the prompt,
+do nothing."
+  (interactive)
+  (monke--require-connection)
+  (let* ((project-root (monke--current-project-root))
+         (cwd project-root)
+         (session (monke-session-ensure-project-session
+                   monke--connection project-root cwd))
+         (prompt (or prompt "Prompt: "))
+         (text (funcall monke-prompt-function prompt)))
+    (cond
+     ((null text)
+      (message "Monke prompt cancelled"))
+     ((string-empty-p (string-trim text))
+      (user-error "Prompt is empty"))
+     (t
+      (monke--send-prompt session text)))))
+
+;;;###autoload
 (defun monke-session-open ()
   "Open or create a session for the current context and focus its input.
 
@@ -380,6 +412,43 @@ the current buffer is not visiting a file, signal an error."
     (monke-with-visible-session-buffer session
       (monke-ui-goto-input)
       (insert snippet))))
+
+;;;###autoload
+(defun monke-prompt-region (beg end &optional prompt)
+  "Prompt for instructions and send them with region from BEG to END.
+
+Builds a markdown snippet for the active region, prompts the user
+using `monke-prompt-function' with PROMPT (or a default prompt
+string when PROMPT is nil), and sends a combined message to the
+project session for the current buffer's project.
+
+When the user cancels the prompt, do nothing.  When the user
+submits an empty instruction string, only the region snippet is
+sent."
+  (interactive "r")
+  (unless (use-region-p)
+    (user-error "No active region"))
+  (monke--require-connection)
+  (let* ((file (monke--current-file-path))
+         (project-root (monke--current-project-root))
+         (cwd project-root)
+         (session (monke-session-ensure-project-session
+                   monke--connection project-root cwd))
+         (region-text (buffer-substring-no-properties beg end))
+         (snippet (monke--build-region-snippet
+                   project-root file beg end region-text))
+         (prompt (or prompt "Prompt for region: "))
+         (instructions (funcall monke-prompt-function prompt)))
+    (print instructions)
+    (cond
+     ((null instructions)
+      (message "Monke region prompt cancelled"))
+     (t
+      (let* ((tsnippet (string-trim-right snippet))
+             (tinstr (string-trim instructions)))
+        (monke--send-prompt session (if (string-empty-p tinstr)
+                                        tsnippet
+                                      (concat tsnippet "\n\n" tinstr))))))))
 
 ;;;###autoload
 (defun monke-turn-send ()
