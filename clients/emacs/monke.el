@@ -103,6 +103,9 @@ input before starting a turn or performing an action."
     (define-key map "p" #'monke-prompt)
     (define-key map "r" #'monke-prompt-region)
     (define-key map "i" #'monke-insert-region-snippet)
+    (define-key map (kbd "C-e") #'monke-explain-region)
+    (define-key map (kbd "C-r") #'monke-refactor-region)
+    (define-key map (kbd "C-t") #'monke-generate-tests-for-region)
     (define-key map "e" #'monke-explain-diagnostics)
     (define-key map "f" #'monke-fix-diagnostics)
     (define-key map "k" #'monke-close-project-sessions)
@@ -293,6 +296,38 @@ the region bounds in the source buffer."
      text
      "```")))
 
+(defun monke--region-command (kind beg end)
+  "Internal helper to run a region-based command of KIND from BEG to END.
+
+KIND is one of the symbols `explain', `refactor', or `tests'.  This
+builds a markdown snippet for the region and sends a prompt to the
+project session with fixed, task-specific instructions."
+  (unless (use-region-p)
+    (user-error "No active region"))
+  (monke--require-connection)
+  (let* ((file (monke--current-file-path))
+         (project-root (monke--current-project-root))
+         (cwd project-root)
+         (session (monke-session-ensure-project-session
+                   monke--connection project-root cwd))
+         (region-text (buffer-substring-no-properties beg end))
+         (snippet (monke--build-region-snippet
+                   project-root file beg end region-text))
+         (instruction
+          (pcase kind
+            ('explain
+             "Explain what this code does, including any important edge cases or invariants.")
+            ('refactor
+             "Refactor and improve this code while preserving behaviour. Focus on clarity, idiomatic style, and small, safe changes.")
+            ('tests
+             "Propose a set of focused, high-value tests for this code. Prefer table-driven tests where appropriate.")
+            (_
+             (error "Unknown region command kind: %S" kind))))
+         (prompt (concat (string-trim-right snippet)
+                         "\n\n"
+                         instruction)))
+    (monke--send-prompt session prompt)))
+
 ;;; Public API - Server lifecycle
 
 ;;;###autoload
@@ -426,6 +461,36 @@ do nothing."
       (user-error "Prompt is empty"))
      (t
       (monke--send-prompt session text)))))
+
+;;;###autoload
+(defun monke-explain-region (beg end)
+  "Explain the code in the active region from BEG to END.
+
+Builds a markdown snippet for the region and sends a prompt to the
+project session asking the agent to explain what the code does,
+including any important edge cases or invariants."
+  (interactive "r")
+  (monke--region-command 'explain beg end))
+
+;;;###autoload
+(defun monke-refactor-region (beg end)
+  "Refactor the code in the active region from BEG to END.
+
+Builds a markdown snippet for the region and sends a prompt to the
+project session asking the agent to refactor and improve the code
+while preserving behaviour."
+  (interactive "r")
+  (monke--region-command 'refactor beg end))
+
+;;;###autoload
+(defun monke-generate-tests-for-region (beg end)
+  "Generate test ideas for the active region from BEG to END.
+
+Builds a markdown snippet for the region and sends a prompt to the
+project session asking the agent to propose focused, high-value
+tests for the code."
+  (interactive "r")
+  (monke--region-command 'tests beg end))
 
 ;;;###autoload
 (defun monke-explain-diagnostics ()
