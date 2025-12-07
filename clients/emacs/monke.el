@@ -106,6 +106,9 @@ input before starting a turn or performing an action."
     (define-key map (kbd "C-e") #'monke-explain-region)
     (define-key map (kbd "C-r") #'monke-refactor-region)
     (define-key map (kbd "C-t") #'monke-generate-tests-for-region)
+    (define-key map "L" #'monke-list-sessions)
+    (define-key map "v" #'monke-toggle-session-view)
+    (define-key map "V" #'monke-toggle-recent-session)
     (define-key map "e" #'monke-explain-diagnostics)
     (define-key map "f" #'monke-fix-diagnostics)
     (define-key map "k" #'monke-close-project-sessions)
@@ -145,6 +148,14 @@ Example use: (customize-set-variable 'monke-keymap-prefix (kbd \"C-x m\"))"
 
 (defvar monke--connection nil
   "Current ACP connection to the monke daemon.")
+
+(defvar monke--last-session nil
+  "Most recently displayed `monke-session', or nil.
+
+This is updated when sessions are shown via
+`monke--ensure-session-visible' and can be used by commands that
+toggle or revisit the last viewed session, regardless of the
+current project.")
 
 (defvar monke-session-display-function #'monke-ui-show-session
   "Function used to display a session transcript.
@@ -213,6 +224,7 @@ instead of signaling an error."
     ;; confuse the underlying frame parenting logic and is unnecessary.
     (unless (eq (current-buffer) buffer)
       (funcall monke-session-display-function session))
+    (setq monke--last-session session)
     buffer))
 
 (defun monke--session-for-current-context ()
@@ -391,6 +403,95 @@ valid if multi-session support is added later."
         (message "No Monke sessions for current project")
       (monke-session--close-all-sessions-for-project project-root)
       (message "Closed Monke sessions for project: %s" project-root))))
+
+;;;###autoload
+(defun monke-toggle-session-view ()
+  "Toggle visibility of the current context's Monke session.
+
+When the session transcript buffer is visible in any window, hide
+those windows.  Otherwise, display the session using
+`monke-session-display-function' and focus its input area."
+  (interactive)
+  (let ((session (monke--session-for-current-context)))
+    (unless session
+      (user-error "No active session in current context"))
+    (let* ((buffer (or (oref session buffer)
+                       (monke-ui-get-or-create-buffer session)))
+           (windows (and buffer (get-buffer-window-list buffer nil t))))
+      (if windows
+          ;; When this is the sole ordinary window on the frame,
+          ;; avoid deleting it and simply bury the session buffer so
+          ;; that the previous buffer becomes visible instead.
+          (if (and (= (length windows) 1)
+                   (one-window-p t))
+              (bury-buffer buffer)
+            (dolist (win windows)
+              (when (window-live-p win)
+                (delete-window win))))
+        (monke-with-visible-session-buffer session
+          (monke-ui-goto-input))))))
+
+;;;###autoload
+(defun monke-toggle-recent-session ()
+  "Toggle visibility of the most recently viewed Monke session.
+
+This command uses `monke--last-session' to find the last session
+whose transcript was displayed.  When that session's buffer is
+visible, hide its windows; otherwise, display the session and
+focus its input area."
+  (interactive)
+  (let ((session monke--last-session))
+    (unless (and session
+                 (eieio-object-p session)
+                 (object-of-class-p session 'monke-session)
+                 (not (oref session closed)))
+      (user-error "No recent Monke session to toggle"))
+    (let* ((buffer (or (oref session buffer)
+                       (monke-ui-get-or-create-buffer session)))
+           (windows (and buffer (get-buffer-window-list buffer nil t))))
+      (if windows
+          (if (and (= (length windows) 1)
+                   (one-window-p t))
+              (bury-buffer buffer)
+            (dolist (win windows)
+              (when (window-live-p win)
+                (delete-window win))))
+        (monke-with-visible-session-buffer session
+          (monke-ui-goto-input))))))
+
+;;;###autoload
+(defun monke-list-sessions ()
+  "List active Monke sessions and open one.
+
+This command inspects the global project/session registry and
+offers completion over active sessions.  Selecting a session
+displays its transcript using `monke-session-display-function'
+and focuses its input area."
+  (interactive)
+  (let (choices)
+    (cl-loop
+     for project-root being the hash-keys of monke-session--project-state
+     for state = (gethash project-root monke-session--project-state)
+     do (let ((sessions (plist-get state :sessions)))
+          (dolist (session sessions)
+            (when (and session
+                       (eieio-object-p session)
+                       (object-of-class-p session 'monke-session)
+                       (not (oref session closed)))
+              (let* ((id (oref session id))
+                     (label (format "%s  (id: %s)" project-root id)))
+                (push (cons label session) choices))))))
+    (setq choices (nreverse choices))
+    (if (null choices)
+        (message "No active Monke sessions")
+      (let* ((names (mapcar #'car choices))
+             (selection (completing-read "Monke sessions: " names nil t))
+             (session (cdr (assoc selection choices))))
+        (unless session
+          (user-error "No session for selection"))
+        (monke-with-visible-session-buffer session
+          (monke-ui-goto-input))
+        (setq monke--last-session session)))))
 
 ;;;###autoload
 (defun monke-clear-session ()
