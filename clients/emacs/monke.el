@@ -45,6 +45,7 @@
 (require 'monke-session)
 (require 'monke-ui)
 (require 'monke-auth)
+(require 'monke-diagnostics)
 (require 'cl-lib)
 
 (declare-function monke-ui-get-session-from-buffer "monke-ui")
@@ -102,6 +103,8 @@ input before starting a turn or performing an action."
     (define-key map "p" #'monke-prompt)
     (define-key map "r" #'monke-prompt-region)
     (define-key map "i" #'monke-insert-region-snippet)
+    (define-key map "e" #'monke-explain-diagnostics)
+    (define-key map "f" #'monke-fix-diagnostics)
     (define-key map "k" #'monke-close-project-sessions)
     (define-key map "s" #'monke-start-server)
     (define-key map "S" #'monke-stop-server)
@@ -233,6 +236,40 @@ that root, if any."
           (message "Prompt sent..."))
       (error
        (user-error "%s" (error-message-string err))))))
+
+(defun monke--diagnostics-command (kind)
+  "Internal helper to run a diagnostics command of KIND.
+
+KIND is one of the symbols `explain' or `fix'.  This inspects
+diagnostics for the current buffer and sends an appropriate prompt
+to the project session.
+
+In the future, if users need to customise the wording of these
+prompts, this helper can delegate the instruction string to a
+dedicated hook or function such as
+`monke-diagnostics-instruction-function'.  For now the instructions
+are intentionally fixed to keep behaviour simple and predictable."
+  (monke--require-connection)
+  (let* ((buffer (current-buffer))
+         (diags (monke-diagnostics-for-buffer buffer)))
+    (when (or (null diags)
+              (null (car-safe diags)))
+      (user-error "No diagnostics available for current buffer"))
+    (let* ((project-root (monke--current-project-root))
+           (cwd project-root)
+           (session (monke-session-ensure-project-session
+                     monke--connection project-root cwd))
+           (report (monke-diagnostics-report-string buffer diags))
+           (instruction
+            (pcase kind
+              ('explain
+               "Explain these diagnostics and how to resolve them. Focus on root causes and concrete changes.")
+              ('fix
+               "Propose code changes to fix these diagnostics. Suggest clear code edits or diffs for the affected locations.")
+              (_
+               (error "Unknown diagnostics command kind: %S" kind))))
+           (prompt (concat report "\n\n" instruction)))
+      (monke--send-prompt session prompt))))
 
 (defun monke--build-region-snippet (project-root file-path beg end text)
   "Build a markdown snippet for region TEXT from FILE-PATH.
@@ -389,6 +426,29 @@ do nothing."
       (user-error "Prompt is empty"))
      (t
       (monke--send-prompt session text)))))
+
+;;;###autoload
+(defun monke-explain-diagnostics ()
+  "Explain diagnostics for the current buffer in the project session.
+
+This command collects diagnostics for the current buffer, preferring
+Flymake when available and falling back to Flycheck, formats them
+into a concise report, and sends a prompt to the project session
+asking the agent to explain the issues and how to resolve them."
+  (interactive)
+  (monke--diagnostics-command 'explain))
+
+;;;###autoload
+(defun monke-fix-diagnostics ()
+  "Ask the agent to propose fixes for diagnostics in the current buffer.
+
+This command collects diagnostics for the current buffer, preferring
+Flymake when available and falling back to Flycheck, formats them
+into a concise report, and sends a prompt to the project session
+asking the agent to propose concrete code changes that address each
+issue."
+  (interactive)
+  (monke--diagnostics-command 'fix))
 
 ;;;###autoload
 (defun monke-session-open ()
