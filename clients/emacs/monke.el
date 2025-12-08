@@ -47,6 +47,7 @@
 (require 'monke-auth)
 (require 'monke-diagnostics)
 (require 'cl-lib)
+(require 'xref)
 
 (declare-function monke-ui-get-session-from-buffer "monke-ui")
 
@@ -106,6 +107,7 @@ input before starting a turn or performing an action."
     (define-key map (kbd "C-e") #'monke-explain-region)
     (define-key map (kbd "C-r") #'monke-refactor-region)
     (define-key map (kbd "C-t") #'monke-generate-tests-for-region)
+    (define-key map "x" #'monke-explain-symbol-at-point)
     (define-key map "L" #'monke-list-sessions)
     (define-key map "v" #'monke-toggle-session-view)
     (define-key map "V" #'monke-toggle-recent-session)
@@ -339,6 +341,63 @@ project session with fixed, task-specific instructions."
                          "\n\n"
                          instruction)))
     (monke--send-prompt session prompt)))
+
+(defun monke--symbol-context-string (project-root symbol-name)
+  "Build a context string for SYMBOL-NAME within PROJECT-ROOT.
+
+When Xref is available and can provide definitions for
+SYMBOL-NAME at point, include a small snippet for up to a few
+definitions.  Otherwise, fall back to a short snippet around the
+current line."
+  (let ((header (format "Symbol: %s\n\n" symbol-name))
+        (sections nil))
+    (let* ((backend (ignore-errors (xref-find-backend)))
+           (id (and backend
+                    (ignore-errors
+                      (xref-backend-identifier-at-point backend)))))
+      (when (and backend id)
+        (condition-case nil
+            (let* ((defs (xref-backend-definitions backend id))
+                   (max-defs 3)
+                   (count 0))
+              (dolist (xref defs)
+                (when (< count max-defs)
+                  (let* ((loc (xref-item-location xref))
+                         (marker (and (fboundp 'xref-location-marker)
+                                      (xref-location-marker loc))))
+                    (when (and marker (marker-buffer marker))
+                      (with-current-buffer (marker-buffer marker)
+                        (let* ((file buffer-file-name)
+                               (beg (save-excursion
+                                      (goto-char marker)
+                                      (line-beginning-position)))
+                               (end (save-excursion
+                                      (goto-char marker)
+                                      (forward-line 5)
+                                      (point)))
+                               (text (buffer-substring-no-properties
+                                      beg end))
+                               (snippet (monke--build-region-snippet
+                                         project-root file beg end text)))
+                          (push snippet sections)
+                          (setq count (1+ count)))))))))
+          (error nil))))
+    (unless sections
+      ;; Fallback: use a small snippet around the current line in the invoking
+      ;; buffer.
+      (let* ((file (monke--current-file-path))
+             (beg (save-excursion
+                    (line-beginning-position)))
+             (end (save-excursion
+                    (forward-line 5)
+                    (point)))
+             (text (buffer-substring-no-properties beg end))
+             (snippet (monke--build-region-snippet
+                       project-root file beg end text)))
+        (setq sections (list snippet)))
+      (setq header (format "Symbol: %s (local context)\n\n" symbol-name)))
+    (concat header
+            (mapconcat #'identity (nreverse sections) "\n\n"))))
 
 ;;; Public API - Server lifecycle
 
@@ -615,6 +674,30 @@ asking the agent to propose concrete code changes that address each
 issue."
   (interactive)
   (monke--diagnostics-command 'fix))
+
+;;;###autoload
+(defun monke-explain-symbol-at-point ()
+  "Explain the symbol at point using project context.
+
+This command uses Xref, when available, to gather a few
+definition snippets for the symbol at point and sends a prompt to
+the project session asking the agent to explain what the symbol
+represents in the project and how it is used.  When no Xref
+backend or definitions are available, it falls back to a small
+local code snippet around point."
+  (interactive)
+  (monke--require-connection)
+  (let* ((symbol (thing-at-point 'symbol t)))
+    (unless symbol
+      (user-error "No symbol at point"))
+    (let* ((project-root (monke--current-project-root))
+           (cwd project-root)
+           (session (monke-session-ensure-project-session
+                     monke--connection project-root cwd))
+           (context (monke--symbol-context-string project-root symbol))
+           (instruction
+            "Explain what this symbol represents in this project, how it is defined, and how it is used."))
+      (monke--send-prompt session (concat context "\n\n" instruction)))))
 
 ;;;###autoload
 (defun monke-session-open ()
