@@ -444,13 +444,13 @@ for buffers that are not part of any Monke session."
          (object-of-class-p monke-session--buffer-session 'monke-session)
          monke-session--buffer-session)))
 
-(defun monke-session-ensure-project-session (conn project-root cwd)
+(defun monke-session-ensure-project-session (conn project-root &optional cwd)
   "Ensure there is a project-global session for PROJECT-ROOT on CONN.
 Uses CWD for the server-side working directory. Returns the session."
   (let* ((root (monke-session--project-key project-root))
          (existing (monke-session-get-project-session root)))
     (or existing
-        (monke-session-create conn cwd
+        (monke-session-create conn (or cwd project-root)
                               :project-root root))))
 
 ;;; Session lifecycle

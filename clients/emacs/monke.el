@@ -300,9 +300,8 @@ are intentionally fixed to keep behaviour simple and predictable."
               (null (car-safe diags)))
       (user-error "No diagnostics available for current buffer"))
     (let* ((project-root (monke--current-project-root))
-           (cwd project-root)
            (session (monke-session-ensure-project-session
-                     monke--connection project-root cwd))
+                     monke--connection project-root))
            (report (monke-diagnostics-report-string buffer diags))
            (instruction
             (pcase kind
@@ -361,9 +360,8 @@ project session with fixed, task-specific instructions."
   (monke--require-connection)
   (let* ((file (monke--current-file-path))
          (project-root (monke--current-project-root))
-         (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd))
+                   monke--connection project-root))
          (region-text (buffer-substring-no-properties beg end))
          (snippet (monke--build-region-snippet
                    project-root file beg end region-text))
@@ -686,9 +684,8 @@ do nothing."
   (interactive)
   (monke--require-connection)
   (let* ((project-root (monke--current-project-root))
-         (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd))
+                   monke--connection project-root))
          (prompt (or prompt "Prompt: "))
          (text (funcall monke-prompt-function prompt)))
     (cond
@@ -768,9 +765,8 @@ local code snippet around point."
     (unless symbol
       (user-error "No symbol at point"))
     (let* ((project-root (monke--current-project-root))
-           (cwd project-root)
            (session (monke-session-ensure-project-session
-                     monke--connection project-root cwd))
+                     monke--connection project-root))
            (context (monke--get-context-for-symbol-at-point
                      project-root symbol))
            (instruction
@@ -787,9 +783,8 @@ point to the input area."
   (interactive)
   (monke--require-connection)
   (let* ((project-root (monke--current-project-root))
-         (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd)))
+                   monke--connection project-root)))
     (monke-with-visible-session-buffer session
       (monke-ui-goto-input))))
 
@@ -810,9 +805,8 @@ send the accumulated input."
   (monke--require-connection)
   (let* ((file (monke--current-file-path))
          (project-root (monke--current-project-root))
-         (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd))
+                   monke--connection project-root))
          (region-text (buffer-substring-no-properties beg end))
          (snippet (monke--build-region-snippet
                    project-root file beg end region-text)))
@@ -844,9 +838,8 @@ sent."
   (monke--require-connection)
   (let* ((file (monke--current-file-path))
          (project-root (monke--current-project-root))
-         (cwd project-root)
          (session (monke-session-ensure-project-session
-                   monke--connection project-root cwd))
+                   monke--connection project-root))
          (region-text (buffer-substring-no-properties beg end))
          (snippet (monke--build-region-snippet
                    project-root file beg end region-text))
