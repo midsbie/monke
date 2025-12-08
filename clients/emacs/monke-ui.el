@@ -445,8 +445,7 @@ Truncates long output and adds indentation."
 (defun monke-ui--render-markdown (text)
   "Render TEXT as markdown if `markdown-mode' is available.
 Returns TEXT with any font-lock (face) properties applied."
-  (if (and (require 'markdown-mode nil t)
-           (fboundp 'markdown-mode))
+  (if (fboundp 'markdown-mode)
       (with-temp-buffer
         (insert text)
         (markdown-mode)
