@@ -99,7 +99,12 @@ input before starting a turn or performing an action."
 (defcustom monke-max-definitions-for-symbol 5
   "Maximum number of definitions to include when explaining a symbol.
 
-When using `monke-explain-symbol-at-point', this limits the number")
+When using `monke-explain-symbol-at-point', this limits how many
+definition snippets are included in the context sent to the
+agent.  This is a soft upper bound; fewer definitions may be
+returned when the backend has less information."
+  :type 'integer
+  :group 'monke)
 
 ;;; Keybindings
 
@@ -222,6 +227,23 @@ instead of signaling an error."
   (when buffer-file-name
     (expand-file-name buffer-file-name)))
 
+(defun monke--project-path-label (project-root file-path)
+  "Return a display path for FILE-PATH with respect to PROJECT-ROOT.
+
+When FILE-PATH is inside PROJECT-ROOT, return a relative path.
+Otherwise, return the absolute FILE-PATH.  Both PROJECT-ROOT and
+FILE-PATH are canonicalised via `expand-file-name' before the
+containment check."
+  (let* ((root (and project-root (expand-file-name project-root)))
+         (abs (and file-path (expand-file-name file-path))))
+    (cond
+     ((or (null abs) (string-empty-p abs))
+      (or abs ""))
+     ((and root (file-in-directory-p abs root))
+      (file-relative-name abs root))
+     (t
+      abs))))
+
 (defun monke--ensure-session-visible (session)
   "Ensure SESSION's transcript is visible and return its buffer."
   (let ((buffer (monke-ui-get-or-create-buffer session)))
@@ -297,9 +319,7 @@ are intentionally fixed to keep behaviour simple and predictable."
   "Build a markdown snippet for region TEXT from FILE-PATH.
 PROJECT-ROOT is used to compute a relative path.  BEG and END are
 the region bounds in the source buffer."
-  (let* ((rel-path (if (and project-root file-path)
-                       (file-relative-name file-path project-root)
-                     (or file-path "")))
+  (let* ((rel-path (monke--project-path-label project-root file-path))
          (start-line (line-number-at-pos beg))
          (end-line (line-number-at-pos end))
          (line-label (if (= start-line end-line)
@@ -307,13 +327,28 @@ the region bounds in the source buffer."
                        (format "lines %d-%d" start-line end-line)))
          (ext (file-name-extension rel-path))
          ;; FIXME: using file extension as the "language" is wrong; must map
-         ;; extensions to languages intelligently.
+         ;; extensions to languages intelligently. e.g. ".h" could be C, C++;
+         ;; ".el" should be Elisp.
          (lang (or ext "")))
     (concat
      (format "File: %s (%s)\n\n" rel-path line-label)
      (format "```%s\n" lang)
      text
      "```")))
+
+(defun monke--local-snippet-around-point (project-root)
+  "Return a small region snippet around point within PROJECT-ROOT.
+
+The snippet spans from the beginning of the current line to a few
+lines below and uses `monke--build-region-snippet' for formatting."
+  (let* ((file (monke--current-file-path))
+         (beg (save-excursion
+                (line-beginning-position)))
+         (end (save-excursion
+                (forward-line 5)
+                (point)))
+         (text (buffer-substring-no-properties beg end)))
+    (monke--build-region-snippet project-root file beg end text)))
 
 (defun monke--region-command (kind beg end)
   "Internal helper to run a region-based command of KIND from BEG to END.
@@ -347,6 +382,61 @@ project session with fixed, task-specific instructions."
                          instruction)))
     (monke--send-prompt session prompt)))
 
+(defun monke--snippet-for-xref-item (project-root xref-item)
+  "Return a region snippet for XREF-ITEM within PROJECT-ROOT, or nil.
+
+This helper resolves XREF-ITEM's location into a buffer/position,
+extracts a small region around it, and formats it using
+`monke--build-region-snippet'.  When no usable buffer or file can
+be found, return nil."
+  (let* ((loc (xref-item-location xref-item))
+         (marker (and (fboundp 'xref-location-marker)
+                      (xref-location-marker loc))))
+    (when (and marker (marker-buffer marker))
+      (with-current-buffer (marker-buffer marker)
+        (when buffer-file-name
+          (let* ((file buffer-file-name)
+                 (beg (save-excursion
+                        (goto-char marker)
+                        (line-beginning-position)))
+                 (end (save-excursion
+                        (goto-char marker)
+                        (forward-line 5)
+                        (point)))
+                 (text (buffer-substring-no-properties beg end)))
+            (monke--build-region-snippet project-root file beg end text)))))))
+
+(defun monke--collect-def-snippets (project-root backend id)
+  "Collect definition snippets for identifier ID via BACKEND.
+
+Returns a list of region snippets built with
+`monke--snippet-for-xref-item', limited by
+`monke-max-definitions-for-symbol'."
+  (let ((defs (ignore-errors (xref-backend-definitions backend id)))
+        (snippets nil)
+        (count 0))
+    (dolist (xref defs)
+      (when (< count monke-max-definitions-for-symbol)
+        (when-let ((snippet (monke--snippet-for-xref-item project-root xref)))
+          (push snippet snippets)
+          (setq count (1+ count)))))
+    (nreverse snippets)))
+
+(defun monke--collect-ref-snippets (project-root backend id max-refs)
+  "Collect up to MAX-REFS reference snippets for ID via BACKEND.
+
+Returns a list of region snippets built with
+`monke--snippet-for-xref-item'."
+  (let ((refs (ignore-errors (xref-backend-references backend id)))
+        (snippets nil)
+        (count 0))
+    (dolist (xref refs)
+      (when (< count max-refs)
+        (when-let ((snippet (monke--snippet-for-xref-item project-root xref)))
+          (push snippet snippets)
+          (setq count (1+ count)))))
+    (nreverse snippets)))
+
 (defun monke--get-context-for-symbol-at-point (project-root symbol-label)
   "Build a context string for the symbol at point within PROJECT-ROOT.
 
@@ -367,88 +457,22 @@ local snippet around the current line."
                       (xref-backend-identifier-at-point backend)))))
       (when (and backend id)
         ;; Definitions first.
-        (let ((defs (ignore-errors (xref-backend-definitions backend id)))
-              (count 0))
-          (dolist (xref defs)
-            (when (< count monke-max-definitions-for-symbol)
-              (let* ((loc (xref-item-location xref))
-                     (marker (and (fboundp 'xref-location-marker)
-                                  (xref-location-marker loc))))
-                (when (and marker (marker-buffer marker))
-                  (with-current-buffer (marker-buffer marker)
-                    (when buffer-file-name
-                      (let* ((file buffer-file-name)
-                             (beg (save-excursion
-                                    (goto-char marker)
-                                    (line-beginning-position)))
-                             (end (save-excursion
-                                    (goto-char marker)
-                                    (forward-line 5)
-                                    (point)))
-                             (text (buffer-substring-no-properties
-                                    beg end))
-                             (snippet (monke--build-region-snippet
-                                       project-root file beg end text)))
-                        (push snippet def-snippets)
-                        (setq count (1+ count))))))))))
+        (setq def-snippets
+              (monke--collect-def-snippets project-root backend id))
         ;; If no definitions, try references and combine with a local
         ;; snippet so the symbol-at-point context is always included.
         (when (null def-snippets)
-          (let ((refs (ignore-errors
-                        (xref-backend-references backend id)))
-                (max-refs 5)
-                (count 0))
-            (dolist (xref refs)
-              (when (< count max-refs)
-                (let* ((loc (xref-item-location xref))
-                       (marker (and (fboundp 'xref-location-marker)
-                                    (xref-location-marker loc))))
-                  (when (and marker (marker-buffer marker))
-                    (with-current-buffer (marker-buffer marker)
-                      (when buffer-file-name
-                        (let* ((file buffer-file-name)
-                               (beg (save-excursion
-                                      (goto-char marker)
-                                      (line-beginning-position)))
-                               (end (save-excursion
-                                      (goto-char marker)
-                                      (forward-line 5)
-                                      (point)))
-                               (text (buffer-substring-no-properties
-                                      beg end))
-                               (snippet (monke--build-region-snippet
-                                         project-root file beg end text)))
-                          (push snippet ref-snippets)
-                          (setq count (1+ count))))))))))))
+          (setq ref-snippets
+                (monke--collect-ref-snippets project-root backend id 5))))
       (cond
        (def-snippets
-        (concat header
-                (mapconcat #'identity
-                           (nreverse def-snippets)
-                           "\n\n")))
+        (concat header (mapconcat #'identity def-snippets "\n\n")))
        (ref-snippets
-        (let* ((file (monke--current-file-path))
-               (beg (save-excursion
-                      (line-beginning-position)))
-               (end (save-excursion
-                      (forward-line 5)
-                      (point)))
-               (text (buffer-substring-no-properties beg end))
-               (local-snippet (monke--build-region-snippet
-                               project-root file beg end text))
-               (all (cons local-snippet (nreverse ref-snippets))))
-          (concat header
-                  (mapconcat #'identity all "\n\n"))))
+        (let* ((local-snippet (monke--local-snippet-around-point project-root))
+               (all (cons local-snippet ref-snippets)))
+          (concat header (mapconcat #'identity all "\n\n"))))
        (t
-        (let* ((file (monke--current-file-path))
-               (beg (save-excursion
-                      (line-beginning-position)))
-               (end (save-excursion
-                      (forward-line 5)
-                      (point)))
-               (text (buffer-substring-no-properties beg end))
-               (snippet (monke--build-region-snippet
-                         project-root file beg end text)))
+        (let ((snippet (monke--local-snippet-around-point project-root)))
           (setq header (format "Symbol: %s (local context)\n\n" symbol-label))
           (concat header snippet)))))))
 
