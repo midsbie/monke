@@ -43,8 +43,7 @@ human-readable diagnostic text."
 
 Returns a list of normalised diagnostic plists or nil when Flymake
 is not active or there are no diagnostics."
-  (when (and (bound-and-true-p flymake-mode)
-             (require 'flymake nil t))
+  (when (bound-and-true-p flymake-mode)
     (with-current-buffer buffer
       (let* ((diags (flymake-diagnostics))
              (result nil))
@@ -80,8 +79,7 @@ is not active or there are no diagnostics."
 
 Returns a list of normalised diagnostic plists or nil when Flycheck
 is not active or there are no diagnostics."
-  (when (and (bound-and-true-p flycheck-mode)
-             (require 'flycheck nil t))
+  (when (bound-and-true-p flycheck-mode)
     (let ((errors flycheck-current-errors)
           (result nil))
       (dolist (err errors (nreverse result))
@@ -176,4 +174,3 @@ found."
 (provide 'monke-diagnostics)
 
 ;;; monke-diagnostics.el ends here
-
